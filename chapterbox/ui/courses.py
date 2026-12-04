@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 
 import streamlit as st
 
+from .. import coach as C
 from .. import model as M
 from .. import storage as ST
 from .. import youtube as Y
@@ -88,7 +89,7 @@ def page():
                     S.save(f'✂️ Split {n} lecture(s)' + (f'. {skipped} had no length: add it in ✂️ Chapters' if skipped else ''))
                     st.rerun()
             with st.expander('✂️ Chapters, rename, delete'):
-                vi = st.selectbox('Lecture', range(len(vids)), format_func=lambda i: f'L{i + 1} · {vids[i]["title"]}', key=f'ed_l_{key}') if len(vids) > 1 else 0
+                vi = st.selectbox('Lecture', range(len(vids)), format_func=lambda i, vids=vids: f'L{i + 1} · {vids[i]["title"]}', key=f'ed_l_{key}') if len(vids) > 1 else 0
                 v = vids[vi]
                 txt = st.text_area('Chapters (one per line, like "12:30 Pointers")', Y.chapters_to_text(v.get('chapters') or []), key=f'ed_c_{v["id"]}', height=150)
                 dur = st.text_input('Length (like 1:05:00), if YouTube did not give one', M.fmt(v['duration']) if v.get('duration') else '', key=f'ed_d_{v["id"]}')
@@ -107,12 +108,32 @@ def page():
                 if st.session_state.get(f'confirm_{key}'):
                     st.warning(f"Delete **{o['title']}** with its notes and progress?")
                     if st.button('Yes, delete it', key=f'ed_y_{key}', type='primary'):
-                        ids = {x['id'] for x in M.owner_videos(s, o)}
-                        s['videos'] = [x for x in s['videos'] if x['id'] not in ids]
-                        if M.is_course(o):
-                            s['courses'] = [c for c in s['courses'] if c['id'] != o['id']]
+                        delete_owner(s, o)
                         S.save('Deleted')
                         st.rerun()
+
+
+def delete_owner(s, o):
+    """Delete a course (or a single video) and everything that pointed at it: its coach settings, a session running on it,
+    the lecture the app would open, and today's sessions for it (today is planned again without it)."""
+    key = M.owner_key(o)
+    ids = {x['id'] for x in M.owner_videos(s, o)}
+    s['videos'] = [x for x in s['videos'] if x['id'] not in ids]
+    if M.is_course(o):
+        s['courses'] = [c for c in s['courses'] if c['id'] != o['id']]
+    ((s['settings'].get('coach') or {}).get('subjects') or {}).pop(key, None)
+    run = s['py'].get('run')
+    if run and (run.get('s') == key or any(u.get('vid') in ids for u in run.get('units') or [])):
+        s['py']['run'] = None
+        st.session_state.ask_rating = False
+    if s.get('currentId') in ids:
+        s['currentId'] = None
+    if (st.session_state.get('watch') or {}).get('vid') in ids:
+        st.session_state.watch = None
+    if st.session_state.get('fix') == key:
+        st.session_state.fix = None
+    if C.coach_on(s):
+        S.plan_today(force=True)
 
 
 def add_section(s):

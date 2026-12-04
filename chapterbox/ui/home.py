@@ -48,7 +48,7 @@ def page():
         if nxt and not S.running():
             with st.container(border=True):
                 a, b = st.columns([7, 3], vertical_alignment='center')
-                a.markdown(f"{'Now' if nxt['a'] <= now else 'Next'} · **{M.fmt_clock(nxt['a'])} – {M.fmt_clock(nxt['b'])}**  \n{W.dot(nxt['s'])}**{C.session_name(s, nxt)}**  \n{C.session_what(s, nxt)}", unsafe_allow_html=True)
+                a.markdown(f"{'Now' if nxt['a'] <= now else 'Next'} · **{M.fmt_clock(nxt['a'])} – {M.fmt_clock(nxt['b'])}**  \n{W.dot(nxt['s'])}**{W.md(C.session_name(s, nxt))}**  \n{W.md(C.session_what(s, nxt))}", unsafe_allow_html=True)
                 if b.button('▶ Start', type='primary', width='stretch', key='home_start'):
                     S.start_session(nxt['id'])
                     st.switch_page(st.session_state.pages['watch'])
@@ -75,7 +75,7 @@ def page():
         if nxt_c:
             with st.container(border=True):
                 a, b = st.columns([7, 3], vertical_alignment='center')
-                a.markdown(f"Continue watching · **{last['title']}**  \n{nxt_c['idx'] + 1}. {nxt_c['title']}")
+                a.markdown(f"Continue watching · **{W.md(last['title'])}**  \n{W.md(str(nxt_c['idx'] + 1) + '. ' + nxt_c['title'])}")
                 if b.button('▶ Continue', width='stretch'):
                     S.select_unit(last['id'], nxt_c['key'], int(M.reach_of(last, nxt_c)), play=True)
                     st.switch_page(st.session_state.pages['watch'])

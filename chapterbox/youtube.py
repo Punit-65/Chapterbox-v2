@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import threading
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -188,8 +189,18 @@ def parse_watch_page(html: str) -> dict | None:
     return {'t': details.get('title') or '', 'd': length, 'c': chs}
 
 
+_local = threading.local()
+
+
+def _http_get(url: str, **kw):
+    """One connection per worker thread, kept open: a playlist's pages then don't each pay for a new connection."""
+    if getattr(_local, 'http', None) is None:
+        _local.http = requests.Session()
+    return _local.http.get(url, **kw)
+
+
 def _get(url: str) -> str:
-    r = requests.get(url, headers={'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9'}, cookies=COOKIES, timeout=15)
+    r = _http_get(url, headers={'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9'}, cookies=COOKIES, timeout=15)
     if r.status_code != 200:
         raise Blocked(f'YouTube answered {r.status_code}')
     return r.text
@@ -282,16 +293,39 @@ def fetch(url: str, with_chapters: bool = True, progress=None, workers: int = 4)
 
 
 # ---------------- the 📥 Grab chapters bookmark ----------------
+MAX_GRAB_BYTES = 2_000_000          # a playlist of 500 lectures with chapters is far less; more is not from the bookmark
+
+
+def _inflate(raw: bytes) -> bytes:
+    d = zlib.decompressobj(-15)
+    out = d.decompress(raw, MAX_GRAB_BYTES + 1)
+    if len(out) > MAX_GRAB_BYTES or d.unconsumed_tail:
+        raise ValueError('That is far too big for what the 📥 bookmark sends')
+    return out
+
+
 def decode_grab(text: str) -> dict:
-    """What the bookmark sends (a link with ?addz=…, the copied 'chapterbox:…' text, or plain JSON) → the share format."""
+    """What the bookmark sends (a link with ?addz=…, the copied 'chapterbox:…' text, or plain JSON) → the share format.
+    A lecture whose page had no chapter list comes with the timestamp lines of its description ('dl'): they count as
+    chapters the way YouTube counts them."""
     t = (text or '').strip()
     m = re.search(r'addz=([\w-]+)', t)
     t = m.group(1) if m else t[len('chapterbox:'):] if t.startswith('chapterbox:') else t
+    if len(t) > MAX_GRAB_BYTES:
+        raise ValueError('That is far too big for what the 📥 bookmark sends')
     if t.startswith('{'):
         data = json.loads(t)
     else:
         try:
-            data = json.loads(zlib.decompress(base64.urlsafe_b64decode(t + '=' * (-len(t) % 4)), -15))
+            raw = _inflate(base64.urlsafe_b64decode(t + '=' * (-len(t) % 4)))
+        except ValueError as e:
+            if 'too big' in str(e):
+                raise
+            raise ValueError("That isn't what the 📥 bookmark copies") from e
+        except Exception as e:                                   # noqa: BLE001
+            raise ValueError("That isn't what the 📥 bookmark copies") from e
+        try:
+            data = json.loads(raw)
         except Exception as e:                                   # noqa: BLE001
             raise ValueError("That isn't what the 📥 bookmark copies") from e
     if not isinstance(data, dict) or not isinstance(data.get('v'), list):
@@ -299,6 +333,9 @@ def decode_grab(text: str) -> dict:
     for it in data['v']:
         if isinstance(it, dict):
             it['ok'] = True
+            dl = it.pop('dl', None)
+            if not it.get('c') and isinstance(dl, str):
+                it['c'] = official_chapters(dl)
     return data
 
 
@@ -330,9 +367,13 @@ GRABBER = r"""async function grabber(APP){
     const one = async it => {
       const html = await page('/watch?v=' + it.y);
       const wd = grab(html, 'ytInitialData'); const seen = {};
-      it.c = find(wd, 'chapterRenderer').map(c => [Math.round(c.timeRangeStartMillis / 1000), txt(c.title)]).filter(c => !seen[c[0]] && (seen[c[0]] = 1)).sort((a, b) => a[0] - b[0]);
+      it.c = find(wd, 'chapterRenderer').map(c => [Math.round(c.timeRangeStartMillis / 1000), txt(c.title)]);
+      if(!it.c.length) it.c = find(wd, 'macroMarkersListItemRenderer').map(m => [((m.onTap || {}).watchEndpoint || {}).startTimeSeconds, txt(m.title)]).filter(c => c[0] != null).map(c => [+c[0], c[1]]);
+      it.c = it.c.filter(c => !seen[c[0]] && (seen[c[0]] = 1)).sort((a, b) => a[0] - b[0]);
+      if(!it.c.length){ const dm = html.match(/"shortDescription"\s*:\s*"((?:[^"\\]|\\.)*)"/); let ds = ''; try{ ds = dm ? JSON.parse('"' + dm[1] + '"') : ''; }catch(e){ ds = ''; }
+        const ls = ds.split('\n'), st = l => /\d:\d\d/.test(l || ''); const dl = ls.filter((l, i) => st(l) || st(ls[i + 1])).join('\n'); if(dl) it.dl = dl.slice(0, 4000); }
       const len = html.match(/"lengthSeconds":"(\d+)"/); it.d = len ? +len[1] : 0;
-      if(!it.t){ const tm = html.match(/"videoDetails":\{"videoId":"[^"]*","title":"((?:[^"\\]|\\.)*)"/); try{ it.t = tm ? JSON.parse('"' + tm[1] + '"') : ''; }catch(e){ it.t = ''; } }
+      if(!it.t){ const tm = html.match(/"videoDetails"\s*:\s*\{\s*"videoId"\s*:\s*"[^"]*"\s*,\s*"title"\s*:\s*"((?:[^"\\]|\\.)*)"/); try{ it.t = tm ? JSON.parse('"' + tm[1] + '"') : ''; }catch(e){ it.t = ''; } }
       n++; say('getting chapters ' + n + '/' + items.length + '…');
     };
     await Promise.all([0, 1, 2].map(async () => { while(queue.length){ const it = queue.shift(); try{ await one(it); }catch(e){ it.c = it.c || []; } } }));

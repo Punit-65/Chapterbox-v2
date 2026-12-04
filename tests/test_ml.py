@@ -181,3 +181,55 @@ def test_forecast_lines_up_with_the_plan_and_missed_work_slides_it():
     r = f.run(plan, subs, runs=50)
     assert '2026-12-09' < r['subjects']['short']['p50'] <= '2026-12-11'
     assert M.add_days('2026-12-07', 29) < r['subjects']['long']['p50'] <= M.add_days('2026-12-07', 40)
+
+
+# ---------------- fixes: what the models count, and what they never touch ----------------
+def test_pace_spread_is_measured_around_the_weighted_average():
+    s = M.ensure(seed_store())
+    v = M.course_videos(s, s['courses'][1])[0]                         # a C video you watched on the website…
+    c = M.chapters(s, v)[0]
+    v['done'][c['key']], v['wt'] = True, {c['key']: M.chapter_len(v, c)}
+    s['blk'] = [[i * 10 ** 7, i * 10 ** 7 + 600_000, 400] for i in range(1, 6)]        # …where a sitting takes 1.5× its video
+    s['py']['sessions'] = [{'id': 'a', 'status': 'done', 's': 'c:PLnesoC', 'video': 1200, 'elapsed': 3000}]   # and here it took 2.5×
+    m = ml.PaceModel().fit(s)
+    y1, y2 = __import__('math').log(2.5), __import__('math').log(1.5)                  # weights 1 (this app) and 0.5 (website)
+    assert abs(m.sd['c:PLnesoC'] - (1 * 0.5) ** 0.5 / 1.5 * abs(y1 - y2)) < 1e-9
+
+
+def test_study_after_midnight_counts_for_the_day_before_like_in_the_plan():
+    s = M.ensure(seed_store())
+    s['settings']['sleep'] = {'on': True, 'wake': [570] * 7, 'bed': [150] * 7}         # up until 2:30 AM
+    late = dt.datetime(2026, 12, 5, 1, 0, tzinfo=IST).timestamp()                       # Saturday 1:00 AM = Friday night
+    early = dt.datetime(2026, 12, 5, 10, 0, tzinfo=IST).timestamp()
+    by = ml.minutes_by_day(s, [(late, late + 50 * 60), (early, early + 30 * 60)])
+    assert dict(by['2026-12-04']) == {1: 50.0} and dict(by['2026-12-05']) == {10: 30.0}
+
+
+def test_best_times_answer_for_planned_sessions_only_once_there_are_enough():
+    s = M.ensure(history(seed_store(), days=40, habits={'hours': [19, 20], 'skip': 0.1, 'pause': 1.5}))
+    s['py']['plans'] = {M.add_days('2026-12-01', i): {'plan': 3000, 'sessions': [{'id': f'p{i}', 'a': 1140, 'b': 1190, 'len': 3000}]} for i in range(3)}
+    m = ml.TimeModel().fit(s, '2026-12-07')                             # 3 planned sessions, all missed
+    assert m.ready and m.planned_seen == 3
+    f = ml._feats(ml.np.full(24, 2), ml.np.arange(24, dtype=float), ml.np.zeros(24), ml.np.zeros(24))
+    assert ml.np.allclose(m.grid[2], m.clf.predict_proba(f)[:, 1])     # "do you study at this hour", not "does a plan happen"
+    as_plans = m.clf.predict_proba(ml._feats(ml.np.full(24, 2), ml.np.arange(24, dtype=float), ml.np.full(24, 50.0), ml.np.ones(24)))[:, 1]
+    assert m.weights(2)[19] > as_plans[19]                              # three early misses don't drag your evenings down
+
+
+def test_the_hard_chapter_model_never_changes_your_data(monkeypatch):
+    s, vids = _rated_store()
+    before = __import__('json').dumps(s, sort_keys=True)
+    m = ml.DifficultyModel().fit(s)
+    assert __import__('json').dumps(s, sort_keys=True) == before
+    calls = []
+    monkeypatch.setattr(M, 'rule_difficulty', lambda *a, **k: calls.append(1) or {})
+    try:
+        ml.DifficultyModel().fit(s)
+    except KeyError:
+        pass
+    assert len(calls) <= 2 * len(M.owners(s))                          # the rules once per course (not once per rating)
+    monkeypatch.undo()
+    import sklearn.feature_extraction.text as T
+    monkeypatch.setattr(T.TfidfVectorizer, 'fit', lambda *a, **k: (_ for _ in ()).throw(AssertionError('refitted')))
+    v = vids[12]
+    assert m.similar_rated(v['id'] + ':' + M.chapters(s, v)[0]['key']) is not None     # explained without refitting

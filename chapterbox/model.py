@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import random
 import re
 from zoneinfo import ZoneInfo
 
@@ -37,6 +38,17 @@ def ensure(store: dict) -> dict:
     py.setdefault('plans', {})        # each day's plan as the coach made it (to learn which sessions really happen)
     py.setdefault('tz', 'Asia/Kolkata')
     return store
+
+
+def auto_next(store: dict) -> bool:
+    """Play the next chapter by itself? The website keeps this in settings.autoNext; older versions of this app in py.autonext."""
+    py = store.get('py') or {}
+    return bool(py['autonext']) if 'autonext' in py else (store.get('settings') or {}).get('autoNext', True) is not False
+
+
+def set_auto_next(store: dict, on: bool):
+    store.setdefault('settings', {})['autoNext'] = bool(on)
+    store.setdefault('py', {})['autonext'] = bool(on)
 
 
 # ---------------- time ----------------
@@ -318,8 +330,9 @@ PRACTICE_RE = re.compile(r'\b(problems?|questions?|q\s?\d+|exercises?|practice|h
 PLAIN_PART = re.compile(r'^(Whole video|Full video|Part \d+( of \d+)?)$')
 
 
-def rule_difficulty(store: dict, o: dict) -> dict[str, float]:
-    """1 = very easy … 5 = very hard, from your ratings first, then title words, length and place in the course."""
+def rule_difficulty(store: dict, o: dict, use_ratings: bool = True) -> dict[str, float]:
+    """1 = very easy … 5 = very hard, from your ratings first, then title words, length and place in the course.
+    use_ratings=False: the title rules alone (what the hard-chapter model learns your corrections to)."""
     items = []
     for li, v in enumerate(owner_videos(store, o)):
         for c in chapters(store, v):
@@ -330,7 +343,7 @@ def rule_difficulty(store: dict, o: dict) -> dict[str, float]:
     n = len(items)
     for i, (v, c, length) in enumerate(items):
         key = c['key']
-        s_set, r = (v.get('diffSet') or {}).get(key), (v.get('rate') or {}).get(key)
+        s_set, r = ((v.get('diffSet') or {}).get(key), (v.get('rate') or {}).get(key)) if use_ratings else (None, None)
         if s_set:
             s = float(s_set)
         elif r:
@@ -383,6 +396,35 @@ def order_items(store: dict, o: dict, items: list[dict], mode: str, diff) -> lis
     for g in groups:
         out += [x for x in g['items'] if not prac(x)] + sorted([x for x in g['items'] if prac(x)], key=lambda x: (sc(x), pos[id(x)]))
     return out
+
+
+# ---------------- ❓ confusing moments (the website's format: {'id', 't' seconds into the video, 'at', 'note', 'ok'}) ----------------
+def _b36(n: int) -> str:
+    out = ''
+    while True:
+        n, r = divmod(n, 36)
+        out = '0123456789abcdefghijklmnopqrstuvwxyz'[r] + out
+        if not n:
+            return out
+
+
+def doubts_in(v: dict, c: dict) -> list[dict]:
+    end = c['end'] if c.get('end') is not None else math.inf
+    return sorted((d for d in v.get('doubts') or [] if isinstance(d, dict) and c['start'] <= (d.get('t') or 0) < end), key=lambda d: d.get('t') or 0)
+
+
+def doubt_note(d: dict) -> str:
+    return d.get('note') or d.get('q') or ''          # 'q': what this app wrote before
+
+
+def add_doubt(v: dict, t: float, now_ms: int) -> dict | None:
+    """Mark t seconds into the video as confusing. None when an open mark is already within 4 seconds of it."""
+    ds = v.setdefault('doubts', [])
+    if any(isinstance(d, dict) and not d.get('ok') and abs((d.get('t') or 0) - t) < 4 for d in ds):
+        return None
+    d = {'id': 'q' + _b36(int(now_ms)) + ''.join(random.choice('0123456789abcdefghijklmnopqrstuvwxyz') for _ in range(3)), 't': round(t), 'at': int(now_ms)}
+    ds.append(d)
+    return d
 
 
 # ---------------- stats ----------------

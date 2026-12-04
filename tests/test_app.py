@@ -1,5 +1,4 @@
 """The app itself, run by Streamlit's test runner: every page opens, setting up the coach works, and a study session is saved."""
-import copy
 import datetime as dt
 import json
 import os
@@ -241,7 +240,7 @@ def test_adding_a_playlist_reads_chapters_or_says_youtube_blocked_it(data_file, 
         def __init__(self, text):
             self.text, self.status_code = text, 200
     blocked = {'on': False}
-    monkeypatch.setattr(Y.requests, 'get', lambda url, **kw: R(FY.playlist_page() if 'playlist' in url else FY.watch_page(url.split('v=')[1][:11], blocked=blocked['on'])))
+    monkeypatch.setattr(Y, '_http_get', lambda url, **kw: R(FY.playlist_page() if 'playlist' in url else FY.watch_page(url.split('v=')[1][:11], blocked=blocked['on'])))
     monkeypatch.setattr(Y, '_ydl', lambda flat: (_ for _ in ()).throw(RuntimeError('Sign in to confirm you’re not a bot')))
     monkeypatch.setattr(Y.time, 'sleep', lambda s: None)
     write(data_file, M.ensure(M.empty_store()))
@@ -286,7 +285,9 @@ def test_splitting_from_the_watch_page(data_file):
 
 # ---------------- ▶ Watch, like the website ----------------
 def test_the_watch_page_plays_one_chapter_at_a_time(data_file):
-    write(data_file, website_store())
+    s = website_store()
+    write(data_file, s)
+    done_before = sum(len(v['done']) for v in s['videos'])
     a = open_page('watch')
     assert not a.exception, a.exception
     labels = [b.label for b in a.button]
@@ -294,10 +295,108 @@ def test_the_watch_page_plays_one_chapter_at_a_time(data_file):
     title = next(m.value for m in a.markdown if m.value.startswith('#### '))
     click(a, 'Mark done')                                                     # ticks it and moves on (auto-play next is on)
     saved = json.loads(data_file.read_text())
-    v = next(x for x in saved['videos'] if x['id'] == saved['currentId'])
-    assert v['done'], 'the chapter is done'
+    assert sum(len(v['done']) for v in saved['videos']) == done_before + 1, 'the chapter is done'
     assert next(m.value for m in a.markdown if m.value.startswith('#### ')) != title
     click(a, '☆ Revise')
     assert '★ Revise' in [b.label for b in a.button]
     a.toggle(key='w_auto').set_value(False).run()
-    assert json.loads(data_file.read_text())['py']['autonext'] is False
+    saved = json.loads(data_file.read_text())
+    assert saved['py']['autonext'] is False and saved['settings']['autoNext'] is False     # the website's setting too
+
+
+# ---------------- fixes: ❓ marks, deleting, late events, titles, the password ----------------
+def _watching(s):
+    """The lecture and chapter the Watch page opens (where you were)."""
+    v = M.find_video(s, s.get('currentId')) or s['videos'][0]
+    c = next((x for x in M.chapters(s, v) if not v['done'].get(x['key'])), M.chapters(s, v)[0])
+    return v, c
+
+
+def test_confusing_moments_can_be_revisited_explained_cleared_and_deleted(data_file):
+    s = website_store()
+    v, c = _watching(s)
+    v['doubts'] = [{'t': c['start'] + 95, 'q': ''}, {'id': 'qold', 't': c['start'] + 20, 'at': 1, 'ok': 2, 'note': 'got it'}]
+    write(data_file, s)
+    a = open_page('watch')
+    assert not a.exception, a.exception
+    assert any(e.label == '❓ Confusing moments in this chapter (1)' for e in a.expander)
+    assert [b.label for b in a.button if b.key and b.key.startswith('dq_go_')] == ['⏱ 1:35', '⏱ 0:20']     # open ones first, chapter time
+    box = next(t for t in a.text_input if t.key and t.key.startswith('dq_note_') and not t.disabled)
+    box.input('Why does the limit exist here?').run()
+    saved = json.loads(data_file.read_text())
+    d = next(x for x in M.find_video(saved, v['id'])['doubts'] if x['t'] == c['start'] + 95)
+    assert d['note'] == 'Why does the limit exist here?' and 'q' not in d                      # the website's field
+    a.button(key=next(b.key for b in a.button if b.key and b.key.startswith('dq_ok_') and b.label == '✓')).click().run()
+    assert all(x.get('ok') for x in M.find_video(json.loads(data_file.read_text()), v['id'])['doubts'])
+    assert any(e.label == '❓ Confusing moments in this chapter' for e in a.expander)
+    a.button(key=next(b.key for b in a.button if b.key and b.key.startswith('dq_del_'))).click().run()
+    assert len(M.find_video(json.loads(data_file.read_text()), v['id'])['doubts']) == 1
+    a.button(key=next(b.key for b in a.button if b.key and b.key.startswith('dq_go_'))).click().run()
+    assert not a.exception, a.exception
+
+
+def test_deleting_a_course_on_the_courses_page_cleans_up_after_it(data_file):
+    s = website_store()
+    key = next(k for k, x in s['settings']['coach']['subjects'].items() if k.startswith('c:'))
+    write(data_file, s)
+    a = open_page('courses')
+    a.button(key=f'ed_x_{key}').click().run()
+    a.button(key=f'ed_y_{key}').click().run()
+    assert not a.exception, a.exception
+    saved = json.loads(data_file.read_text())
+    assert key not in saved['settings']['coach']['subjects'] and not M.find_owner(saved, key)
+    assert not any(x['s'] == key for x in saved['py']['today']['sessions'])
+
+
+def test_adding_something_that_runs_past_midnight(data_file):
+    write(data_file, website_store())
+    a = open_page('coach')
+    a.text_input[0].input('Late show')
+    a.time_input[0].set_value(dt.time(23, 0))
+    a.time_input[1].set_value(dt.time(1, 0))
+    click(a, '➕ Add to today')
+    saved = json.loads(data_file.read_text())
+    assert saved['settings']['dayEdit']['2026-12-03']['busy'] == [{'t': 'Late show', 'a': 1380, 'b': 60}]
+    assert any('(past midnight)' in m.value for m in a.markdown)
+    a.text_input[0].input('Oops')
+    a.time_input[0].set_value(dt.time(17, 0))
+    a.time_input[1].set_value(dt.time(16, 0))                                   # 23 hours "past midnight": surely a typo
+    click(a, '➕ Add to today')
+    assert any('The end should be after the start' in e.value for e in a.error)
+
+
+def test_titles_with_html_or_markdown_characters_show_as_written(data_file):
+    s = website_store()
+    for c in s['courses']:
+        c['title'] += ' #include <stdio.h> & *ptr* $5'
+    write(data_file, s)
+    a = open_page('home')
+    assert not a.exception, a.exception
+    shown = [m.value for m in a.markdown if 'stdio' in m.value and m.allow_html]
+    assert shown and all('&lt;stdio.h&gt; &amp; \\*ptr\\* \\$5' in x for x in shown)
+    a = open_page('coach')
+    assert any('&lt;stdio.h&gt;' in m.value for m in a.markdown if m.allow_html)
+
+
+def test_the_password_works_with_any_characters_and_a_wrong_one_is_refused(data_file):
+    write(data_file, website_store())
+    a = AppTest.from_file(os.path.join(os.path.dirname(HARNESS), '..', 'app.py'), default_timeout=90)
+    a.secrets['auth'] = {'password': 'पासवर्ड-🔑'}
+    a.session_state['_clock'] = THURSDAY_4PM
+    a.run()
+    a.text_input[0].input('guess')
+    a.button[0].click().run()
+    assert not a.exception, a.exception
+    assert any(e.value == 'Wrong password' for e in a.error)
+    a.text_input[0].input('पासवर्ड-🔑')
+    a.button[0].click().run()
+    assert not a.exception, a.exception
+    assert not a.error and a.session_state['authed']
+
+
+def test_an_online_app_without_a_password_is_warned_about(data_file):
+    from tests.test_storage import FakeGitHub
+    gh = FakeGitHub(json.dumps(website_store()))
+    a = open_page('settings', storage=ST.GistStorage('tok', 'g1', session=gh))
+    assert not a.exception, a.exception
+    assert any('This app has no password' in w.value for w in a.warning)

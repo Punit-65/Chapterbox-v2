@@ -3,9 +3,14 @@
 * On your laptop: a JSON file next to the app (chapterbox_data.json).
 * Online (Streamlit Cloud forgets files when it restarts): a private GitHub gist, using a token you put in the
   app's secrets. The file is the same JSON as a ChapterBox backup.
+
+The app can be open in two places at once (your phone and your laptop, or two tabs). Each one keeps its own copy of
+your data and saves all of it, so before saving it checks whether the other one saved in the meantime and, if so,
+brings those changes in first (merge_into). Nothing done on either side is lost.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import tempfile
@@ -21,25 +26,125 @@ class StorageError(Exception):
     pass
 
 
+# ---------------- two places at once: bring the other one's changes in ----------------
+_GONE = object()
+COUNTERS = {('stats', '*', 's'), ('stats', '*', 'c'), ('stats', '*', 'x'), ('stats', '*', 'o', '*'), ('stats', '*', 'p', '*')}
+FARTHEST = {('videos', '*', 'reach', '*'), ('videos', '*', 'wt', '*')}
+WHOLE = {('py', 'today'), ('py', 'run'), ('py', 'energy'), ('py', 'plans', '*')}       # never mixed: yours wins
+BY_ID = {('videos',), ('courses',), ('cards',), ('py', 'sessions')}
+
+
+def _is(path: tuple, rules: set) -> bool:
+    return any(len(r) == len(path) and all(a == '*' or a == b for a, b in zip(r, path)) for r in rules)
+
+
+def _same(a, b) -> bool:
+    return a is b or (a is not _GONE and b is not _GONE and a == b)
+
+
+def _num(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def merge_into(local: dict, base: dict, remote: dict, path: tuple = ()) -> dict:
+    """Bring the changes another device made (from base to remote) into local, in place: your own changes since base
+    win where both changed the same thing, time studied on both adds up, and the farthest point watched wins.
+    Objects you already have stay the same objects (pages may be holding them)."""
+    for k in list(dict.fromkeys([*local, *remote, *base])):
+        b, mine, theirs = base.get(k, _GONE), local.get(k, _GONE), remote.get(k, _GONE)
+        p = path + (str(k),)
+        if _same(theirs, b):                                  # they didn't change it
+            continue
+        if _same(mine, b):                                    # only they changed it: take theirs (into the objects you have)
+            if theirs is _GONE:
+                local.pop(k, None)
+            elif isinstance(mine, dict) and isinstance(theirs, dict) and not _is(p, WHOLE):
+                merge_into(mine, b if isinstance(b, dict) else {}, theirs, p)
+            elif isinstance(mine, list) and isinstance(theirs, list) and _is(p, BY_ID):
+                _merge_list(mine, b if isinstance(b, list) else [], theirs, p)
+            elif isinstance(mine, list) and isinstance(theirs, list):
+                mine[:] = copy.deepcopy(theirs)
+            else:
+                local[k] = copy.deepcopy(theirs)
+            continue
+        if mine is _GONE or theirs is _GONE or _is(p, WHOLE):  # both changed it (or one deleted it): yours wins
+            continue
+        if isinstance(mine, dict) and isinstance(theirs, dict):
+            merge_into(mine, b if isinstance(b, dict) else {}, theirs, p)
+        elif _is(p, COUNTERS) and _num(mine) and _num(theirs):
+            local[k] = mine + theirs - (b if _num(b) else 0)
+        elif _is(p, FARTHEST) and _num(mine) and _num(theirs):
+            local[k] = max(mine, theirs)
+        elif isinstance(mine, list) and isinstance(theirs, list):
+            _merge_list(mine, b if isinstance(b, list) else [], theirs, p)
+    return local
+
+
+def _merge_list(mine: list, base: list, theirs: list, path: tuple):
+    if _is(path, BY_ID):
+        ids = lambda xs: {x['id']: x for x in xs if isinstance(x, dict) and x.get('id') is not None}
+        bi, mi, ti = ids(base), ids(mine), ids(theirs)
+        out = []
+        for x in mine:
+            i = x.get('id') if isinstance(x, dict) else None
+            if i is not None and i in bi and i not in ti and _same(x, bi[i]):
+                continue                                      # they deleted it and you didn't touch it
+            if i is not None and i in ti:
+                merge_into(x, bi.get(i, {}), ti[i], path + (str(i),))
+            out.append(x)
+        out += [copy.deepcopy(x) for i, x in ti.items() if i not in mi and i not in bi]     # new on their side
+        mine[:] = out
+    elif path == ('blk',):                                    # study sittings: all of them, once
+        seen = {tuple(x[:2]) for x in mine + base if isinstance(x, list)}
+        mine += [copy.deepcopy(x) for x in theirs if isinstance(x, list) and tuple(x[:2]) not in seen]
+        mine.sort(key=lambda x: x[0] if isinstance(x, list) and x else 0)
+    elif path == ('hours',) and len(mine) == len(theirs):     # watch time per hour of the day: both add up
+        mine[:] = [m + t - (base[i] if i < len(base) and _num(base[i]) else 0) if _num(m) and _num(t) else m for i, (m, t) in enumerate(zip(mine, theirs))]
+
+
 class LocalStorage:
     def __init__(self, path: str):
         self.path = os.path.abspath(path)
+        self.base: str | None = None        # the file as this copy of the app last read or wrote it
+        self.merged = 0                      # how many times another tab's changes were brought in
 
     def describe(self) -> str:
         return f'a file on this computer ({self.path})'
 
-    def load(self) -> dict:
+    def _read(self) -> str | None:
         if not os.path.exists(self.path):
-            return M.ensure(M.empty_store())
+            return None
         with open(self.path, encoding='utf-8') as f:
-            return M.ensure(json.load(f))
+            return f.read()
+
+    def load(self) -> dict:
+        text = self._read()
+        self.base = text
+        return M.ensure(json.loads(text) if text else M.empty_store())
 
     def save(self, store: dict) -> None:
+        if self.base is not None:
+            text = self._read()
+            if text and text != self.base:                    # another tab saved since: bring its changes in
+                merge_into(store, json.loads(self.base), json.loads(text))
+                self.merged += 1
         folder = os.path.dirname(self.path) or '.'
-        fd, tmp = tempfile.mkstemp(dir=folder, suffix='.tmp')
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump(store, f, ensure_ascii=False)
-        os.replace(tmp, self.path)   # all or nothing: a power cut never leaves half a file
+        os.makedirs(folder, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix='.chapterbox-', suffix='.tmp')
+        try:
+            body = json.dumps(store, ensure_ascii=False)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write(body)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.path)   # all or nothing: a power cut never leaves half a file
+        except BaseException:
+            try:
+                os.unlink(tmp)           # never leave a half-written temp file behind
+            except OSError:
+                pass
+            raise
+        self.base = body
 
 
 class GistStorage:
@@ -48,6 +153,10 @@ class GistStorage:
     def __init__(self, token: str, gist_id: str, session: requests.Session | None = None):
         self.token, self.gist_id = token, gist_id
         self.http = session or requests.Session()
+        self.base: str | None = None         # the gist as this copy of the app last read or wrote it
+        self.version: str | None = None      # …and which revision of the gist that was
+        self.updated: str = ''
+        self.merged = 0                      # how many times another device's changes were brought in
 
     @property
     def headers(self):
@@ -66,26 +175,66 @@ class GistStorage:
             raise StorageError(f'GitHub said {r.status_code}: {r.text[:200]}')
         return r.json()['id']
 
-    def load(self) -> dict:
+    def _get(self) -> tuple[str, dict]:
         r = self.http.get(f'{self.API}/gists/{self.gist_id}', headers=self.headers, timeout=20)
         if r.status_code >= 300:
             raise StorageError(f'GitHub said {r.status_code} when reading your data: {r.text[:200]}')
-        f = (r.json().get('files') or {}).get(GIST_FILE)
+        g = r.json()
+        f = (g.get('files') or {}).get(GIST_FILE)
         if not f:
-            return M.ensure(M.empty_store())
+            return '', g
         text = f.get('content') or ''
         if f.get('truncated') and f.get('raw_url'):   # big files come in full only from the raw link
             raw = self.http.get(f['raw_url'], headers=self.headers, timeout=30)
             if raw.status_code >= 300:
                 raise StorageError(f'GitHub said {raw.status_code} when reading your data')
             text = raw.text
+        return text, g
+
+    def _seen(self, text: str, g: dict):
+        h = (g.get('history') or [{}])[0]
+        self.base, self.version, self.updated = text, h.get('version') or self.version, g.get('updated_at') or h.get('committed_at') or self.updated
+
+    def load(self) -> dict:
+        text, g = self._get()
+        self._seen(text, g)
         return M.ensure(json.loads(text or '{}') or M.empty_store())
 
+    def _latest(self) -> str | None:
+        """The newest revision of the gist (a tiny request); None if GitHub didn't say."""
+        try:
+            r = self.http.get(f'{self.API}/gists/{self.gist_id}/commits?per_page=1', headers=self.headers, timeout=15)
+            if r.status_code < 300 and r.json():
+                return r.json()[0].get('version')
+        except (requests.RequestException, ValueError, AttributeError, IndexError, KeyError, TypeError):
+            pass
+        return None
+
+    def _newer(self, g: dict) -> bool:
+        """Is this gist newer than what we last saw? (GitHub can briefly answer with an older copy: never merge that one.)"""
+        hist = [h.get('version') for h in g.get('history') or []]
+        if not hist or not self.version:
+            return True
+        if hist[0] == self.version:
+            return False
+        if self.version in hist:
+            return True
+        return (g.get('updated_at') or '') > (self.updated or '')
+
     def save(self, store: dict) -> None:
-        r = self.http.patch(f'{self.API}/gists/{self.gist_id}', headers=self.headers,
-                            json={'files': {GIST_FILE: {'content': json.dumps(store, ensure_ascii=False)}}}, timeout=30)
+        if self.base is not None and (self.version is None or self._latest() != self.version):
+            text, g = self._get()                                     # someone saved since we last looked
+            if text and text != self.base and self._newer(g):
+                merge_into(store, json.loads(self.base), json.loads(text))
+                self.merged += 1
+        body = json.dumps(store, ensure_ascii=False)
+        r = self.http.patch(f'{self.API}/gists/{self.gist_id}', headers=self.headers, json={'files': {GIST_FILE: {'content': body}}}, timeout=30)
         if r.status_code >= 300:
             raise StorageError(f'GitHub said {r.status_code} when saving: {r.text[:200]}')
+        try:
+            self._seen(body, r.json() or {})
+        except ValueError:
+            self.base, self.version = body, None
 
 
 def from_settings(secrets: dict | None, default_path: str = 'chapterbox_data.json'):

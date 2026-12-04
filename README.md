@@ -5,7 +5,7 @@ ChapterBox splits long YouTube lectures and playlists into chapter videos, and i
 | Page | What it does |
 |---|---|
 | 🏠 Home | Today's study, streak, your next session with ▶ Start, the coach's tips, reviews due |
-| ▶️ Watch | Like the website: a player that plays one chapter (its own 0:00 → end, auto-plays the next), the lecture's chapters beside it (thumbnails, ✓ done, ⭐ revise, All / To do / Revise), your playlists in the sidebar, ❓ confusing moments, keys (Space, ← →, Shift+N/P, F), notes and ratings |
+| ▶️ Watch | Like the website: a player that plays one chapter (its own 0:00 → end, auto-plays the next), the lecture's chapters beside it (thumbnails, ✓ done, ⭐ revise, All / To do / Revise), your playlists in the sidebar, ❓ confusing moments (jump back, write what confused you, clear them), keys (Space, ← →, Shift+N/P, F), notes and ratings |
 | 🧭 Coach | A 5-step setup (sleep, your week, study time, subjects, check), then today on the clock, the next days, deadlines with your chances to make them, one-click fixes, a 4-week timetable (CSV, Excel, calendar file) |
 | 🤖 Insights | What the four models learned and how sure they are |
 | 📚 Courses | Add a playlist or lecture (with every chapter, or split into parts), the 📥 Grab chapters bookmark, add by hand, import or download a backup |
@@ -46,7 +46,9 @@ Going back works too: **📚 Courses → Download backup**, then **⋯ → Impor
    - Open the app's **⚙️ Settings** page and click **Create my private gist**. Add the `gist_id = "..."` line it shows under `[storage]` in your secrets and reboot the app.
 4. Set your time zone in ⚙️ Settings (it starts on Asia/Kolkata), because the server may be in another country.
 
-The password matters: without it, anyone with your app's link could see and change your data.
+The password matters: without it, anyone with your app's link could see and change your data (⚙️ Settings warns you if it's missing).
+
+**Open on your phone and your laptop at the same time?** That's fine. Before saving, the app checks whether the other one saved in the meantime and brings those changes in first: chapters ticked on either side stay ticked, study time from both adds up, and if you changed the same thing on both, the one you're saving from wins.
 
 **Getting chapters online:** YouTube often blocks requests that come from cloud servers, so the online app may not be able to read a lecture's chapters (it tells you when that happens). Two fixes on the **📚 Courses** page:
 - **📥 Grab chapters bookmark** (on a computer): drag it to your bookmarks bar once, open a YouTube playlist and click it. It reads the chapters in your own browser and sends them to the app (big playlists: it gives you a 📋 copy button, paste into the box). Your progress and notes are kept when real chapters replace parts.
@@ -59,6 +61,7 @@ The password matters: without it, anyone with your app's link could see and chan
 - Deadlines come first: each deadline subject gets what it must do today, then its steady share. A deadline that can't be met any more gets at most 60% of a day, so it doesn't make the others late too.
 - The rest is shared by priority, and no subject goes past its own daily limit (practice included).
 - Long videos are cut into equal parts, real chapters stay whole, short videos share a session.
+- Something you add for today can run past midnight (a late show from 11 PM to 1 AM), and if you study past midnight, something in the small hours counts as tonight.
 - Subjects take turns (at most 2 sessions in a row), the hardest goes first while you're fresh, and breaks are built in.
 - Today's plan stays the same until your settings or your day change, or you press ↻ Re-plan.
 
@@ -80,17 +83,22 @@ You can switch the pace and best-times models off in 🤖 Insights or in ⚙ Coa
 ```
 app.py                  pages and the optional password
 chapterbox/model.py     the data (same JSON as the website's backups), chapters, reviews, stats
-chapterbox/coach.py     the planner
+chapterbox/coach/       the planner: schedule (settings, free time), planner (filling the days), advice (what the coach
+                        tells you, fix options), export (week table, calendar file); all of it as coach.<name>
 chapterbox/ml.py        the four models
 chapterbox/storage.py   a local file or a private gist, and backups
 chapterbox/youtube.py   links, chapter lists, reading YouTube pages (+ yt-dlp), the 📥 bookmark, splitting
 chapterbox/ui/          the pages
-tests/                  pytest: the planner's rules in 8 situations, the models, storage, YouTube helpers, and every page
+tests/                  pytest: the planner's rules in 8 situations, the models, storage (two devices at once too),
+                        YouTube helpers, the app's actions (sessions, ticking, deleting), and every page
 ```
 
 ## Tests
 
 ```bash
-pip install pytest
+pip install pytest ruff
 python -m pytest
+ruff check .
 ```
+
+GitHub runs both on every push (Python 3.11, 3.12 and 3.13, see `.github/workflows/tests.yml`). The app runs on Streamlit 1.56 or newer; the page tests use Streamlit's test runner, which needs 1.66 or newer.

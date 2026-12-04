@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import json
 import os
-import time
 import uuid
 
 import streamlit as st
@@ -44,9 +45,12 @@ def save(msg: str | None = None):
         st.error("Not saved: your data couldn't be loaded, so saving now could overwrite it. Check Settings → Storage.")
         return
     try:
+        merged = getattr(storage(), 'merged', 0)
         storage().save(store())
         if msg:
             st.toast(msg)
+        if getattr(storage(), 'merged', 0) != merged:      # the app was open somewhere else too, and saved there
+            st.toast('🔄 Also kept what you did in your other tab or device')
     except Exception as e:
         st.error(f'Could not save: {e}')
 
@@ -62,6 +66,11 @@ def clock() -> dt.datetime:
 
 def today_now() -> tuple[str, int]:
     return M.study_clock(store(), clock())
+
+
+def now_ts() -> float:
+    """Now as a Unix timestamp, from the same clock as the plan (so a pinned test or demo clock is used everywhere)."""
+    return clock().timestamp()
 
 
 # ---------------- the ML brain (retrained only when your data changes) ----------------
@@ -85,7 +94,18 @@ def plan_today(force: bool = False) -> dict:
 
 
 def plan_future(t: dict | None = None) -> dict:
-    return C.future(store(), clock(), brain(), t or plan_today())
+    """The days after today. Planning a year ahead takes a moment, so it is kept until something it depends on changes."""
+    t = t or plan_today()
+    s = store()
+    b = brain()
+    sig = hashlib.sha1(json.dumps([st.session_state.get('brain_sig'), t, s['videos'], s['courses'], s['settings'], s.get('cards'),
+                                   (s.get('py') or {}).get('tz')], sort_keys=True, default=str).encode()).hexdigest()
+    cache = st.session_state.get('future_cache')
+    if cache and cache[0] == sig:
+        return cache[1]
+    f = C.future(s, clock(), b, t)
+    st.session_state.future_cache = (sig, f)
+    return f
 
 
 def forecast(t: dict, f: dict) -> dict:
@@ -130,6 +150,21 @@ def select_unit(vid: str, key: str, frm: int = 0, to: int | None = None, play: b
     st.session_state.watch = {'vid': vid, 'key': str(key), 'from': int(frm or 0), 'to': to, 'n': n, 'play': bool(play)}
 
 
+def _snapshot(s: dict, units: list[dict]) -> dict:
+    """Where each part of a session stood when it started: how far you had got, and whether it was already done.
+    The player moves 'reach' while you watch, so the session counts its time and chapters from this, not from the end."""
+    reach, done = {}, []
+    for u in units:
+        v = M.find_video(s, u['vid'])
+        c = M.find_chapter(s, v, u['key']) if v else None
+        if c:
+            uk = f"{v['id']}:{c['key']}"
+            reach[uk] = M.reach_of(v, c)
+            if v['done'].get(c['key']):
+                done.append(uk)
+    return {'start_reach': reach, 'already_done': done}
+
+
 def start_session(sid: str):
     s = store()
     t = plan_today()
@@ -137,8 +172,9 @@ def start_session(sid: str):
     if not sess:
         st.toast('That session changed. Here is the new plan')
         return
-    s['py']['run'] = {'id': sess['id'], 'start': time.time(), 's': sess['s'], 'a': sess['a'], 'b': sess['b'], 'len': sess['len'],
-                      'units': sess['units'], 'prac': sess.get('prac', False), 'rev': sess.get('rev', False), 'day': t['date']}
+    s['py']['run'] = {'id': sess['id'], 'start': now_ts(), 's': sess['s'], 'a': sess['a'], 'b': sess['b'], 'len': sess['len'],
+                      'units': sess['units'], 'prac': sess.get('prac', False), 'rev': sess.get('rev', False), 'day': t['date'],
+                      **_snapshot(s, sess['units'])}
     save()
     if sess.get('units'):
         u = next((x for x in sess['units'] if not C.unit_done(s, x)), sess['units'][0])
@@ -152,22 +188,26 @@ def start_free(vid: str, key: str):
     c = M.find_chapter(s, v, key)
     o = M.owner_of(s, v)
     u = {'vid': vid, 'key': c['key'], 'from': int(M.reach_of(v, c)), 'to': int(M.chapter_len(v, c)), 'vlen': int(M.chapter_len(v, c) - M.reach_of(v, c)), 'cut': False, 'est': False}
-    s['py']['run'] = {'id': 'free-' + uuid.uuid4().hex[:8], 'start': time.time(), 's': M.owner_key(o), 'units': [u], 'prac': False, 'rev': False,
-                      'day': today_now()[0], 'free': True}
+    s['py']['run'] = {'id': 'free-' + uuid.uuid4().hex[:8], 'start': now_ts(), 's': M.owner_key(o), 'units': [u], 'prac': False, 'rev': False,
+                      'day': today_now()[0], 'free': True, **_snapshot(s, [u])}
     save()
     select_unit(vid, key, u['from'], play=True)
 
 
 def finish_session(rating: int | None = None, keep_going: bool = False):
-    """You finished: mark its parts done, count the time, remember how long it really took (the pace model learns from it)."""
+    """You finished: mark its parts done, count the time, remember how long it really took (the pace model learns from it).
+    What counts is measured from where each part stood when the session started (see _snapshot): the player has been
+    moving 'reach' and may have ticked chapters while you watched."""
     s = store()
     run = s['py'].get('run')
     if not run:
         return
     k, _ = today_now()
-    end = time.time()
+    end = now_ts()
     elapsed = max(60, end - run['start'])
     t = plan_today()
+    snap = 'start_reach' in run                       # sessions started before this was kept: count the old way
+    start_reach, before = run.get('start_reach') or {}, set(run.get('already_done') or [])
     video = 0
     chapters_done = 0
     diffs = []
@@ -177,21 +217,26 @@ def finish_session(rating: int | None = None, keep_going: bool = False):
         c = M.find_chapter(s, v, u['key']) if v else None
         if not c:
             continue
+        uk = f"{v['id']}:{c['key']}"
         full = M.chapter_len(v, c)
         reach = M.reach_of(v, c)
+        was_done = uk in before if snap else bool(v['done'].get(c['key']))
         if not u.get('cut') or u['to'] >= full - 5:
             if not v['done'].get(c['key']):
                 v['done'][c['key']] = True
-                chapters_done += 1
                 d = b.difficulty(s, v, c)
                 M.schedule_review(s, v, c['key'], M.review_kind(v, c['key'], d), k)
+            if not was_done:                          # finished in this session (even if the player ticked it already)
+                chapters_done += 1
         else:
             v.setdefault('reach', {})[c['key']] = max(reach, u['to'])
         if rating in (1, 2, 3):
             v.setdefault('rate', {})[c['key']] = rating
+            (v.get('diffSet') or {}).pop(c['key'], None)
             if v['done'].get(c['key']):
                 M.schedule_review(s, v, c['key'], M.review_kind(v, c['key'], 2.5), k)
-        video += max(0, u['to'] - max(u['from'], reach if reach < u['to'] else u['from']))
+        start = start_reach.get(uk, u['from']) if snap else (reach if reach < u['to'] else u['from'])
+        video += max(0, u['to'] - max(u['from'], start))
         diffs.append(b.difficulty(s, v, c))
     if run.get('prac') or run.get('rev'):
         video = 0
@@ -263,12 +308,18 @@ def watched(v: dict, c: dict, upto: float):
 
 def set_done(v: dict, c: dict, done: bool = True):
     """Tick or untick a chapter. Outside a timed session ticking counts its length as watched today; inside one,
-    the session counts the time when it ends."""
-    if running():
-        if done:
+    the session counts the time when it ends (a chapter that isn't part of the session still counts as done today)."""
+    run = running()
+    if run:
+        s = store()
+        k = today_now()[0]
+        if done and not v['done'].get(c['key']):
             v['done'][c['key']] = True
-            M.schedule_review(store(), v, c['key'], M.review_kind(v, c['key'], brain().difficulty(store(), v, c)), today_now()[0])
-        else:
+            M.schedule_review(s, v, c['key'], M.review_kind(v, c['key'], brain().difficulty(s, v, c)), k)
+            if not any(u['vid'] == v['id'] and str(u['key']) == str(c['key']) for u in run.get('units') or []):
+                sd = M.stat_day(s, k)
+                sd['c'] = sd.get('c', 0) + 1
+        elif not done:
             v['done'].pop(c['key'], None)
         save()
     else:
@@ -278,6 +329,7 @@ def set_done(v: dict, c: dict, done: bool = True):
 def rate(v: dict, c: dict, r: int):
     s = store()
     v.setdefault('rate', {})[c['key']] = r
+    (v.get('diffSet') or {}).pop(c['key'], None)      # like the website: your rating replaces a difficulty set by hand
     if v['done'].get(c['key']):
         M.schedule_review(s, v, c['key'], M.review_kind(v, c['key'], 2.5), today_now()[0])
     save({1: '😀 Marked easy', 2: '😐 Got it', 3: '😵 Marked hard: it comes back for a quick review'}[r])

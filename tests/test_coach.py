@@ -197,3 +197,65 @@ def test_sleep_hours():
     sl = M.sleep_of({'settings': {'sleep': WEEK_SLEEP}})
     assert M.sleep_hours(sl, 0) == 7.0                    # Sun night 11 PM → Mon 6:00
     assert M.sleep_hours(sl, 5) == 8.0                    # Fri night 1 AM → Sat 9:00
+
+
+# ---------------- late nights, empty days, and the best-times search ----------------
+def test_something_you_add_for_tonight_after_midnight_is_planned_around():
+    owl = {'on': True, 'wake': [570] * 7, 'bed': [150] * 7, 'ready': 30, 'wind': 30}     # wake 9:30, sleep 2:30 AM: study until 2:00
+    s, when = sleep_store('evening_learner', owl)
+    k = M.study_clock(s, when)[0]
+    s['settings']['dayEdit'] = {k: {'busy': [{'t': 'Late call', 'a': 30, 'b': 90}, {'t': 'Movie', 'a': 1380, 'b': 30}]}}
+    busy = {e['t']: (e['a'], e['b']) for e in C.busy_on(s, k)}
+    assert busy['Late call'] == (1470, 1530)                  # 12:30 – 1:30 AM tonight, not this morning
+    assert busy['Movie'] == (1380, 1470)                      # 11 PM – 12:30 AM: it runs past midnight
+    free = C.free_slots(s, k)
+    assert all(b <= 1370 or a >= 1540 for a, b in free if a < 1600), free     # nothing between 11 PM and 1:30 AM (+10 min around them)
+    assert free[-1][1] == 1560                                # study still ends at 2:00 AM
+    t = C.today_plan(s, when)
+    assert not any(x['a'] < 1540 and x['b'] > 1370 for x in t['sessions'])
+
+
+def test_a_day_whose_study_hours_start_and_end_at_the_same_time_has_none():
+    s, when = build('evening_learner')
+    k = M.study_clock(s, when)[0]
+    s['settings']['dayEdit'] = {k: {'from': 600, 'to': 600}}
+    assert C.free_slots(s, k) == []
+    assert C.free_slots(s, M.add_days(k, 1))                  # other days are untouched
+
+
+def _best_start_by_counting(slots, pref, need_min, weights):
+    """The best-times search the slow way, minute by minute (what best_start must always agree with)."""
+    best, best_score = pref, -1.0
+    for s in sorted({a for a, _ in slots} | {t for a, b in slots for t in range(a - a % 15 + 15, b, 15)}):
+        tot, got = 0.0, 0
+        for a, b in slots:
+            if b <= s:
+                continue
+            for t in range(max(a, s), b):
+                tot, got = tot + weights[(t // 60) % 24], got + 1
+                if got >= need_min:
+                    break
+            if got >= need_min:
+                break
+        if got < min(need_min, 30):
+            continue
+        sc = tot / got - 0.0005 * abs(s - pref) / 60
+        if sc > best_score + 1e-9:
+            best, best_score = s, sc
+    return best
+
+
+def test_best_start_agrees_with_counting_minute_by_minute():
+    import random
+    rng = random.Random(11)
+    for _ in range(400):
+        t, slots = rng.randint(300, 900), []
+        for _ in range(rng.randint(1, 6)):
+            a = t + rng.randint(0, 120)
+            b = a + rng.randint(1, 300)
+            slots.append([a, b])
+            t = b + rng.randint(5, 90)
+        w = [0.5] * 24 if rng.random() < 0.2 else [round(rng.random(), 2) for _ in range(24)]
+        need = rng.choice([0, 0.5, 15, 29.5, 30, 45.2, 90, 240, 600, rng.uniform(0, 400)])
+        pref = rng.randint(200, 1400)
+        assert C.best_start(slots, pref, need, w) == _best_start_by_counting(slots, pref, need, w), (slots, pref, need)

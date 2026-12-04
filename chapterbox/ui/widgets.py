@@ -1,7 +1,8 @@
 """Pieces several pages share: the running-session bar, coach messages, the day's timeline."""
 from __future__ import annotations
 
-import time
+import html
+import re
 
 import streamlit as st
 
@@ -10,6 +11,13 @@ from .. import model as M
 from . import state as S
 
 COLORS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767']
+
+
+def md(text) -> str:
+    """A title shown inside markdown that allows HTML: '<stdio.h>' stays text, *, _, $ (maths), [ ] stay plain characters,
+    and a line starting with "1." or "#" doesn't turn into a list or a heading."""
+    t = re.sub(r'([\\`*_{}\[\]~$|])', r'\\\1', html.escape(str(text or ''), quote=False))
+    return re.sub(r'^(\s*)([#+-]|\d+(?=[.)]))', lambda m: m.group(1) + (m.group(2) + '\\' if m.group(2)[0].isdigit() else '\\' + m.group(2)), t)
 
 
 def color_of(key: str | None) -> str:
@@ -30,7 +38,7 @@ def running_bar():
     if not run:
         return
     s = S.store()
-    mins = int((time.time() - run['start']) // 60)
+    mins = int(max(0, S.now_ts() - run['start']) // 60)
     what = C.session_what(s, {'units': run.get('units') or [], 'prac': run.get('prac'), 'rev': run.get('rev'), 's': run.get('s')})
     with st.container(border=True):
         c1, c2, c3 = st.columns([6, 2, 2], vertical_alignment='center')
@@ -117,7 +125,7 @@ def day_timeline(day: dict, t: dict | None, now: int | None, key: str):
             what = C.session_what(s, x)
             meta = M.fmt_dur(x['len']) if (x.get('rev') or x.get('prac')) else f"{M.fmt(vid)} of video · {M.fmt_dur(x['len'])} of study"
             strike = '~~' if state == 'done' else ''
-            c2.markdown(f"{dot(x['s'])}**{strike}{name}{strike}**  \n{what}  \n<span style='font-size:12px;opacity:.75'>{meta}</span>", unsafe_allow_html=True)
+            c2.markdown(f"{dot(x['s'])}**{strike}{md(name)}{strike}**  \n{md(what)}  \n<span style='font-size:12px;opacity:.75'>{meta}</span>", unsafe_allow_html=True)
             if state in ('next', 'now', 'missed'):
                 running = S.running()
                 if running and running['id'] == x['id']:

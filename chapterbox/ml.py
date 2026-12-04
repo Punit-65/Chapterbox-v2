@@ -92,7 +92,8 @@ class PaceModel:
             w = ws[idx]
             self.n[s] = float(w.sum())
             self.mu[s] = (float((w * adj[idx]).sum()), float(w.sum()))
-            self.sd[s] = float(np.sqrt(np.average((adj[idx] - adj[idx].mean()) ** 2, weights=w))) if len(idx) > 1 else 0.25
+            m = np.average(adj[idx], weights=w)
+            self.sd[s] = float(np.sqrt(np.average((adj[idx] - m) ** 2, weights=w))) if len(idx) > 1 else 0.25
         self.ready = self.global_n >= 3
         return self
 
@@ -129,7 +130,26 @@ def _feats(dow: np.ndarray, hour: np.ndarray, length: np.ndarray, planned: np.nd
     return np.column_stack(cols)
 
 
+def minutes_by_day(store: dict, spans, since: dt.datetime | None = None) -> dict:
+    """Minutes studied in each hour, per study day: {day: {hour: minutes}}. Like the plan, study in the small hours
+    before your bedtime (or before your study hours end) belongs to the day before."""
+    zone = M.tz(store)
+    busy = defaultdict(lambda: defaultdict(float))
+    for a, b in spans:
+        t = dt.datetime.fromtimestamp(a, zone)
+        end = dt.datetime.fromtimestamp(b, zone)
+        if since is not None and end < since:
+            continue
+        while t < end:
+            nxt = min(end, (t + dt.timedelta(hours=1)).replace(minute=0, second=0, microsecond=0))
+            busy[M.study_clock(store, t)[0]][t.hour] += (nxt - t).total_seconds() / 60
+            t = nxt
+    return busy
+
+
 class TimeModel:
+    PLANNED_MIN = 10     # planned sessions needed before the grid answers "will a planned session here happen?"
+
     def __init__(self):
         self.ready, self.grid, self.days_seen, self.planned_seen, self.clf = False, None, 0, 0, None
 
@@ -141,21 +161,12 @@ class TimeModel:
         wins = [M.awake_window(store, d) for d in range(7)]
         if all(wins):                                   # with a sleep schedule: every hour you're awake on some day
             hours = sorted({h % 24 for a, b in wins for h in range(a // 60, math.ceil(b / 60))})
-        busy = defaultdict(lambda: defaultdict(float))   # date → hour → minutes studied
         spans = [(b[0] / 1000, b[1] / 1000) for b in store.get('blk') or [] if isinstance(b, list) and len(b) >= 3 and b[2] >= 120 and b[1] > b[0]]
         for s in (store.get('py') or {}).get('sessions') or []:
             if s.get('start') and s.get('end') and s['end'] > s['start']:
                 spans.append((s['start'], s['end']))
         cutoff = dt.datetime.combine(M.parse_day(today), dt.time(), tzinfo=zone) - dt.timedelta(days=120)
-        for a, b in spans:
-            t = dt.datetime.fromtimestamp(a, zone)
-            end = dt.datetime.fromtimestamp(b, zone)
-            if end < cutoff:
-                continue
-            while t < end:
-                nxt = min(end, (t + dt.timedelta(hours=1)).replace(minute=0, second=0, microsecond=0))
-                busy[M.day_key(t.date())][t.hour] += (nxt - t).total_seconds() / 60
-                t = nxt
+        busy = minutes_by_day(store, spans, cutoff)
         X, y, w = [], [], []
         for k, hrs in busy.items():
             if k >= today:
@@ -185,10 +196,13 @@ class TimeModel:
         A = np.array(X, dtype=float)
         F = _feats(A[:, 0], A[:, 1], A[:, 2], A[:, 3])
         self.clf = LogisticRegression(C=0.5, max_iter=500).fit(F, np.array(y), sample_weight=np.array(w))
+        # with enough planned sessions: the chance a 50-minute planned session at that hour really happens; before that, the
+        # chance you study at that hour at all (a couple of early misses can't drag every hour down)
+        planned = n_planned >= self.PLANNED_MIN
         grid = np.zeros((7, 24))
         for d in range(7):
             hh = np.arange(24, dtype=float)
-            grid[d] = self.clf.predict_proba(_feats(np.full(24, d), hh, np.full(24, 50.0), np.ones(24)))[:, 1]
+            grid[d] = self.clf.predict_proba(_feats(np.full(24, d), hh, np.full(24, 50.0 if planned else 0.0), np.full(24, 1.0 if planned else 0.0)))[:, 1]
         self.grid = grid
         self.ready = True
         return self
@@ -325,11 +339,13 @@ class DifficultyModel:
 
     def __init__(self):
         self.ready, self.pred, self.rules, self.n_labels, self.cv, self.text, self.labeled = False, {}, {}, 0, None, {}, []
+        self._sim = None     # (vectorizer, rated chapters' vectors, their keys): to explain a prediction without refitting
 
     def fit(self, store: dict) -> 'DifficultyModel':
         rows = []
         for o in M.owners(store):
             rules = M.rule_difficulty(store, o)
+            bare = M.rule_difficulty(store, o, use_ratings=False)     # the title rules alone: the model learns your corrections to them
             vids = M.owner_videos(store, o)
             n_all = sum(len(M.chapters(store, v)) for v in vids)
             lens = sorted(M.chapter_len(v, c) or 0 for v in vids for c in M.chapters(store, v))
@@ -343,7 +359,7 @@ class DifficultyModel:
                     length = M.chapter_len(v, c) or 0
                     num = [pos / max(1, n_all - 1), math.log2(length / med) if (length and med) else 0.0]
                     self.text[key] = txt
-                    rule = self._rule_only(store, o, v, c, rules[key])
+                    rule = bare[key]
                     rows.append({'key': key, 'txt': txt, 'num': num, 'rule': rule, 'own': rules[key], 'label': self._label(store, v, c), 'weak': self._weak(store, v, c)})
                     pos += 1
             self.rules.update({r['key']: r['own'] for r in rows[-n_all:]})
@@ -360,6 +376,7 @@ class DifficultyModel:
         train = strong + weak
         vec = TfidfVectorizer(analyzer='char_wb', ngram_range=(3, 5), sublinear_tf=True, min_df=1)
         vec.fit([r['txt'] for r in rows])
+        self._sim = (vec, vec.transform([r['txt'] for r in strong]), [r['key'] for r in strong])
 
         def X(rs):
             return hstack([vec.transform([r['txt'] for r in rs]), csr_matrix(np.array([r['num'] for r in rs]))]).tocsr()
@@ -384,30 +401,13 @@ class DifficultyModel:
                 ww = np.array([1.0 if r['label'] is not None else 0.3 for r in tr_rows])
                 m = Ridge(alpha=1.0).fit(X(tr_rows), yy, sample_weight=ww)
                 sh = len(tr) / (len(tr) + self.SHRINK)
-                for i in te:
-                    r = strong[i]
-                    p = float(np.clip(r['rule'] + sh * m.predict(X([r]))[0], 1, 5))
+                te_rows = [strong[i] for i in te]
+                for r, c in zip(te_rows, m.predict(X(te_rows))):
+                    p = float(np.clip(r['rule'] + sh * c, 1, 5))
                     errs_rule.append(abs(r['rule'] - r['label']))
                     errs_model.append(abs(p - r['label']))
             self.cv = {'rule_mae': float(np.mean(errs_rule)), 'model_mae': float(np.mean(errs_model)), 'n': len(strong)}
         return self
-
-    @staticmethod
-    def _rule_only(store, o, v, c, own):
-        """The title rules alone (without your rating), so the model learns your corrections to them."""
-        if (v.get('rate') or {}).get(c['key']) or (v.get('diffSet') or {}).get(c['key']):
-            saved = v.get('rate'), v.get('diffSet')
-            v['rate'] = {k: x for k, x in (v.get('rate') or {}).items() if k != c['key']}
-            v['diffSet'] = {k: x for k, x in (v.get('diffSet') or {}).items() if k != c['key']}
-            try:
-                return M.rule_difficulty(store, o)[v['id'] + ':' + c['key']]
-            finally:
-                v['rate'], v['diffSet'] = saved
-                if saved[0] is None:
-                    v.pop('rate')
-                if saved[1] is None:
-                    v.pop('diffSet')
-        return own
 
     @staticmethod
     def _label(store, v, c):
@@ -437,10 +437,12 @@ class DifficultyModel:
         """The chapters you rated that look most like this one (why the model thinks what it thinks)."""
         if not self.labeled or key not in self.text:
             return []
-        from sklearn.feature_extraction.text import TfidfVectorizer
-        keys = [k for k, _ in self.labeled]
-        vec = TfidfVectorizer(analyzer='char_wb', ngram_range=(3, 5)).fit([self.text[k] for k in keys] + [self.text[key]])
-        A = vec.transform([self.text[k] for k in keys])
+        if self._sim is None:            # fewer than 4 ratings: no model yet, so fit a small vectorizer just for this
+            from sklearn.feature_extraction.text import TfidfVectorizer
+            keys = [k for k, _ in self.labeled]
+            vec = TfidfVectorizer(analyzer='char_wb', ngram_range=(3, 5), sublinear_tf=True).fit([self.text[k] for k in keys] + [self.text[key]])
+            self._sim = (vec, vec.transform([self.text[k] for k in keys]), keys)
+        vec, A, keys = self._sim
         b = vec.transform([self.text[key]])
         sims = (A @ b.T).toarray().ravel()
         order = np.argsort(-sims)[:n]

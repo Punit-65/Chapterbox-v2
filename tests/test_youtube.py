@@ -151,7 +151,7 @@ def test_adding_a_playlist_reads_each_lectures_page(monkeypatch):
         if 'playlist?list=' in url:
             return FakeResponse(FY.playlist_page())
         return FakeResponse(FY.watch_page(url.split('v=')[1][:11]))
-    monkeypatch.setattr(Y.requests, 'get', get)
+    monkeypatch.setattr(Y, '_http_get', get)
     monkeypatch.setattr(Y, '_ydl', lambda flat: (_ for _ in ()).throw(RuntimeError('yt-dlp is blocked')))
     d = Y.fetch(f'https://www.youtube.com/playlist?list={FY.PLAYLIST}')
     assert d['p'] == {'id': FY.PLAYLIST, 't': 'Calculus 1 (Fake Prof)'}
@@ -163,7 +163,7 @@ def test_adding_a_playlist_reads_each_lectures_page(monkeypatch):
 
 
 def test_when_youtube_blocks_the_server_it_says_so(monkeypatch):
-    monkeypatch.setattr(Y.requests, 'get', lambda url, **kw: FakeResponse(FY.playlist_page() if 'playlist' in url else FY.watch_page('calcLect001', blocked=True)))
+    monkeypatch.setattr(Y, '_http_get', lambda url, **kw: FakeResponse(FY.playlist_page() if 'playlist' in url else FY.watch_page('calcLect001', blocked=True)))
     monkeypatch.setattr(Y, '_ydl', lambda flat: (_ for _ in ()).throw(RuntimeError('Sign in to confirm you’re not a bot')))
     monkeypatch.setattr(Y.time, 'sleep', lambda s: None)
     d = Y.fetch(f'https://www.youtube.com/playlist?list={FY.PLAYLIST}')
@@ -186,6 +186,47 @@ def test_what_the_bookmark_sends_decodes_in_every_form():
         assert got['v'][0]['c'] == [[0, 'Intro'], [420, 'Limits']] and got['v'][0]['ok'] is True
     with pytest.raises(ValueError):
         Y.decode_grab('hello')
+
+
+def _code(data) -> str:
+    import base64, json, zlib
+    co = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return base64.urlsafe_b64encode(co.compress(json.dumps(data).encode()) + co.flush()).decode().rstrip('=')
+
+
+def test_a_lecture_with_chapters_only_in_its_description_gets_them():
+    desc = '0:00 Welcome\n15:00 Slopes\n45:00 Power rule'                 # the bookmark sends these lines when the page had no chapter list
+    got = Y.decode_grab(_code({'v': [{'y': 'calcLect003', 't': 'L3', 'd': 6000, 'c': [], 'dl': desc}]}))['v'][0]
+    assert got['c'] == [[0, 'Welcome'], [900, 'Slopes'], [2700, 'Power rule']] and 'dl' not in got
+    loose = Y.decode_grab(_code({'v': [{'y': 'calcLect003', 't': 'L3', 'd': 6000, 'c': [], 'dl': 'see 12:30 for the trick'}]}))['v'][0]
+    assert loose['c'] == []                                                  # one stray time isn't a chapter list (YouTube's rule too)
+
+
+def test_a_huge_bookmark_message_is_refused_without_unpacking_it():
+    import time
+    bomb = _code({'v': [], 'pad': 'x' * 30_000_000})                         # 30 MB of the same letter packs into a few KB
+    t0 = time.time()
+    with pytest.raises(ValueError, match='too big'):
+        Y.decode_grab(bomb)
+    assert time.time() - t0 < 2
+
+
+def test_reading_a_playlist_reuses_one_connection_per_worker(monkeypatch):
+    made = []
+
+    class Session:
+        def __init__(self):
+            made.append(self)
+
+        def get(self, url, **kw):
+            body = FY.playlist_page() if 'playlist' in url else FY.watch_page(url.split('v=')[1][:11])
+            return FakeResponse(body)
+    monkeypatch.setattr(Y.requests, 'Session', Session)
+    monkeypatch.setattr(Y, '_local', __import__('threading').local())
+    monkeypatch.setattr(Y, '_ydl', lambda flat: (_ for _ in ()).throw(RuntimeError('yt-dlp is blocked')))
+    d = Y.fetch(f'https://www.youtube.com/playlist?list={FY.PLAYLIST}', workers=2)
+    assert [v['ok'] for v in d['v']] == [True, True, True]
+    assert 1 <= len(made) <= 3                                               # the app's thread and the 2 workers, not one per page
 
 
 def test_the_bookmark_is_a_javascript_link_to_this_app():

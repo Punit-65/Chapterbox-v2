@@ -30,15 +30,19 @@ def page():
         st.info('Add a course first.')
         return
     b = S.brain()
+    t = f = None
+    if C.coach_on(s):                    # today's plan and the days after it, made once for both tabs that use them
+        t = S.plan_today()
+        f = S.plan_future(t)
     t1, t2, t3, t4 = st.tabs(['⏱ Real pace', '🕐 Best times', '📈 Finish forecast', '🔴 Hard chapters'])
     with t1:
         pace_tab(s, b)
     with t2:
         times_tab(s, b)
     with t3:
-        forecast_tab(s)
+        forecast_tab(s, t, f)
     with t4:
-        hard_tab(s, b)
+        hard_tab(s, b, t, f)
 
 
 def pace_tab(s, b):
@@ -81,12 +85,10 @@ def times_tab(s, b):
     _toggle(s, 'times', 'Plan at my best times', 'The coach starts your day when you usually really study')
 
 
-def forecast_tab(s):
-    if not C.coach_on(s):
+def forecast_tab(s, t, f):
+    if t is None:
         st.info('Turn on the 🧭 Coach first: the forecast runs on its plan.')
         return
-    t = S.plan_today()
-    f = S.plan_future(t)
     fc = S.forecast(t, f)
     st.markdown(f"**Hundreds of possible futures**, each built from your real day-to-day habits: you usually do about **{round(fc['adherence'] * 100)}%** of a day's plan "
                 f"({fc['n']} days of {'your plans' if fc['source'] == 'plans' else 'your daily targets' if fc['source'] == 'targets' else 'a starting guess: no history yet'}).")
@@ -125,7 +127,7 @@ def forecast_tab(s):
             st.caption('The dashed line is the deadline. Bars to its left are futures where you make it.')
 
 
-def hard_tab(s, b):
+def hard_tab(s, b, t, f):
     dm = b.diff_model
     st.markdown("**Which chapters will be hard for you**, learned from your 😀😐😵 ratings (plus ❓ marks and rewatching as weaker hints), on top of the title rules.")
     if not dm.ready:
@@ -136,9 +138,9 @@ def hard_tab(s, b):
                    + (f" (**{better:.0f}% better**)." if better > 0 else '.'))
     else:
         st.caption(f'Learning from {dm.n_labels} ratings. With 12+ I can also test it on chapters it never saw.')
-    if not C.coach_on(s):
+    if t is None:
         return
-    days = C.plan_days(s, 14, S.clock(), b)
+    days = C.days_from(s, t, f, 14)
     seen, rows, rules = set(), [], {}
     for d in days:
         for x in d['sessions']:
@@ -154,7 +156,7 @@ def hard_tab(s, b):
                 sc = b.difficulty(s, v, c)
                 ok = M.owner_key(M.owner_of(s, v))
                 if ok not in rules:
-                    rules[ok] = M.rule_difficulty(s, M.owner_of(s, v))
+                    rules[ok] = M.rule_difficulty(s, M.owner_of(s, v), use_ratings=False)
                 rule = rules[ok].get(kk, 2.5)
                 rows.append({'When': M.DAYS[M.dow(d['k'])] + ' ' + M.fmt_day(d['k']) + ' ' + M.fmt_clock(x['a']), 'Chapter': C.unit_label(s, u), 'Subject': C.subject_title(s, x['s']),
                              'Predicted': LEVEL(sc), 'Score': round(sc, 1), 'Title rules alone': LEVEL(rule)})

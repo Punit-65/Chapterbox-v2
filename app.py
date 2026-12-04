@@ -4,6 +4,7 @@ Run on your laptop:   streamlit run app.py
 Run online for free:  Streamlit Community Cloud (see README.md)
 """
 import hmac
+import time
 
 import streamlit as st
 
@@ -22,9 +23,10 @@ def gate() -> bool:
     with st.form('login'):
         typed = st.text_input('Password', type='password')
         if st.form_submit_button('Open', type='primary'):
-            if hmac.compare_digest(typed, str(pw)):
+            if hmac.compare_digest(typed.encode(), str(pw).encode()):
                 st.session_state.authed = True
                 st.rerun()
+            time.sleep(0.5)                  # guessing passwords one after another gets slow
             st.error('Wrong password')
     return False
 

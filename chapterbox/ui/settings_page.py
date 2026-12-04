@@ -18,6 +18,9 @@ def page():
         if st.session_state.get('load_error'):
             st.error(f"Your data couldn't be loaded: {st.session_state.load_error}. Nothing will be saved until this is fixed (so nothing gets overwritten).")
         st.markdown(f'Saved in {S.storage().describe()}. Every change is saved right away.')
+        if isinstance(S.storage(), ST.GistStorage) and not (S.secrets().get('auth') or {}).get('password'):
+            st.warning('⚠️ This app has no password, so anyone who finds its address can see and change your data. '
+                       'Add one to the app’s secrets:\n\n```toml\n[auth]\npassword = "something only you know"\n```')
         sec = S.secrets().get('storage') or {}
         if isinstance(S.storage(), ST.LocalStorage) and sec.get('github_token') and not sec.get('gist_id'):
             st.info('You added a GitHub token. Last step: make the private gist your data will live in (your data from here is copied into it).')
@@ -32,7 +35,7 @@ def page():
         elif isinstance(S.storage(), ST.LocalStorage):
             st.caption('Running online on Streamlit Cloud? Files there are wiped when the app restarts, so add a GitHub token to the app’s secrets (see README) and your data goes to a private gist instead.')
         if st.button('🔄 Reload from storage'):
-            for k in ('store', 'brain', 'brain_sig', 'fc_cache'):
+            for k in ('store', 'brain', 'brain_sig', 'fc_cache', 'future_cache'):
                 st.session_state.pop(k, None)
             st.rerun()
     with st.container(border=True):
@@ -53,7 +56,7 @@ def page():
     with st.container(border=True):
         st.markdown('**🤖 Learning** · the four models retrain by themselves whenever your data changes. Switch what the plan uses on the 🤖 Insights page.')
         if st.button('Retrain now'):
-            st.session_state.pop('brain_sig', None)
-            st.session_state.pop('fc_cache', None)
+            for k in ('brain_sig', 'fc_cache', 'future_cache'):
+                st.session_state.pop(k, None)
             S.brain()
             st.toast('🤖 Retrained')

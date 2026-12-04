@@ -171,12 +171,18 @@ def week(s, days28, now):
         st.caption(f"Week total: **{M.fmt(df['_video_s'].sum())}** of video · **{M.fmt(df['_study_s'].sum())}** of study. Study time = video × your pace (pausing, notes), plus practice.")
         out = show.copy()
         out['Date'] = df['Date']
-        buf = io.BytesIO()
-        with pd.ExcelWriter(buf, engine='openpyxl') as xl:
-            out.to_excel(xl, index=False, sheet_name='Week')
         d1, d2 = st.columns(2)
         d1.download_button('⬇️ CSV', out.to_csv(index=False), file_name='chapterbox-week.csv', mime='text/csv', width='stretch')
-        d2.download_button('⬇️ Excel', buf.getvalue(), file_name='chapterbox-week.xlsx', mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', width='stretch')
+        d2.download_button('⬇️ Excel', excel(out), file_name='chapterbox-week.xlsx', mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', width='stretch')
+
+
+@st.cache_data(max_entries=8, show_spinner=False)
+def excel(table: pd.DataFrame) -> bytes:
+    """The week as an Excel file (made once per timetable, not on every click on the page)."""
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine='openpyxl') as xl:
+        table.to_excel(xl, index=False, sheet_name='Week')
+    return buf.getvalue()
 
 
 def tools(s, k):
@@ -201,7 +207,7 @@ def tools(s, k):
         st.caption('A class, an errand, going out… I plan today around it (today only).')
         for i, b in enumerate(busy):
             a, x = st.columns([6, 1], vertical_alignment='center')
-            a.markdown(f"📌 **{b.get('t') or 'Busy'}** · {M.fmt_clock(b['a'])} – {M.fmt_clock(b['b'])}")
+            a.markdown(f"📌 **{b.get('t') or 'Busy'}** · {M.fmt_clock(b['a'])} – {M.fmt_clock(b['b'])}" + (' (past midnight)' if b['b'] <= b['a'] else ''))
             if x.button('🗑', key=f'act_del_{k}_{i}', help='Remove'):
                 busy.pop(i)
                 if not busy:
@@ -217,7 +223,7 @@ def tools(s, k):
             to = b.time_input('To', value=dt.time(17, 0), step=900)
             if st.form_submit_button('➕ Add to today', type='primary'):
                 am, bm = frm.hour * 60 + frm.minute, to.hour * 60 + to.minute
-                if bm <= am:
+                if bm == am or (bm < am and bm + 1440 - am > 720):            # an end before the start: past midnight, up to 12 hours
                     st.error('The end should be after the start')
                 else:
                     de.setdefault(k, {}).setdefault('busy', []).append({'t': (what or 'Busy').strip()[:40], 'a': am, 'b': bm})

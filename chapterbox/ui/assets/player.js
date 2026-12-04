@@ -1,6 +1,7 @@
 // ChapterBox chapter player: a YouTube player that plays one chapter and shows only that chapter's time.
 // Streamlit may call this function again on every rerun, so everything is kept on the root element and a
-// chapter change only seeks (the video keeps playing; nothing is rebuilt).
+// chapter change only seeks (the video keeps playing; nothing is rebuilt). YouTube's time lags behind a seek, so
+// nothing ends or counts a chapter until it has caught up (see settled()).
 const fmt = (s) => {
   s = Math.max(0, Math.floor(s || 0));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, '0');
@@ -41,15 +42,43 @@ function toggle(S) {
   if (!S.ready) return;
   if (playing(S)) { S.player.pauseVideo(); return; }
   const [a, b] = seg(S), t = now(S);
-  if (t >= b - 0.5 || t < a - 1) S.player.seekTo(a, true);       // at the end of the chapter: play it again
+  if (settled(S) && (t >= b - 0.5 || t < a - 1)) seek(S, a);     // at the end of the chapter: play it again
   S.endedFor = null;
   S.player.playVideo();
 }
 
 function seekRel(S, d) {
   if (!S.ready) return;
-  const [a, b] = seg(S);
-  S.player.seekTo(Math.min(Math.max(now(S) + d, a), b - 0.3), true);
+  const [a, b] = seg(S), from = settled(S) ? now(S) : S.settle.t;
+  seek(S, Math.min(Math.max(from + d, a), b - 0.3));
+}
+
+function loadedId(S) {
+  try { const v = S.player.getVideoData(); return (v && v.video_id) || null; } catch (e) { return null; }
+}
+
+// After a seek or a new video, YouTube keeps reporting the old time (and the old video) for a moment. Until it has
+// caught up, nothing may end the chapter or count how far you got: the old position would finish the chapter you just
+// opened (and the next one, and the next…). 'olds': where it may still say it is; 'cross': a new video is loading.
+function seek(S, t, load) {
+  const p = S.settle;
+  S.settle = { t: t, olds: p ? [p.t].concat(p.olds) : [S.ready ? now(S) : 0], since: Date.now(), cross: !!load || !!(p && p.cross) };
+  if (load) load(); else S.player.seekTo(t, true);
+}
+
+function settled(S) {
+  const x = S.settle;
+  if (!x) return true;
+  const age = Date.now() - x.since;
+  if (age > (x.cross ? 8000 : 5000)) { S.settle = null; return true; }
+  if (x.cross) {
+    const id = loadedId(S);
+    if (id ? id !== S.data.yt : age < 1500) return false;                 // still the old video
+  }
+  // caught up once the time is nearer to where we went than to where we were (a new video also starts out at 0:00)
+  const r = now(S), e = playing(S) ? (age / 1000) * (S.speed || 1) : 0, off = (ref) => Math.abs(r - (ref + e));
+  if (off(x.t) <= Math.min(...x.olds.map(off), x.cross ? off(0) : Infinity)) { S.settle = null; return true; }
+  return false;
 }
 
 function apply(S) {
@@ -60,10 +89,12 @@ function apply(S) {
   S.endedFor = null;
   if (S.vid !== d.yt) {
     S.vid = d.yt;
-    if (d.play) S.player.loadVideoById({ videoId: d.yt, startSeconds: at });
-    else S.player.cueVideoById({ videoId: d.yt, startSeconds: at });
+    seek(S, at, () => {
+      if (d.play) S.player.loadVideoById({ videoId: d.yt, startSeconds: at });
+      else S.player.cueVideoById({ videoId: d.yt, startSeconds: at });
+    });
   } else {
-    S.player.seekTo(at, true);
+    seek(S, at);
     if (d.play) S.player.playVideo(); else if (playing(S)) S.player.pauseVideo();
   }
   try { S.player.setPlaybackRate(S.speed); } catch (e) { /* not ready */ }
@@ -71,7 +102,8 @@ function apply(S) {
 
 function tick(S) {
   if (!S.ready) return;
-  const [a, b] = seg(S), len = Math.max(1, b - a), t = now(S), on = playing(S);
+  const [a, b] = seg(S), len = Math.max(1, b - a), on = playing(S), ok = settled(S);
+  const t = ok ? now(S) : S.settle.t;                              // while YouTube catches up, show where you're going
   const rel = Math.min(Math.max(t - a, 0), len);
   if (!S.dragging) {
     S.el.time.textContent = `${fmt(rel)} / ${fmt(len)}`;
@@ -81,7 +113,8 @@ function tick(S) {
   }
   S.wrap.classList.toggle('cbp-on', on);
   S.el.play.textContent = on ? '⏸' : '▶';
-  if (on && t < a - 1) S.player.seekTo(a, true);                   // never play before the chapter
+  if (!ok) return;
+  if (on && t < a - 1) seek(S, a);                                 // never play before the chapter
   if (on && t >= b - 0.25 && S.endedFor !== S.applied) {           // the chapter is over
     S.endedFor = S.applied;
     S.player.pauseVideo();
@@ -134,11 +167,13 @@ function build(S, root) {
     const [a, b] = seg(S);
     S.el.fill.style.width = f * 100 + '%';
     S.el.knob.style.left = f * 100 + '%';
-    if (S.ready) { S.player.seekTo(a + f * (b - a - 0.3), true); S.endedFor = null; }
+    if (S.ready) { seek(S, a + f * (b - a - 0.3)); S.endedFor = null; }
   };
-  S.el.track.addEventListener('pointerdown', (ev) => { S.dragging = true; S.el.track.setPointerCapture(ev.pointerId); seekTo(ev); });
+  const stop = () => { S.dragging = false; };
+  S.el.track.addEventListener('pointerdown', (ev) => { S.dragging = true; try { S.el.track.setPointerCapture(ev.pointerId); } catch (e) { /* fine */ } seekTo(ev); });
   S.el.track.addEventListener('pointermove', (ev) => { if (S.dragging) seekTo(ev); });
-  S.el.track.addEventListener('pointerup', () => { S.dragging = false; });
+  // a touch the phone takes back (it scrolled instead) ends with pointercancel, not pointerup: stop dragging either way
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) => S.el.track.addEventListener(n, stop));
   try { S.speed = parseFloat(localStorage.getItem('cb.speed')) || 1; } catch (e) { S.speed = 1; }
   if (!SPEEDS.includes(S.speed)) S.speed = 1;
   S.el.speed.textContent = S.speed + '×';
@@ -149,14 +184,24 @@ function fullscreen(S) {
   else if (S.wrap.requestFullscreen) S.wrap.requestFullscreen();
 }
 
+// Buttons, tabs, sliders… you reached with the keyboard (Tab) keep their own Space and arrow keys. A button you clicked
+// with the mouse doesn't: then Space still plays and pauses (it would otherwise press that button again).
+const CONTROLS = 'button, a[href], summary, [role="button"], [role="tab"], [role="slider"], [role="radio"], [role="checkbox"], [role="switch"], ' +
+  '[role="option"], [role="menuitem"], [role="spinbutton"], [role="combobox"]';
+
 function keys() {
   if (window.__cbpKeys) return;
   window.__cbpKeys = true;
+  let lastPointer = 0, kbFocus = null;
+  document.addEventListener('pointerdown', () => { lastPointer = Date.now(); }, true);
+  document.addEventListener('focusin', (e) => { kbFocus = Date.now() - lastPointer > 800 ? e.target : null; }, true);
   document.addEventListener('keydown', (e) => {
     const S = window.__cbpActive;
     if (!S || !S.ready || !document.body.contains(S.wrap)) return;
     const t = e.target, tag = ((t && t.tagName) || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable) || e.ctrlKey || e.metaKey || e.altKey) return;
+    const ctl = t && t.closest && t.closest(CONTROLS);
+    if (ctl && kbFocus && (kbFocus === t || ctl.contains(kbFocus) || kbFocus.contains(ctl)) && (e.code === 'Space' || e.key.startsWith('Arrow'))) return;
     if (e.code === 'Space' && !e.shiftKey) { e.preventDefault(); toggle(S); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); seekRel(S, -5); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); seekRel(S, 5); }
@@ -185,6 +230,7 @@ export default function (component) {
         playerVars: { start: Math.floor(at || 0), controls: 0, rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1, fs: 0, modestbranding: 1 },
         events: {
           onReady: () => {
+            S.settle = { t: at, olds: [0], since: Date.now(), cross: false };     // a new player says 0:00 until the video is in
             S.ready = true;
             S.vid = first.yt;
             S.applied = first.n;
@@ -193,7 +239,7 @@ export default function (component) {
             if (first.play) S.player.playVideo();
             apply(S);                                               // a newer chapter may have come in meanwhile
           },
-          onStateChange: (e) => { if (e.data === 2) { S.lastPos = Date.now(); send(S, 'pos', { t: now(S), rel: now(S) - seg(S)[0] }); } },
+          onStateChange: (e) => { if (e.data === 2 && settled(S)) { S.lastPos = Date.now(); send(S, 'pos', { t: now(S), rel: now(S) - seg(S)[0] }); } },
           onError: () => { S.el.load.textContent = "YouTube won't play this video here. Use Open on YouTube below."; },
         },
       });

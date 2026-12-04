@@ -77,7 +77,7 @@ def lecture_data(s, v) -> dict:
 
 def chapter_data(s, v, c, b) -> dict:
     chs = M.chapters(s, v)
-    doubts = [d.get('t', 0) for d in v.get('doubts') or [] if isinstance(d, dict)]
+    doubts = [d.get('t') or 0 for d in v.get('doubts') or [] if isinstance(d, dict) and not d.get('ok')]     # still confusing
     items = []
     for x in chs:
         end = x['end'] if x['end'] is not None else (v.get('duration') or 10 ** 9)
@@ -133,11 +133,16 @@ def page():
     st.html('<style>@media (min-width: 992px) { .st-key-w_pickers { display: none; } }'
             '@media (max-width: 640px) { .st-key-w_btns [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 5px !important; }'
             ' .st-key-w_btns [data-testid="stColumn"] { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }'
-            ' .st-key-w_btns button { padding: 4px 2px !important; } .st-key-w_btns button p { font-size: 12.5px !important; white-space: nowrap; } }</style>')
+            ' .st-key-w_btns button { padding: 4px 2px !important; } .st-key-w_btns button p { font-size: 12.5px !important; white-space: nowrap; }'
+            ' .st-key-w_doubts [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 6px !important; }'
+            ' .st-key-w_doubts [data-testid="stColumn"] { min-width: 0 !important; width: auto !important; flex: 0 0 auto !important; }'
+            ' .st-key-w_doubts [data-testid="stColumn"]:nth-child(2) { flex: 1 1 0 !important; }'
+            ' .st-key-w_doubts button { padding: 4px 9px !important; } }</style>')
     with st.container(key='w_pickers'):
         pickers(s, v)
-    if s.get('currentId') != v['id']:
+    if s.get('currentId') != v['id']:                    # remembered, so the app opens here next time
         s['currentId'] = v['id']
+        S.save()
     chs = M.chapters(s, v)
     prev, nxt = neighbours(s, v, c)
     left, right = st.columns([7, 4], gap='medium')
@@ -153,9 +158,11 @@ def page():
         if mine(ev.pos):
             S.watched(v, c, float(ev.pos.get('t', 0)) - c['start'])
         if mine(ev.confused):
-            t = round(float(ev.confused.get('t', 0)))
-            v.setdefault('doubts', []).append({'t': t, 'q': ''})
-            S.save(f'❓ Marked {M.fmt(t)}. Write what confused you in your notes below')
+            t = float(ev.confused.get('t', 0))
+            if M.add_doubt(v, t, int(S.now_ts() * 1000)):
+                S.save(f"❓ Marked {M.fmt(t - c['start'])}. Write what confused you under ❓ Confusing moments below")
+            else:
+                st.toast('❓ Already marked here')
         if mine(ev.ended) and ev.ended.get('n') == w.get('n', 0):
             if to:
                 S.watched(v, c, to)
@@ -164,7 +171,7 @@ def page():
                 S.watched(v, c, length or float(ev.ended.get('t', 0)) - c['start'])
                 if not v['done'].get(c['key']):
                     S.set_done(v, c, True)
-                if (s['py'].get('autonext', True)) and nxt:
+                if M.auto_next(s) and nxt:
                     go(nxt, play=True)
             st.rerun()
         if ev.nav and ev.nav.get('vid') == v['id']:
@@ -191,13 +198,24 @@ def page():
 
 
 def toggle_star(v, c):
+    """⭐ puts a chapter on your revise list. A chapter you already finished also gets its spaced reviews from it
+    (or loses the ones it only had because of the star); reviews already under way stay as they are."""
+    s = S.store()
     stars = v.setdefault('stars', {})
-    if stars.get(c['key']):
-        stars.pop(c['key'], None)
-        S.save('☆ Removed from your revise list')
-    else:
+    on = not stars.get(c['key'])
+    if on:
         stars[c['key']] = True
-        S.save('⭐ Added to your revise list')
+    else:
+        stars.pop(c['key'], None)
+    note = ''
+    if v['done'].get(c['key']) and s['settings'].get('revise') is not False:
+        kind = M.review_kind(v, c['key'], S.brain().difficulty(s, v, c))
+        if ((v.get('rev') or {}).get(c['key']) or {}).get('k') != kind:
+            M.schedule_review(s, v, c['key'], kind, S.today_now()[0])
+            if kind:
+                days = M.REV[kind][0]
+                note = f". It comes back for a review in {days} day{'s' if days > 1 else ''}"
+    S.save(('⭐ Added to your revise list' if on else '☆ Removed from your revise list') + note)
 
 
 def info(s, v, c, b, chs, prev, nxt, length, to, frm):
@@ -220,7 +238,7 @@ def info(s, v, c, b, chs, prev, nxt, length, to, frm):
         if bd.button('✓ Done' if done else 'Mark done', type='secondary' if done else 'primary', width='stretch', key='w_done',
                      help='Click again to undo' if done else 'Mark this chapter done'):
             S.set_done(v, c, not done)
-            if not done and (s['py'].get('autonext', True)) and nxt:
+            if not done and M.auto_next(s) and nxt:
                 go(nxt, play=False)
             st.rerun()
         if bn.button('Next ⏭', width='stretch', disabled=not nxt, key='w_next'):
@@ -229,9 +247,9 @@ def info(s, v, c, b, chs, prev, nxt, length, to, frm):
                    f" · {LEVEL(sc)}{'' if rated else ' (predicted)' if b.diff_model.ready else ''}"
                    f" · [Open on YouTube]({Y.watch_url(v['ytId'], c['start'] + (frm or 0))})")
         a1, a2 = st.columns([1, 1], vertical_alignment='center')
-        auto = a1.toggle('Auto-play next chapter', value=s['py'].get('autonext', True), key='w_auto')
-        if auto != s['py'].get('autonext', True):
-            s['py']['autonext'] = auto
+        auto = a1.toggle('Auto-play next chapter', value=M.auto_next(s), key='w_auto')
+        if auto != M.auto_next(s):
+            M.set_auto_next(s, auto)
             S.save()
         with a2:
             choice = st.segmented_control('How was it?', FACES, default=None if not rated else FACES[rated - 1],
@@ -255,6 +273,7 @@ def info(s, v, c, b, chs, prev, nxt, length, to, frm):
                     names.append(f"{cc['title']} ({['', '😀', '😐', '😵'][(vv.get('rate') or {}).get(cc['key'], 2) or 2]})")
             if names:
                 st.caption('🤖 Difficulty predicted from chapters you rated that look similar: ' + ', '.join(names))
+    doubts_box(v, c, to, frm)
     whole = len(chs) == 1
     note = st.text_area(f"📝 My notes for {'this video' if whole else c['title']}", value=(v.get('notes') or {}).get(c['key'], ''), height=130,
                         key=f"note_{v['id']}_{c['key']}", placeholder='Key points, doubts, code to try… (saved when you click outside the box)')
@@ -273,3 +292,42 @@ def info(s, v, c, b, chs, prev, nxt, length, to, frm):
             S.select_unit(v['id'], '0', 0)
             S.save('✂️ Split into parts')
             st.rerun()
+
+
+def doubts_box(v, c, to, frm):
+    """❓ Confusing moments in this chapter (like the website): jump back to each one, say what was confusing, clear or delete it."""
+    ds = M.doubts_in(v, c)
+    still = [d for d in ds if not d.get('ok')]
+    with st.expander('❓ Confusing moments in this chapter' + (f' ({len(still)})' if still else ''), expanded=bool(still)):
+        if not ds:
+            st.caption("Press **❓** under the video the moment something doesn't click. It shows up here so you can come back to it.")
+            return
+        rows = st.container(key='w_doubts')
+        seen = set()
+        for d in still + [d for d in ds if d.get('ok')]:
+            kid = d.get('id') or f"t{d.get('t')}"              # marks from older versions have no id: their time is just as steady
+            while kid in seen:
+                kid += '+'
+            seen.add(kid)
+            key = f"{v['id']}_{c['key']}_{kid}"
+            rel = max(0, (d.get('t') or 0) - c['start'])
+            a, b, x, y = rows.columns([2, 8, 1.3, 1.3], vertical_alignment='center')
+            if a.button(f"⏱ {M.fmt(rel)}", key=f'dq_go_{key}', help='Jump back to this moment', width='stretch'):
+                keep = to if (to and (frm or 0) <= rel <= to) else None
+                S.select_unit(v['id'], c['key'], max(0, int(rel) - 5), keep, play=True)
+                st.rerun()
+            note = b.text_input('What was confusing?', value=M.doubt_note(d), key=f'dq_note_{key}', label_visibility='collapsed',
+                                placeholder='What was confusing? (Enter to save)', disabled=bool(d.get('ok')))
+            if note.strip() != M.doubt_note(d):
+                d['note'] = note.strip()[:200]
+                d.pop('q', None)
+                S.save('📝 Saved')
+            if x.button('↩' if d.get('ok') else '✓', key=f'dq_ok_{key}', width='stretch',
+                        help='Put it back in the queue' if d.get('ok') else 'It makes sense now: clear it'):
+                d['ok'] = 0 if d.get('ok') else int(S.now_ts() * 1000)
+                S.save('✓ Cleared. Nice!' if d['ok'] else '↩ Back in the queue')
+                st.rerun()
+            if y.button('🗑', key=f'dq_del_{key}', width='stretch', help='Delete this mark'):
+                v['doubts'] = [z for z in v.get('doubts') or [] if z is not d]
+                S.save('🗑 Deleted')
+                st.rerun()
