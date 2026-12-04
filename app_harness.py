@@ -1,0 +1,12 @@
+"""Runs one page of the app inside Streamlit's test runner (the page to open is in session_state['_page'])."""
+import streamlit as st
+
+from chapterbox.ui import coach_page, courses, home, insights, settings_page, watch
+from chapterbox.ui import state as S
+
+S.store()
+want = st.session_state.get('_page', 'home')
+funcs = {'home': home.page, 'watch': watch.page, 'coach': coach_page.page, 'insights': insights.page, 'courses': courses.page, 'settings': settings_page.page}
+pages = {k: st.Page(f, title=k, url_path=k, default=(k == want)) for k, f in funcs.items()}
+st.session_state.pages = pages
+st.navigation(list(pages.values()), position='hidden').run()

@@ -1,0 +1,276 @@
+"""The app's state: your data, saving it, the clock, the ML brain, and the actions every page uses."""
+from __future__ import annotations
+
+import datetime as dt
+import os
+import time
+import uuid
+
+import streamlit as st
+
+from .. import coach as C
+from .. import ml
+from .. import model as M
+from .. import storage as S
+
+
+# ---------------- data ----------------
+def secrets() -> dict:
+    try:
+        return {k: dict(v) if hasattr(v, 'keys') else v for k, v in st.secrets.items()}
+    except Exception:            # no secrets file: running on your laptop
+        return {}
+
+
+def storage():
+    if 'storage' not in st.session_state:
+        st.session_state.storage = S.from_settings(secrets())
+    return st.session_state.storage
+
+
+def store() -> dict:
+    if 'store' not in st.session_state:
+        try:
+            st.session_state.store = M.ensure(storage().load())
+            st.session_state.load_error = None
+        except Exception as e:   # never start from an empty store by accident: that would overwrite your data on save
+            st.session_state.store = M.ensure(M.empty_store())
+            st.session_state.load_error = str(e)
+    return st.session_state.store
+
+
+def save(msg: str | None = None):
+    if st.session_state.get('load_error'):
+        st.error("Not saved: your data couldn't be loaded, so saving now could overwrite it. Check Settings → Storage.")
+        return
+    try:
+        storage().save(store())
+        if msg:
+            st.toast(msg)
+    except Exception as e:
+        st.error(f'Could not save: {e}')
+
+
+# ---------------- time ----------------
+def clock() -> dt.datetime:
+    """Now, where you are. Tests can pin it with st.session_state['_clock'], demos with the CHAPTERBOX_NOW setting."""
+    c = st.session_state.get('_clock')
+    if c is None and os.environ.get('CHAPTERBOX_NOW'):
+        c = dt.datetime.fromisoformat(os.environ['CHAPTERBOX_NOW'])
+    return M.now_local(store(), c)
+
+
+def today_now() -> tuple[str, int]:
+    return M.study_clock(store(), clock())
+
+
+# ---------------- the ML brain (retrained only when your data changes) ----------------
+def brain() -> ml.Brain:
+    s = store()
+    k, _ = today_now()
+    sig = ml.signature(s) + k
+    if st.session_state.get('brain_sig') != sig:
+        st.session_state.brain = ml.Brain(s, k)
+        st.session_state.brain_sig = sig
+    return st.session_state.brain
+
+
+def plan_today(force: bool = False) -> dict:
+    s = store()
+    before = s['py'].get('today')
+    t = C.today_plan(s, clock(), brain(), force=force)
+    if t is not before:          # a new plan for today: save it at once, so it stays the same after a reload
+        save()
+    return t
+
+
+def plan_future(t: dict | None = None) -> dict:
+    return C.future(store(), clock(), brain(), t or plan_today())
+
+
+def forecast(t: dict, f: dict) -> dict:
+    """Chances to finish each subject on time, from your real habits (cached for this plan)."""
+    s = store()
+    sig = (ml.signature(s), t['date'], t['made'], len(t['sessions']))
+    cache = st.session_state.get('fc_cache')
+    if cache and cache[0] == sig:
+        return cache[1]
+    cfg = C.cfg_of(s)
+    b = brain()
+    b.forecast = ml.Forecast().fit(s, t['date'], lambda k: C.target_min(s, cfg, k) * 60 if C.coach_on(s) else (s['settings'].get('goal') or 60) * 60)
+    days = [{'k': t['date'], 'q': {}}] + [{'k': d['k'], 'q': {}, 'off': bool(d['off']), 'room': d['room']} for d in f['days']]
+    def add(day, key, sess):
+        if sess.get('rev') or not key:
+            return
+        if sess.get('prac'):
+            day['extra'] = day.get('extra', 0) + sess['len']
+        else:
+            day['q'][key] = day['q'].get(key, 0) + sess['len']
+    for sess in t['sessions']:
+        if not C.session_done(s, sess, t):
+            add(days[0], sess['s'], sess)
+    for i, d in enumerate(f['days']):
+        for sess in d['sessions']:
+            add(days[i + 1], sess['s']['key'] if sess.get('s') else None, sess)
+    st_ = C.status(s, t, f)
+    res = b.forecast.run(days, [{'key': x['key'], 'left': x['left'], 'due': x['due']} for x in st_ if not x['done']])
+    st.session_state.fc_cache = (sig, res)
+    return res
+
+
+# ---------------- what you're studying right now ----------------
+def running() -> dict | None:
+    return store()['py'].get('run')
+
+
+def select_unit(vid: str, key: str, frm: int = 0, to: int | None = None):
+    st.session_state.watch = {'vid': vid, 'key': str(key), 'from': int(frm or 0), 'to': to}
+
+
+def start_session(sid: str):
+    s = store()
+    t = plan_today()
+    sess = next((x for x in t['sessions'] if x['id'] == sid), None)
+    if not sess:
+        st.toast('That session changed. Here is the new plan')
+        return
+    s['py']['run'] = {'id': sess['id'], 'start': time.time(), 's': sess['s'], 'a': sess['a'], 'b': sess['b'], 'len': sess['len'],
+                      'units': sess['units'], 'prac': sess.get('prac', False), 'rev': sess.get('rev', False), 'day': t['date']}
+    save()
+    if sess.get('units'):
+        u = next((x for x in sess['units'] if not C.unit_done(s, x)), sess['units'][0])
+        select_unit(u['vid'], u['key'], u['from'], u['to'] if u.get('cut') else None)
+
+
+def start_free(vid: str, key: str):
+    """Studying something that isn't in the plan: it still counts."""
+    s = store()
+    v = M.find_video(s, vid)
+    c = M.find_chapter(s, v, key)
+    o = M.owner_of(s, v)
+    u = {'vid': vid, 'key': c['key'], 'from': int(M.reach_of(v, c)), 'to': int(M.chapter_len(v, c)), 'vlen': int(M.chapter_len(v, c) - M.reach_of(v, c)), 'cut': False, 'est': False}
+    s['py']['run'] = {'id': 'free-' + uuid.uuid4().hex[:8], 'start': time.time(), 's': M.owner_key(o), 'units': [u], 'prac': False, 'rev': False,
+                      'day': today_now()[0], 'free': True}
+    save()
+    select_unit(vid, key, u['from'])
+
+
+def finish_session(rating: int | None = None, keep_going: bool = False):
+    """You finished: mark its parts done, count the time, remember how long it really took (the pace model learns from it)."""
+    s = store()
+    run = s['py'].get('run')
+    if not run:
+        return
+    k, _ = today_now()
+    end = time.time()
+    elapsed = max(60, end - run['start'])
+    t = plan_today()
+    video = 0
+    chapters_done = 0
+    diffs = []
+    b = brain()
+    for u in run.get('units') or []:
+        v = M.find_video(s, u['vid'])
+        c = M.find_chapter(s, v, u['key']) if v else None
+        if not c:
+            continue
+        full = M.chapter_len(v, c)
+        reach = M.reach_of(v, c)
+        if not u.get('cut') or u['to'] >= full - 5:
+            if not v['done'].get(c['key']):
+                v['done'][c['key']] = True
+                chapters_done += 1
+                d = b.difficulty(s, v, c)
+                M.schedule_review(s, v, c['key'], M.review_kind(v, c['key'], d), k)
+        else:
+            v.setdefault('reach', {})[c['key']] = max(reach, u['to'])
+        if rating in (1, 2, 3):
+            v.setdefault('rate', {})[c['key']] = rating
+            if v['done'].get(c['key']):
+                M.schedule_review(s, v, c['key'], M.review_kind(v, c['key'], 2.5), k)
+        video += max(0, u['to'] - max(u['from'], reach if reach < u['to'] else u['from']))
+        diffs.append(b.difficulty(s, v, c))
+    if run.get('prac') or run.get('rev'):
+        video = 0
+        (t.setdefault('marks', {}))[run['id']] = True
+    sd = M.stat_day(s, k)
+    sd['s'] = sd.get('s', 0) + video
+    sd['x'] = sd.get('x', 0) + max(0, elapsed - video)
+    sd['c'] = sd.get('c', 0) + chapters_done
+    if run.get('s'):
+        if video:
+            o = sd.setdefault('o', {})
+            o[run['s']] = o.get(run['s'], 0) + video
+        if run.get('prac'):
+            p = sd.setdefault('p', {})
+            p[run['s']] = p.get(run['s'], 0) + elapsed
+    hrs = s.setdefault('hours', [0] * 24)
+    hrs[dt.datetime.fromtimestamp(run['start'], M.tz(s)).hour] += video
+    s.setdefault('blk', []).append([int(run['start'] * 1000), int(end * 1000), int(video)])   # the website learns from sittings too
+    s['py']['sessions'].append({'id': run['id'], 'day': run.get('day') or k, 's': run.get('s'), 'start': run['start'], 'end': end, 'elapsed': elapsed,
+                                'video': video, 'status': 'done', 'prac': run.get('prac', False), 'rev': run.get('rev', False), 'planned_a': run.get('a'),
+                                'd': (sum(diffs) / len(diffs)) if diffs else 2.5, 'rating': rating})
+    s['py']['run'] = None
+    save('✓ Session saved. Nice work!')
+
+
+def cancel_session():
+    store()['py']['run'] = None
+    save('Session cancelled')
+
+
+def mark_done(v: dict, c: dict, done: bool = True):
+    """Ticking a chapter by hand (outside a session) counts its length as watched."""
+    s = store()
+    k, _ = today_now()
+    if done and not v['done'].get(c['key']):
+        v['done'][c['key']] = True
+        sd = M.stat_day(s, k)
+        left = max(0, M.chapter_len(v, c) - M.reach_of(v, c))
+        sd['s'] = sd.get('s', 0) + left
+        sd['c'] = sd.get('c', 0) + 1
+        o = M.owner_of(s, v)
+        per = sd.setdefault('o', {})
+        per[M.owner_key(o)] = per.get(M.owner_key(o), 0) + left
+        M.schedule_review(s, v, c['key'], M.review_kind(v, c['key'], brain().difficulty(s, v, c)), k)
+    elif not done:
+        v['done'].pop(c['key'], None)
+    save()
+
+
+def rate(v: dict, c: dict, r: int):
+    s = store()
+    v.setdefault('rate', {})[c['key']] = r
+    if v['done'].get(c['key']):
+        M.schedule_review(s, v, c['key'], M.review_kind(v, c['key'], 2.5), today_now()[0])
+    save({1: '😀 Marked easy', 2: '😐 Got it', 3: '😵 Marked hard: it comes back for a quick review'}[r])
+
+
+def coach_action(a: str):
+    """Buttons inside coach messages."""
+    s = store()
+    cmd, _, arg = a.partition(':')
+    if cmd == 'go':
+        start_session(arg)
+        st.switch_page(st.session_state.pages['watch'])
+    elif cmd == 'replan':
+        plan_today(force=True)
+        save('↻ The rest of today is planned again from now')
+    elif cmd == 'setup':
+        st.session_state.show_setup = True
+        st.switch_page(st.session_state.pages['coach'])
+    elif cmd == 'fix':
+        st.session_state.fix = arg
+        st.switch_page(st.session_state.pages['coach'])
+    elif cmd == 'scale':
+        f = max(0.3, min(1.5, float(arg)))
+        cfg = C.cfg_of(s)
+        s['settings']['coach']['days'] = [max(15, round(x * f / 15) * 15) if x else 0 for x in cfg['days']]
+        save('🎯 Targets updated. Small wins first, then we build up')
+    elif cmd == 'more':
+        m = int(arg)
+        cfg = C.cfg_of(s)
+        s['settings']['coach']['days'] = [min(960, x + m) if x else 0 for x in cfg['days']]
+        save(f'🚀 +{m} min on every study day')
+    elif cmd == 'reviews':
+        st.switch_page(st.session_state.pages['home'])

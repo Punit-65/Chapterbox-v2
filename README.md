@@ -1,0 +1,93 @@
+# 🎬 ChapterBox · Python + ML
+
+ChapterBox splits long YouTube lectures and playlists into chapter videos, and its **🧭 Coach** plans all your courses together inside the time you really have. This is the Python version (a [Streamlit](https://streamlit.io) app) with four small machine-learning models that learn from **your own** study history.
+
+| Page | What it does |
+|---|---|
+| 🏠 Home | Today's study, streak, your next session with ▶ Start, the coach's tips, reviews due |
+| ▶️ Watch | One chapter at a time (the player stops at the chapter's end), notes, 😀😐😵 ratings, a session timer |
+| 🧭 Coach | Set up your week, today on the clock, deadlines with your chances to make them, one-click fixes, a 4-week timetable (CSV, Excel, calendar file) |
+| 🤖 Insights | What the four models learned and how sure they are |
+| 📚 Courses | Add a playlist or lecture (with every chapter), add by hand, import or download a backup |
+| ⚙️ Settings | Where your data lives, time zone, spaced review |
+
+## Run it on your laptop
+
+You need Python 3.11 or newer.
+
+```bash
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+It opens at http://localhost:8501. Your data is saved in `chapterbox_data.json` next to `app.py` (set `CHAPTERBOX_DATA` to keep it somewhere else).
+
+### Bring your data from the website
+
+On the website: **⋯ → Export**. Here: **📚 Courses → Import a ChapterBox backup**. Your courses, progress, notes, ratings, history and coach settings all come along, and the models learn from that history straight away.
+
+Going back works too: **📚 Courses → Download backup**, then **⋯ → Import** on the website.
+
+## Put it online for free (Streamlit Community Cloud)
+
+1. Push this folder to a GitHub repo.
+2. Go to [share.streamlit.io](https://share.streamlit.io), click **Create app**, pick the repo and set the main file to `app.py`.
+3. Online, files are wiped every time the app restarts, so your data goes to a **private GitHub gist** instead:
+   - Make a token at [github.com/settings/tokens](https://github.com/settings/tokens): **Fine-grained token → Account permissions → Gists: Read and write**.
+   - In the app's **Settings → Secrets**, paste this (see `.streamlit/secrets.toml.example`):
+
+     ```toml
+     [storage]
+     github_token = "github_pat_..."
+
+     [auth]
+     password = "something only you know"
+     ```
+   - Open the app's **⚙️ Settings** page and click **Create my private gist**. Add the `gist_id = "..."` line it shows under `[storage]` in your secrets and reboot the app.
+4. Set your time zone in ⚙️ Settings (it starts on Asia/Kolkata), because the server may be in another country.
+
+The password matters: without it, anyone with your app's link could see and change your data.
+
+**About adding playlists online:** YouTube sometimes blocks requests that come from cloud servers. If **➕ Add** fails on the online app, add the playlist on your laptop or on the website (📥 Grab chapters) and import the backup, or use **✍️ Add by hand**.
+
+## How the coach plans
+
+- A day never gets more than the free time between your commitments and meals, so missed work can't pile up.
+- Deadlines come first: each deadline subject gets what it must do today, then its steady share. A deadline that can't be met any more gets at most 60% of a day, so it doesn't make the others late too.
+- The rest is shared by priority, and no subject goes past its own daily limit (practice included).
+- Long videos are cut into equal parts, real chapters stay whole, short videos share a session.
+- Subjects take turns (at most 2 sessions in a row), the hardest goes first while you're fresh, and breaks are built in.
+- Today's plan stays the same until your settings or your day change, or you press ↻ Re-plan.
+
+## The four models
+
+All of them train on your data only, retrain by themselves when it changes, and fall back to your own settings until they have enough to go on.
+
+| Model | Learns from | What it changes | Starts after |
+|---|---|---|---|
+| ⏱ **Real pace** | How long your timed sessions really took vs. the video they covered, plus the website's sittings and rewatching | How long each subject's sessions are and when it finishes. Pulled toward your own setting until there's enough evidence (Bayesian shrinkage), and harder chapters take longer | ~3 sessions |
+| 🕐 **Best times** | Which hours you study (website sittings, timed sessions) and which planned sessions you really did (logistic regression, recent weeks count more) | Where the coach starts your day | ~5 study days |
+| 📈 **Finish forecast** | How much of each day's plan you usually do, per weekday | Your chance to make each deadline and your likely finish dates, from 400 simulated futures where missed work is caught up the way the coach re-plans | Uses a starting guess until 5 days of history |
+| 🔴 **Hard chapters** | Your 😀😐😵 ratings, plus ❓ confusion marks and rewatching as weaker hints (text features of titles + position and length, ridge regression on top of the title rules) | Which chapters are marked hard, and which go first in a session | 4 ratings (with 12+ it also checks itself on chapters it never saw) |
+
+You can switch the pace and best-times models off in 🤖 Insights or in ⚙ Coach settings.
+
+## Project layout
+
+```
+app.py                  pages and the optional password
+chapterbox/model.py     the data (same JSON as the website's backups), chapters, reviews, stats
+chapterbox/coach.py     the planner
+chapterbox/ml.py        the four models
+chapterbox/storage.py   a local file or a private gist, and backups
+chapterbox/youtube.py   links, chapter lists, adding playlists (yt-dlp)
+chapterbox/ui/          the pages
+tests/                  pytest: the planner's rules in 8 situations, the models, storage, YouTube helpers, and every page
+```
+
+## Tests
+
+```bash
+pip install pytest
+python -m pytest
+```
