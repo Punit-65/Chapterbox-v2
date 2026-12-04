@@ -116,3 +116,96 @@ def test_player_links():
     assert u.startswith('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?') and 'start=750' in u and 'end=1800' in u
     assert 'end=' not in Y.embed_url('dQw4w9WgXcQ', 0)
     assert Y.watch_url('dQw4w9WgXcQ', 75) == 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=75s'
+
+
+# ---------------- reading chapters from the lecture's own page ----------------
+from tests import fake_youtube as FY
+
+
+def test_chapters_from_a_youtube_page():
+    info = Y.parse_watch_page(FY.watch_page('calcLect001'))
+    assert info == {'t': 'Calculus 1 Lecture 1: Limits', 'd': 5400, 'c': [[0, 'Intro'], [420, 'What is a limit'], [1800, 'Limit laws'], [3600, 'Examples']]}
+
+
+def test_a_lecture_without_chapters_is_known_to_have_none():
+    assert Y.parse_watch_page(FY.watch_page('calcLect002')) == {'t': 'Calculus 1 Lecture 2: Continuity', 'd': 4800, 'c': []}
+
+
+def test_chapters_written_in_the_description_count_like_on_youtube():
+    info = Y.parse_watch_page(FY.watch_page('calcLect003', chapters_in_description=True))
+    assert info['c'] == [[0, 'Welcome'], [900, 'Slopes'], [2700, 'Power rule']]
+    assert Y.official_chapters('Watch from 5:30 for the trick') == []                 # a random timestamp isn't a chapter list
+
+
+def test_a_blocked_page_is_reported_not_taken_as_no_chapters():
+    assert Y.parse_watch_page(FY.watch_page('calcLect001', blocked=True)) is None
+
+
+class FakeResponse:
+    def __init__(self, text, status=200):
+        self.text, self.status_code = text, status
+
+
+def test_adding_a_playlist_reads_each_lectures_page(monkeypatch):
+    def get(url, **kw):
+        if 'playlist?list=' in url:
+            return FakeResponse(FY.playlist_page())
+        return FakeResponse(FY.watch_page(url.split('v=')[1][:11]))
+    monkeypatch.setattr(Y.requests, 'get', get)
+    monkeypatch.setattr(Y, '_ydl', lambda flat: (_ for _ in ()).throw(RuntimeError('yt-dlp is blocked')))
+    d = Y.fetch(f'https://www.youtube.com/playlist?list={FY.PLAYLIST}')
+    assert d['p'] == {'id': FY.PLAYLIST, 't': 'Calculus 1 (Fake Prof)'}
+    assert [(v['y'], len(v['c']), v['d'], v['ok']) for v in d['v']] == [('calcLect001', 4, 5400, True), ('calcLect002', 0, 4800, True), ('calcLect003', 3, 6000, True)]
+    s = M.ensure(M.empty_store())
+    r = Y.import_lectures(s, d, auto_split_min=20)
+    assert (r['real'], r['split'], r['blocked'], r['whole']) == (2, 1, 0, 0)
+    assert [c['title'] for c in s['videos'][1]['chapters']] == ['Part 1', 'Part 2', 'Part 3', 'Part 4']     # 80 min → 4 × 20 min
+
+
+def test_when_youtube_blocks_the_server_it_says_so(monkeypatch):
+    monkeypatch.setattr(Y.requests, 'get', lambda url, **kw: FakeResponse(FY.playlist_page() if 'playlist' in url else FY.watch_page('calcLect001', blocked=True)))
+    monkeypatch.setattr(Y, '_ydl', lambda flat: (_ for _ in ()).throw(RuntimeError('Sign in to confirm you’re not a bot')))
+    monkeypatch.setattr(Y.time, 'sleep', lambda s: None)
+    d = Y.fetch(f'https://www.youtube.com/playlist?list={FY.PLAYLIST}')
+    assert [v['ok'] for v in d['v']] == [False, False, False]
+    s = M.ensure(M.empty_store())
+    r = Y.import_lectures(s, d, auto_split_min=20)
+    assert r['blocked'] == 3 and r['whole'] == 3                              # no length known, so nothing to split by yet
+    with pytest.raises(Y.Blocked):
+        Y.fetch('https://youtu.be/calcLect001')
+
+
+# ---------------- the 📥 bookmark's message ----------------
+def test_what_the_bookmark_sends_decodes_in_every_form():
+    import base64, json, zlib
+    data = {'p': {'id': FY.PLAYLIST, 't': 'Calc'}, 'v': [{'y': 'calcLect001', 't': 'L1', 'd': 5400, 'c': [[0, 'Intro'], [420, 'Limits']]}], 'bv': 2}
+    co = zlib.compressobj(9, zlib.DEFLATED, -15)
+    code = base64.urlsafe_b64encode(co.compress(json.dumps(data).encode()) + co.flush()).decode().rstrip('=')
+    for form in (f'https://chapterbox.streamlit.app/courses?addz={code}', f'chapterbox:{code}', code, json.dumps(data)):
+        got = Y.decode_grab(form)
+        assert got['v'][0]['c'] == [[0, 'Intro'], [420, 'Limits']] and got['v'][0]['ok'] is True
+    with pytest.raises(ValueError):
+        Y.decode_grab('hello')
+
+
+def test_the_bookmark_is_a_javascript_link_to_this_app():
+    b = Y.bookmarklet('https://chapterbox.streamlit.app/courses')
+    assert b.startswith('javascript:') and 'chapterbox.streamlit.app%2Fcourses' in b and len(b) < 12000
+
+
+# ---------------- splitting, and keeping progress when chapters change ----------------
+def test_splitting_lectures_without_chapters():
+    vids = [{'chapters': [], 'duration': 3600, 'done': {}, 'notes': {}}, {'chapters': [], 'duration': None, 'done': {}, 'notes': {}},
+            {'chapters': [{'start': 0, 'title': 'A'}], 'duration': 900, 'done': {}, 'notes': {}}]
+    assert Y.split_lectures(vids, 15) == (1, 1)
+    assert [c['start'] for c in vids[0]['chapters']] == [0, 900, 1800, 2700] and vids[2]['chapters'] == [{'start': 0, 'title': 'A'}]
+
+
+def test_real_chapters_replacing_parts_keep_your_progress_and_notes():
+    v = {'duration': 3600, 'chapters': Y.auto_split(3600, 20), 'done': {'0': True, '1200': True}, 'notes': {'1200': 'limit laws!'}}
+    Y.set_chapters(v, [{'start': 0, 'title': 'Intro'}, {'start': 600, 'title': 'Limits'}, {'start': 2000, 'title': 'Laws'}, {'start': 3000, 'title': 'Examples'}])
+    assert v['done'] == {'0': True, '600': True}             # covered by parts you finished
+    assert v['notes'] == {'600': 'limit laws!'}               # the note moves to the chapter where it was
+    w = {'duration': 3600, 'chapters': [], 'done': {'0': True}, 'notes': {}}
+    Y.set_chapters(w, Y.auto_split(3600, 30))
+    assert w['done'] == {'0': True, '1800': True}            # a finished whole lecture stays finished

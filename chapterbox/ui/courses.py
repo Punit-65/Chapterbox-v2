@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import time
+from urllib.parse import urlparse
 
 import streamlit as st
 
@@ -12,10 +13,53 @@ from .. import youtube as Y
 from . import state as S
 
 
+SPLITS = [10, 15, 20, 25, 30, 45, 60, 0]
+
+
+def split_pref(s) -> int:
+    return int((s.get('py') or {}).get('split', 20))
+
+
+def summary(res: dict) -> str:
+    """What happened to each lecture, in words."""
+    n = len(res['videos'])
+    name = res['course']['title'] if res['course'] else res['videos'][0]['title']
+    bits = []
+    if res['real']:
+        bits.append(f"{res['real']} with YouTube's chapters")
+    if res['split']:
+        bits.append(f"{res['split']} had none, so I split {'them' if res['split'] > 1 else 'it'} into parts")
+    if res['none'] and not res['split']:
+        bits.append(f"{res['none']} with no chapters on YouTube")
+    if res['blocked']:
+        bits.append(f"{res['blocked']} I couldn't check (YouTube blocked the server)")
+    return f"Added **{name}**: {n} lecture{'s' if n != 1 else ''}" + (' · ' + ', '.join(bits) if bits else '') + '.'
+
+
+def receive_grab():
+    """The 📥 bookmark opens this app with ?addz=… : add those lectures with their chapters (once)."""
+    code = st.query_params.get('addz')
+    if not code:
+        return
+    s = S.store()
+    try:
+        res = Y.import_lectures(s, Y.decode_grab(code), auto_split_min=split_pref(s) or None)
+        M.ensure(s)
+        st.session_state.grab_note = ('success', '📥 ' + summary(res))
+        S.save('📥 Chapters added from YouTube')
+    except ValueError as e:
+        st.session_state.grab_note = ('error', f'📥 {e}')
+    st.query_params.clear()
+
+
 def page():
     s = S.store()
     st.title('📚 Courses')
+    note = st.session_state.pop('grab_note', None)
+    if note:
+        (st.success if note[0] == 'success' else st.error)(note[1])
     add_section(s)
+    grab_section(s)
     owners = M.owners(s)
     if not owners:
         return
@@ -33,8 +77,17 @@ def page():
                 c = next((c for c in M.chapters(s, v) if not v['done'].get(c['key'])), M.chapters(s, v)[0])
                 S.select_unit(v['id'], c['key'], int(M.reach_of(v, c)))
                 st.switch_page(st.session_state.pages['watch'])
+            vids = M.owner_videos(s, o)
+            bare = [v for v in vids if Y.needs_split(v)]
+            if bare and split_pref(s):
+                c1, c2 = st.columns([3, 2], vertical_alignment='center')
+                c1.caption(f"✂️ {len(bare)} lecture{'s have' if len(bare) > 1 else ' has'} no chapters. Get the real ones with the 📥 bookmark above, "
+                           f"or split {'them' if len(bare) > 1 else 'it'} into {split_pref(s)}-min parts.")
+                if c2.button(f'✂️ Split into {split_pref(s)}-min parts', key=f'split_{key}', width='stretch'):
+                    n, skipped = Y.split_lectures(bare, split_pref(s))
+                    S.save(f'✂️ Split {n} lecture(s)' + (f'. {skipped} had no length: add it in ✂️ Chapters' if skipped else ''))
+                    st.rerun()
             with st.expander('✂️ Chapters, rename, delete'):
-                vids = M.owner_videos(s, o)
                 vi = st.selectbox('Lecture', range(len(vids)), format_func=lambda i: f'L{i + 1} · {vids[i]["title"]}', key=f'ed_l_{key}') if len(vids) > 1 else 0
                 v = vids[vi]
                 txt = st.text_area('Chapters (one per line, like "12:30 Pointers")', Y.chapters_to_text(v.get('chapters') or []), key=f'ed_c_{v["id"]}', height=150)
@@ -42,7 +95,7 @@ def page():
                 title = st.text_input('Name', o['title'], key=f'ed_t_{key}')
                 c1, c2 = st.columns(2)
                 if c1.button('💾 Save', key=f'ed_s_{key}', width='stretch'):
-                    v['chapters'] = Y.parse_chapters(txt)
+                    Y.set_chapters(v, Y.parse_chapters(txt))
                     d = Y.to_sec(dur)
                     if d:
                         v['duration'] = d
@@ -66,19 +119,31 @@ def add_section(s):
     with st.container(border=True):
         st.markdown('**+ Add a YouTube lecture or a whole playlist**')
         url = st.text_input('Link', placeholder='https://www.youtube.com/playlist?list=… or a video link', label_visibility='collapsed', key='add_url')
-        c1, c2 = st.columns([3, 2], vertical_alignment='center')
-        chs = c1.checkbox('Get the chapters of every lecture (slower for big playlists)', value=True, key='add_chs')
+        c1, c2 = st.columns([3, 2], vertical_alignment='bottom')
+        cur = split_pref(s)
+        split = c1.selectbox('Lectures with no chapters on YouTube', SPLITS, index=SPLITS.index(cur) if cur in SPLITS else 2, key='add_split',
+                             format_func=lambda m: f'split into {m}-min parts' if m else "keep them whole")
+        if split != cur:
+            s['py']['split'] = split
+            S.save()
         if c2.button('➕ Add', type='primary', width='stretch', disabled=not url):
             bar = st.progress(0.0, text='Asking YouTube…')
             try:
-                data = Y.fetch(url, with_chapters=chs, progress=lambda i, n: bar.progress(i / n, text=f'Getting chapters {i}/{n}…'))
-                res = Y.import_lectures(s, data)
-                S.save(f"Added {res['course']['title'] if res['course'] else res['videos'][0]['title']}: {len(res['videos'])} lecture(s), {res['chapters']} chapters")
+                data = Y.fetch(url, progress=lambda i, n: bar.progress(i / n, text=f'Getting chapters {i}/{n}…'))
+                res = Y.import_lectures(s, data, auto_split_min=split or None)
                 bar.empty()
+                st.session_state.grab_note = ('success', '✅ ' + summary(res) + (
+                    "\n\n⚠️ YouTube doesn't always let this online app read chapters. **Use the 📥 Grab chapters bookmark below** to get the real ones "
+                    "(it reads them in your own browser)." if res['blocked'] else ''))
+                S.save('Added')
                 st.rerun()
-            except Exception as e:
+            except Y.Blocked:
                 bar.empty()
-                st.error(f"Couldn't get that from YouTube ({str(e)[:160]}). You can add it by hand below.")
+                st.error("YouTube didn't let this online app read that video. Use the **📥 Grab chapters** bookmark below (it reads YouTube in your own browser), "
+                         'or add it by hand.')
+            except Exception as e:                                       # noqa: BLE001
+                bar.empty()
+                st.error(f"Couldn't get that from YouTube ({str(e)[:160]}). Try the 📥 bookmark below, or add it by hand.")
         with st.expander('✍️ Add by hand (title, link, length, chapters)'):
             t = st.text_input('Title', key='man_t')
             u = st.text_input('YouTube link', key='man_u')
@@ -105,3 +170,44 @@ def add_section(s):
                 st.error(f"That file isn't a ChapterBox backup ({e})")
         c2.download_button('⬇️ Download backup (works on the website too)', ST.export_backup(s), file_name=f"chapterbox-backup-{time.strftime('%Y-%m-%d')}.json",
                            mime='application/json', width='stretch')
+
+
+def app_address() -> str:
+    """Where the 📥 bookmark sends the chapters: this app's 📚 Courses page."""
+    try:
+        u = urlparse(st.context.url or '')
+        if u.scheme and u.netloc:
+            return f'{u.scheme}://{u.netloc}/courses'
+    except Exception:                                                   # noqa: BLE001
+        pass
+    return 'http://localhost:8501/courses'
+
+
+def grab_section(s):
+    with st.expander('📥 Get the real chapters with the Grab chapters bookmark (works every time, on a computer)'):
+        st.markdown('YouTube often stops this online app from reading chapters. This bookmark reads them **in your own browser** '
+                    'and sends them here, so it always works.\n\n'
+                    '1. **Drag the red button into your bookmarks bar** (one time). Bookmarks bar hidden? Press **⌘ Shift B** (Mac) or **Ctrl Shift B**.\n'
+                    '2. Open a YouTube **playlist** (or one lecture) and click **📥 Grab chapters** in your bookmarks bar.\n'
+                    '3. ChapterBox opens with every lecture split into its chapters. Lectures with no chapters on YouTube get split into parts.')
+        app = st.text_input('Send chapters to', app_address(), key='grab_app', help='The address of this app. Change it only if it looks wrong.')
+        href = Y.bookmarklet(app.strip() or app_address())
+        st.iframe(f"""<a href="{href}" onclick="return false" title="Drag me to your bookmarks bar"
+            style="display:inline-block;padding:10px 18px;border-radius:8px;background:#ff4e45;color:#fff;font:600 15px system-ui,sans-serif;
+            text-decoration:none;cursor:grab">📥 Grab chapters</a>
+            <span style="font:13px system-ui,sans-serif;color:#aaa;margin-left:10px">← drag me to your bookmarks bar</span>""", height=56)
+        with st.popover("Can't drag it?"):
+            st.caption('Make a new bookmark (⌘ D / Ctrl D), name it "Grab chapters", and paste this as its address (URL):')
+            st.code(href, language=None, wrap_lines=True)
+        st.markdown('**Did the bookmark say "copy"?** (big playlists are too long for a link) Paste it here:')
+        a, b = st.columns([4, 1], vertical_alignment='bottom')
+        pasted = a.text_input('Paste', key='grab_paste', placeholder='chapterbox:…', label_visibility='collapsed')
+        if b.button('Add', key='grab_add', width='stretch', disabled=not pasted.strip()):
+            try:
+                res = Y.import_lectures(s, Y.decode_grab(pasted), auto_split_min=split_pref(s) or None)
+                M.ensure(s)
+                st.session_state.grab_note = ('success', '📥 ' + summary(res))
+                S.save('📥 Chapters added')
+                st.rerun()
+            except ValueError as e:
+                st.error(str(e))

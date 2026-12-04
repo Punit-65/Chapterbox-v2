@@ -8,7 +8,7 @@ ChapterBox splits long YouTube lectures and playlists into chapter videos, and i
 | ▶️ Watch | One chapter at a time (the player stops at the chapter's end), notes, 😀😐😵 ratings, a session timer |
 | 🧭 Coach | A 5-step setup (sleep, your week, study time, subjects, check), then today on the clock, the next days, deadlines with your chances to make them, one-click fixes, a 4-week timetable (CSV, Excel, calendar file) |
 | 🤖 Insights | What the four models learned and how sure they are |
-| 📚 Courses | Add a playlist or lecture (with every chapter), add by hand, import or download a backup |
+| 📚 Courses | Add a playlist or lecture (with every chapter, or split into parts), the 📥 Grab chapters bookmark, add by hand, import or download a backup |
 | ⚙️ Settings | Where your data lives, time zone, spaced review |
 
 ## Run it on your laptop
@@ -48,7 +48,9 @@ Going back works too: **📚 Courses → Download backup**, then **⋯ → Impor
 
 The password matters: without it, anyone with your app's link could see and change your data.
 
-**About adding playlists online:** YouTube sometimes blocks requests that come from cloud servers. If **➕ Add** fails on the online app, add the playlist on your laptop or on the website (📥 Grab chapters) and import the backup, or use **✍️ Add by hand**.
+**Getting chapters online:** YouTube often blocks requests that come from cloud servers, so the online app may not be able to read a lecture's chapters (it tells you when that happens). Two fixes on the **📚 Courses** page:
+- **📥 Grab chapters bookmark** (on a computer): drag it to your bookmarks bar once, open a YouTube playlist and click it. It reads the chapters in your own browser and sends them to the app (big playlists: it gives you a 📋 copy button, paste into the box). Your progress and notes are kept when real chapters replace parts.
+- **✂️ Split into parts**: lectures with no chapters are split into equal parts (20 min by default, you choose when adding). There's a ✂️ button for lectures you already have, on each course and on the Watch page.
 
 ## How the coach plans
 
@@ -81,7 +83,7 @@ chapterbox/model.py     the data (same JSON as the website's backups), chapters,
 chapterbox/coach.py     the planner
 chapterbox/ml.py        the four models
 chapterbox/storage.py   a local file or a private gist, and backups
-chapterbox/youtube.py   links, chapter lists, adding playlists (yt-dlp)
+chapterbox/youtube.py   links, chapter lists, reading YouTube pages (+ yt-dlp), the 📥 bookmark, splitting
 chapterbox/ui/          the pages
 tests/                  pytest: the planner's rules in 8 situations, the models, storage, YouTube helpers, and every page
 ```

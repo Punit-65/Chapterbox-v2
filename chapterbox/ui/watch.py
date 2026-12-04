@@ -134,6 +134,15 @@ def page():
             (v.get('notes') or {}).pop(c['key'], None)
         S.save('📝 Notes saved')
     if whole:
+        if not v.get('chapters') and (v.get('duration') or 0) > 1800:
+            a, b = st.columns([3, 2], vertical_alignment='center')
+            a.caption('This lecture has no chapters. Split it into equal parts, or get the real chapters with the 📥 bookmark in 📚 Courses.')
+            mins = (s.get('py') or {}).get('split') or 20
+            if b.button(f'✂️ Split into {mins}-min parts', key=f"wsplit_{v['id']}", width='stretch'):
+                Y.split_lectures([v], mins)
+                S.select_unit(v['id'], '0', 0)
+                S.save('✂️ Split into parts')
+                st.rerun()
         return
     with st.expander(f'All {len(chs)} chapters of this lecture', expanded=False):
         rows = [{'': '✅' if v['done'].get(x['key']) else ('▶' if x['key'] == c['key'] else ''), '#': x['idx'] + 1, 'Chapter': x['title'],

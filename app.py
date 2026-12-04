@@ -31,6 +31,7 @@ def gate() -> bool:
 
 if gate():
     S.store()
+    courses.receive_grab()
     pages = {
         'home': st.Page(home.page, title='Home', icon='🏠', url_path='home', default=True),
         'watch': st.Page(watch.page, title='Watch', icon='▶️', url_path='watch'),

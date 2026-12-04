@@ -1,10 +1,20 @@
-"""Adding YouTube lectures: links, chapter lists and the details YouTube already shows (with yt-dlp)."""
+"""Adding YouTube lectures: links, chapter lists and the chapters YouTube already shows.
+
+Chapters come from the lecture's own YouTube page (the same data the website's 📥 bookmark reads), then yt-dlp.
+YouTube often refuses requests from cloud servers, so the 📥 Grab chapters bookmark (it runs in your browser)
+is the sure way online; lectures that still have no chapters can be split into equal parts.
+"""
 from __future__ import annotations
 
+import base64
+import json
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
+import zlib
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import parse_qs, urlparse
+
+import requests
 
 from . import model as M
 
@@ -100,49 +110,314 @@ def auto_split(duration: int, minutes: int) -> list[dict]:
 
 
 # ---------------- fetching from YouTube ----------------
+UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+COOKIES = {'CONSENT': 'YES+cb', 'SOCS': 'CAI'}                  # skip YouTube's cookie page
+BLOCK_RE = re.compile(r"confirm you(’|'|\\u2019)re not a bot|LOGIN_REQUIRED|unusual traffic", re.I)
+
+
+class Blocked(Exception):
+    """YouTube didn't show the lecture to the server (it often refuses cloud servers)."""
+
+
+def _initial(html: str, name: str):
+    """A JSON object YouTube puts in its page (ytInitialData, ytInitialPlayerResponse)."""
+    for m in re.finditer(re.escape(name) + r'\s*=\s*', html):
+        a = html.find('{', m.end())
+        if a < 0 or a - m.end() > 3:
+            continue
+        try:
+            return json.JSONDecoder().raw_decode(html, a)[0]
+        except ValueError:
+            continue
+    return None
+
+
+def _find(o, key: str, out: list | None = None) -> list:
+    out = [] if out is None else out
+    if isinstance(o, dict):
+        if key in o:
+            out.append(o[key])
+        for x in o.values():
+            _find(x, key, out)
+    elif isinstance(o, list):
+        for x in o:
+            _find(x, key, out)
+    return out
+
+
+def _txt(t) -> str:
+    if not t:
+        return ''
+    if isinstance(t, str):
+        return t
+    return t.get('content') or t.get('simpleText') or ''.join(r.get('text', '') for r in t.get('runs') or [])
+
+
+def official_chapters(text: str) -> list[list]:
+    """Timestamps in a description count as chapters the way YouTube counts them: they start at 0:00 and there are at least 3."""
+    chs = parse_chapters(text or '')
+    stamps = [c for c in chs if c['title'] != 'Intro' or c['start'] != 0]
+    if len(chs) < 3 or not re.search(r'(^|\s|\()0?0:00\b', text or ''):
+        return []
+    return [[c['start'], c['title']] for c in chs] if len(stamps) >= 2 else []
+
+
+def parse_watch_page(html: str) -> dict | None:
+    """Title, length and chapters from a lecture's YouTube page. None when YouTube didn't show the lecture."""
+    data, player = _initial(html, 'ytInitialData'), _initial(html, 'ytInitialPlayerResponse')
+    details = (player or {}).get('videoDetails') or {}
+    seen, chs = set(), []
+    for c in _find(data, 'chapterRenderer'):
+        start = round((c.get('timeRangeStartMillis') or 0) / 1000)
+        if start not in seen:
+            seen.add(start)
+            chs.append([start, _txt(c.get('title')).strip()])
+    if not chs:                                                  # the chapter list under the video
+        for c in _find(data, 'macroMarkersListItemRenderer'):
+            start = (((c.get('onTap') or {}).get('watchEndpoint') or {}).get('startTimeSeconds'))
+            if start is not None and start not in seen:
+                seen.add(start)
+                chs.append([int(start), _txt(c.get('title')).strip()])
+    chs.sort()
+    if not chs:
+        chs = official_chapters(details.get('shortDescription') or '')
+    m = re.search(r'"lengthSeconds":"(\d+)"', html)
+    length = int(details.get('lengthSeconds') or (m.group(1) if m else 0) or 0)
+    if not details and not chs:
+        return None
+    return {'t': details.get('title') or '', 'd': length, 'c': chs}
+
+
+def _get(url: str) -> str:
+    r = requests.get(url, headers={'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9'}, cookies=COOKIES, timeout=15)
+    if r.status_code != 200:
+        raise Blocked(f'YouTube answered {r.status_code}')
+    return r.text
+
+
+def _video_page(vid: str) -> dict:
+    html = _get(f'https://www.youtube.com/watch?v={vid}&hl=en')
+    info = parse_watch_page(html)
+    if info is None:
+        raise Blocked('YouTube asked the server to sign in' if BLOCK_RE.search(html) else 'YouTube showed an empty page')
+    return {'y': vid, **info}
+
+
 def _ydl(flat: bool):
     import yt_dlp
     return yt_dlp.YoutubeDL({'quiet': True, 'no_warnings': True, 'skip_download': True, 'socket_timeout': 20,
                              'extract_flat': 'in_playlist' if flat else False, 'noplaylist': not flat})
 
 
-def _video_info(vid: str) -> dict:
+def _video_ydl(vid: str) -> dict:
     with _ydl(False) as ydl:
         info = ydl.extract_info(f'https://www.youtube.com/watch?v={vid}', download=False)
     chs = [[round(c.get('start_time') or 0), (c.get('title') or '').strip()] for c in (info.get('chapters') or [])]
-    return {'y': vid, 't': info.get('title') or '', 'd': int(info.get('duration') or 0), 'c': chs}
+    return {'y': vid, 't': info.get('title') or '', 'd': int(info.get('duration') or 0), 'c': chs or official_chapters(info.get('description') or '')}
+
+
+def _video_info(vid: str) -> dict:
+    """One lecture: {'y', 't', 'd', 'c'}. Raises Blocked when neither way could read it."""
+    why = []
+    for way in (_video_page, _video_ydl):
+        try:
+            return way(vid)
+        except Exception as e:                                   # noqa: BLE001 — try the next way
+            why.append(str(e).split('\n')[0][:120])
+    raise Blocked(' · '.join(why))
+
+
+def _playlist_page(pl: str) -> tuple[str, list[dict]]:
+    pd = _initial(_get(f'https://www.youtube.com/playlist?list={pl}&hl=en'), 'ytInitialData') or {}
+    title = (((pd.get('header') or {}).get('pageHeaderRenderer') or {}).get('pageTitle')
+             or _txt(((pd.get('metadata') or {}).get('playlistMetadataRenderer') or {}).get('title')) or 'Playlist')
+    items = [{'y': l.get('contentId'), 't': _txt(((l.get('metadata') or {}).get('lockupMetadataViewModel') or {}).get('title')), 'd': 0}
+             for l in _find(pd, 'lockupViewModel') if l.get('contentType') == 'LOCKUP_CONTENT_TYPE_VIDEO']
+    if not items:
+        items = [{'y': v.get('videoId'), 't': _txt(v.get('title')), 'd': int(v.get('lengthSeconds') or 0)} for v in _find(pd, 'playlistVideoRenderer')]
+    seen = set()
+    return title, [x for x in items if x['y'] and ID_RE.match(x['y']) and not (x['y'] in seen or seen.add(x['y']))]
+
+
+def _playlist(pl: str) -> tuple[str, list[dict]]:
+    try:
+        with _ydl(True) as ydl:
+            info = ydl.extract_info(f'https://www.youtube.com/playlist?list={pl}', download=False)
+        items = [{'y': e.get('id'), 't': e.get('title') or '', 'd': int(e.get('duration') or 0)}
+                 for e in (info.get('entries') or []) if e and ID_RE.match(e.get('id') or '')]
+        if items:
+            return info.get('title') or 'Playlist', items
+    except Exception:                                            # noqa: BLE001 — the page itself next
+        pass
+    return _playlist_page(pl)
 
 
 def fetch(url: str, with_chapters: bool = True, progress=None, workers: int = 4) -> dict:
-    """{'p': {'id', 't'} or None, 'v': [{'y', 't', 'd', 'c': [[start, title], ...]}]} — the website's share format."""
+    """{'p': {'id', 't'} or None, 'v': [{'y', 't', 'd', 'c': [[start, title], ...], 'ok'}]}: the website's share format,
+    plus 'ok' = whether YouTube let us look for chapters (False: it blocked the server)."""
     pl, vid = playlist_id(url), yt_id(url)
     if pl and not pl.startswith('RD'):
-        with _ydl(True) as ydl:
-            info = ydl.extract_info(f'https://www.youtube.com/playlist?list={pl}', download=False)
-        items = [{'y': e.get('id'), 't': e.get('title') or '', 'd': int(e.get('duration') or 0), 'c': []}
-                 for e in (info.get('entries') or []) if e and ID_RE.match(e.get('id') or '')]
+        title, items = _playlist(pl)
         if not items:
             raise ValueError('No videos found in that playlist')
+        for it in items:
+            it.update({'c': [], 'ok': False})
         if with_chapters:
-            done = [0]
-
             def one(it):
                 for attempt in range(2):
                     try:
                         full = _video_info(it['y'])
-                        it.update({'c': full['c'], 'd': full['d'] or it['d'], 't': it['t'] or full['t']})
-                        break
-                    except Exception:
+                        it.update({'c': full['c'], 'd': full['d'] or it['d'], 't': it['t'] or full['t'], 'ok': True})
+                        return
+                    except Exception:                            # noqa: BLE001 — counted and reported, never silent
                         time.sleep(1)
-                done[0] += 1
-                if progress:
-                    progress(done[0], len(items))
-            with ThreadPoolExecutor(max_workers=workers) as ex:
-                list(ex.map(one, items))
-        return {'p': {'id': pl, 't': info.get('title') or 'Playlist'}, 'v': items}
+            with ThreadPoolExecutor(max_workers=workers) as ex:      # the progress bar is updated here, on the app's own thread
+                for i, _ in enumerate(as_completed([ex.submit(one, it) for it in items]), 1):
+                    if progress:
+                        progress(i, len(items))
+        return {'p': {'id': pl, 't': title}, 'v': items}
     if vid:
-        return {'p': None, 'v': [_video_info(vid)]}
+        return {'p': None, 'v': [{**_video_info(vid), 'ok': True}]}
     raise ValueError("That doesn't look like a YouTube video or playlist link")
+
+
+# ---------------- the 📥 Grab chapters bookmark ----------------
+def decode_grab(text: str) -> dict:
+    """What the bookmark sends (a link with ?addz=…, the copied 'chapterbox:…' text, or plain JSON) → the share format."""
+    t = (text or '').strip()
+    m = re.search(r'addz=([\w-]+)', t)
+    t = m.group(1) if m else t[len('chapterbox:'):] if t.startswith('chapterbox:') else t
+    if t.startswith('{'):
+        data = json.loads(t)
+    else:
+        try:
+            data = json.loads(zlib.decompress(base64.urlsafe_b64decode(t + '=' * (-len(t) % 4)), -15))
+        except Exception as e:                                   # noqa: BLE001
+            raise ValueError("That isn't what the 📥 bookmark copies") from e
+    if not isinstance(data, dict) or not isinstance(data.get('v'), list):
+        raise ValueError("That isn't what the 📥 bookmark copies")
+    for it in data['v']:
+        if isinstance(it, dict):
+            it['ok'] = True
+    return data
+
+
+GRABBER = r"""async function grabber(APP){
+  const u = new URL(location.href);
+  const list = u.searchParams.get('list'), vid = u.searchParams.get('v');
+  if(!/(^|\.)youtube\.com$/.test(u.hostname) || (!list && !vid)){ alert('Open a YouTube video or playlist first, then click this bookmark.'); return; }
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;z-index:2147483647;top:14px;right:14px;max-width:340px;background:#ff4e45;color:#fff;font:600 14px/1.4 system-ui,sans-serif;padding:12px 16px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.45)';
+  const say = t => { box.textContent = 'ChapterBox: ' + t; };
+  document.body.appendChild(box); say('starting…');
+  const grab = (html, name) => { const i = html.indexOf(name + ' = '); if(i < 0) return null; const a = html.indexOf('{', i); const b = html.indexOf(';<\/script>', a); try{ return JSON.parse(html.slice(a, b)); }catch(e){ return null; } };
+  const find = (o, key, out) => { out = out || []; if(o && typeof o === 'object'){ if(o[key]) out.push(o[key]); for(const k in o) find(o[k], key, out); } return out; };
+  const txt = t => !t ? '' : typeof t === 'string' ? t : (t.content || t.simpleText || (t.runs || []).map(r => r.text).join(''));
+  const page = async path => (await fetch(path, {credentials: 'include'})).text();
+  try{
+    let items = [], ptitle = '';
+    if(list && !/^RD/.test(list)){
+      say('reading the playlist…');
+      const pd = grab(await page('/playlist?list=' + encodeURIComponent(list)), 'ytInitialData');
+      ptitle = (pd && pd.header && pd.header.pageHeaderRenderer && pd.header.pageHeaderRenderer.pageTitle) || txt(pd && pd.metadata && pd.metadata.playlistMetadataRenderer && pd.metadata.playlistMetadataRenderer.title) || 'Playlist';
+      items = find(pd, 'lockupViewModel').filter(l => l.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO').map(l => ({y: l.contentId, t: txt(l.metadata && l.metadata.lockupMetadataViewModel && l.metadata.lockupMetadataViewModel.title)}));
+      if(!items.length) items = find(pd, 'playlistVideoRenderer').map(v => ({y: v.videoId, t: txt(v.title)}));
+      const seen = {}; items = items.filter(x => x.y && !seen[x.y] && (seen[x.y] = 1));
+    }
+    if(!items.length && vid) items = [{y: vid, t: ''}];
+    if(!items.length) throw new Error('no videos found on this page');
+    let n = 0; const queue = items.slice();
+    const one = async it => {
+      const html = await page('/watch?v=' + it.y);
+      const wd = grab(html, 'ytInitialData'); const seen = {};
+      it.c = find(wd, 'chapterRenderer').map(c => [Math.round(c.timeRangeStartMillis / 1000), txt(c.title)]).filter(c => !seen[c[0]] && (seen[c[0]] = 1)).sort((a, b) => a[0] - b[0]);
+      const len = html.match(/"lengthSeconds":"(\d+)"/); it.d = len ? +len[1] : 0;
+      if(!it.t){ const tm = html.match(/"videoDetails":\{"videoId":"[^"]*","title":"((?:[^"\\]|\\.)*)"/); try{ it.t = tm ? JSON.parse('"' + tm[1] + '"') : ''; }catch(e){ it.t = ''; } }
+      n++; say('getting chapters ' + n + '/' + items.length + '…');
+    };
+    await Promise.all([0, 1, 2].map(async () => { while(queue.length){ const it = queue.shift(); try{ await one(it); }catch(e){ it.c = it.c || []; } } }));
+    const data = list && items.length > 1 ? {p: {id: list, t: ptitle}, v: items, bv: 2} : {v: items, bv: 2};
+    const z = new Uint8Array(await new Response(new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+    let bin = ''; for(let i = 0; i < z.length; i++) bin += String.fromCharCode(z[i]);
+    const code = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const url = APP + (APP.indexOf('?') < 0 ? '?' : '&') + 'addz=' + code;
+    const total = items.reduce((a, x) => a + (x.c ? x.c.length : 0), 0);
+    if(window.__chapterboxTest) return {url: url, code: 'chapterbox:' + code};
+    const got = 'got ' + items.length + (items.length > 1 ? ' lectures' : ' video') + ' with ' + total + ' chapters.';
+    if(url.length <= 7000){
+      say(got + ' Opening ChapterBox…');
+      const w = window.open(url, '_blank'); if(!w) location.href = url;
+      setTimeout(() => box.remove(), 6000);
+      return;
+    }
+    say(got + ' That is too much for a link, so copy it:');
+    const b = document.createElement('button');
+    b.textContent = '📋 Copy for ChapterBox';
+    b.style.cssText = 'display:block;margin-top:8px;padding:6px 12px;border:0;border-radius:6px;background:#fff;color:#c00;font:700 14px system-ui,sans-serif;cursor:pointer';
+    b.onclick = () => navigator.clipboard.writeText('chapterbox:' + code).then(() => { say('copied! In ChapterBox → 📚 Courses → 📥 paste it into the box.'); setTimeout(() => box.remove(), 8000); }, () => say('copying failed: click again'));
+    box.appendChild(b);
+  }catch(e){ say('something went wrong: ' + e.message); setTimeout(() => box.remove(), 8000); }
+}"""
+
+
+def bookmarklet(app_url: str) -> str:
+    """The bookmark's address. APP is where it sends the chapters (this app's 📚 Courses page)."""
+    from urllib.parse import quote
+    return 'javascript:' + quote('void((' + GRABBER + ')(' + json.dumps(app_url) + '))', safe='')
+
+
+# ---------------- lectures without chapters ----------------
+def needs_split(v: dict) -> bool:
+    return not v.get('chapters')
+
+
+def remap_progress(v: dict, old: list[dict], new: list[dict]):
+    """When a lecture's chapters change (parts → real chapters), keep what you did: a new chapter is done when every old
+    chapter it overlaps was done, and notes move to the new chapter where they started."""
+    dur = v.get('duration') or max([c['start'] for c in old + new] + [0]) + 1
+
+    def spans(chs, whole_key):
+        if not chs:
+            return [(whole_key, 0, dur)]
+        chs = sorted(chs, key=lambda c: c['start'])
+        return [(M.ckey(c['start']), c['start'], chs[i + 1]['start'] if i + 1 < len(chs) else dur) for i, c in enumerate(chs)]
+    before, after = spans(old, '0'), spans(new, '0')
+    done, notes = v.get('done') or {}, v.get('notes') or {}
+    new_done, new_notes = {}, {}
+    for key, a, b in after:
+        over = [k for k, oa, ob in before if oa < b and ob > a]
+        if over and all(done.get(k) for k in over):
+            new_done[key] = True
+    for k, oa, ob in before:
+        if notes.get(k):
+            target = next((key for key, a, b in after if a <= oa < b), after[0][0])
+            new_notes[target] = (new_notes.get(target, '') + '\n' + notes[k]).strip()
+    for k in [k for k, _, _ in before]:
+        done.pop(k, None)
+        notes.pop(k, None)
+    done.update(new_done)
+    notes.update(new_notes)
+    v['done'], v['notes'] = done, notes
+
+
+def set_chapters(v: dict, chs: list[dict]):
+    old = v.get('chapters') or []
+    if [(c['start']) for c in old] != [c['start'] for c in chs]:
+        remap_progress(v, old, chs)
+    v['chapters'] = chs
+
+
+def split_lectures(videos: list[dict], minutes: int) -> tuple[int, int]:
+    """Split lectures that have no chapters into equal parts. Returns (split, no length to split by)."""
+    n = skipped = 0
+    for v in videos:
+        if needs_split(v):
+            if v.get('duration'):
+                set_chapters(v, auto_split(v['duration'], minutes))
+                n += 1
+            else:
+                skipped += 1
+    return n, skipped
 
 
 def _clean(c) -> list[dict]:
@@ -173,7 +448,7 @@ def import_lectures(store: dict, data: dict, auto_split_min: int | None = None, 
         v = next((x for x in store['videos'] if x['ytId'] == d['y']), None)
         if v:
             if c:
-                v['chapters'] = c
+                set_chapters(v, c)
             if d.get('d'):
                 v['duration'] = d['d']
             if d.get('t') and not v.get('titleSet'):
@@ -182,14 +457,20 @@ def import_lectures(store: dict, data: dict, auto_split_min: int | None = None, 
             v = {'id': f'v{now_ms:x}{i}', 'ytId': d['y'], 'title': str(d.get('t') or 'Untitled video')[:200], 'titleSet': bool(d.get('t')),
                  'duration': d.get('d') or None, 'chapters': c, 'done': {}, 'notes': {}, 'lastChapter': 0, 'lastTime': 0, 'added': now_ms}
             store['videos'].append(v)
+        v['_got'] = 'chapters' if c else 'none' if d.get('ok', True) else 'blocked'
         if not v['chapters'] and auto_split_min and v.get('duration'):
             v['chapters'] = auto_split(v['duration'], auto_split_min)
+            v['_got'] += '+split'
         if course:
             v['course'] = course['id']
         vids.append(v)
     if course:
         course['order'] = [v['ytId'] for v in vids] + [y for y in course['order'] if y not in {v['ytId'] for v in vids}]
-    return {'course': course, 'videos': vids, 'chapters': sum(len(M.chapters(store, v)) for v in vids)}
+    got = [v.pop('_got') for v in vids]
+    return {'course': course, 'videos': vids, 'chapters': sum(len(M.chapters(store, v)) for v in vids),
+            'real': sum(g.startswith('chapters') for g in got), 'split': sum(g.endswith('+split') for g in got),
+            'blocked': sum(g.startswith('blocked') for g in got), 'none': sum(g.startswith('none') and not g.endswith('+split') for g in got),
+            'whole': sum(not v['chapters'] for v in vids)}
 
 
 def embed_url(vid: str, start: int = 0, end: int | None = None, autoplay: bool = False) -> str:

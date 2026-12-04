@@ -206,3 +206,79 @@ def test_going_online_makes_the_private_gist_for_you(data_file, monkeypatch):
     assert not a.exception, a.exception
     assert made == {'id': 'gist123', 'token': 'tok', 'videos': 76}            # your data is copied into it
     assert any('gist_id = "gist123"' in c.value for c in a.code)
+
+
+# ---------------- chapters: the 📥 bookmark, adding playlists, splitting ----------------
+from chapterbox import youtube as Y
+from tests import fake_youtube as FY
+
+
+def grab_code(data: dict) -> str:
+    import base64, zlib
+    co = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return base64.urlsafe_b64encode(co.compress(json.dumps(data).encode()) + co.flush()).decode().rstrip('=')
+
+
+def test_the_bookmark_link_adds_lectures_with_their_chapters(data_file):
+    write(data_file, M.ensure(M.empty_store()))
+    data = {'p': {'id': FY.PLAYLIST, 't': 'Calculus 1 (Fake Prof)'}, 'bv': 2,
+            'v': [{'y': vid, 't': t, 'd': d, 'c': [[s, n] for s, n in chs]} for vid, (t, d, chs) in FY.LECTURES.items()]}
+    a = AppTest.from_file(HARNESS, default_timeout=90)
+    a.session_state['_page'] = 'courses'
+    a.session_state['_clock'] = THURSDAY_4PM
+    a.query_params['addz'] = grab_code(data)
+    a.run()
+    assert not a.exception, a.exception
+    assert any('Added **Calculus 1 (Fake Prof)**: 3 lectures · 2 with YouTube\'s chapters, 1 had none, so I split it into parts' in x.value for x in a.success)
+    saved = json.loads(data_file.read_text())
+    assert [len(v['chapters']) for v in saved['videos']] == [4, 4, 3]           # lecture 2: 80 min → 4 parts of 20 min
+    a.run()                                                                   # the link is used once, never imported twice
+    assert len(json.loads(data_file.read_text())['videos']) == 3
+
+
+def test_adding_a_playlist_reads_chapters_or_says_youtube_blocked_it(data_file, monkeypatch):
+    class R:
+        def __init__(self, text):
+            self.text, self.status_code = text, 200
+    blocked = {'on': False}
+    monkeypatch.setattr(Y.requests, 'get', lambda url, **kw: R(FY.playlist_page() if 'playlist' in url else FY.watch_page(url.split('v=')[1][:11], blocked=blocked['on'])))
+    monkeypatch.setattr(Y, '_ydl', lambda flat: (_ for _ in ()).throw(RuntimeError('Sign in to confirm you’re not a bot')))
+    monkeypatch.setattr(Y.time, 'sleep', lambda s: None)
+    write(data_file, M.ensure(M.empty_store()))
+    a = open_page('courses')
+    a.text_input(key='add_url').input(f'https://www.youtube.com/playlist?list={FY.PLAYLIST}').run()
+    click(a, '➕ Add')
+    assert any("2 with YouTube's chapters, 1 had none, so I split it into parts" in x.value for x in a.success)
+    blocked['on'] = True
+    write(data_file, M.ensure(M.empty_store()))
+    b = open_page('courses')
+    b.text_input(key='add_url').input(f'https://www.youtube.com/playlist?list={FY.PLAYLIST}').run()
+    click(b, '➕ Add')
+    t = '\n'.join(x.value for x in b.success)
+    assert "3 I couldn't check (YouTube blocked the server)" in t and 'Use the 📥 Grab chapters bookmark below' in t
+    b.text_input(key='add_url').input('https://youtu.be/calcLect001').run()
+    click(b, '➕ Add')
+    assert any("didn't let this online app read that video" in x.value for x in b.error)
+
+
+def test_splitting_lectures_that_have_no_chapters(data_file):
+    s = M.ensure(M.empty_store())
+    Y.import_lectures(s, {'p': {'id': 'PLx', 't': 'Calc'}, 'v': [{'y': 'calcLect002', 't': 'L2', 'd': 4800, 'c': []}, {'y': 'calcLect001', 't': 'L1', 'd': 600, 'c': []}]})
+    s['videos'][0]['done'] = {'0': True}
+    write(data_file, s)
+    a = open_page('courses')
+    assert any('2 lectures have no chapters' in x.value for x in a.caption)
+    click(a, '✂️ Split into 20-min parts')
+    saved = json.loads(data_file.read_text())
+    assert [len(v['chapters']) for v in saved['videos']] == [4, 1]
+    assert saved['videos'][0]['done'] == {'0': True, '1200': True, '2400': True, '3600': True}   # a finished lecture stays finished
+
+
+def test_splitting_from_the_watch_page(data_file):
+    s = M.ensure(M.empty_store())
+    Y.import_lectures(s, {'p': None, 'v': [{'y': 'calcLect003', 't': 'L3', 'd': 6000, 'c': []}]})
+    write(data_file, s)
+    a = open_page('watch', watch={'vid': s['videos'][0]['id'], 'key': '0', 'from': 0, 'to': None})
+    assert any('This lecture has no chapters' in x.value for x in a.caption)
+    click(a, '✂️ Split into 20-min parts')
+    assert len(json.loads(data_file.read_text())['videos'][0]['chapters']) == 5
