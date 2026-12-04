@@ -76,10 +76,58 @@ def dow(k: str) -> int:
     return (parse_day(k).weekday() + 1) % 7
 
 
+# ---------------- sleep ----------------
+def bed_min(x) -> int:
+    """A bedtime in minutes from that evening's midnight: times before noon mean after midnight (1:00 AM → 1500)."""
+    x = int(x) % 1440
+    return x + 1440 if x < 720 else x
+
+
+def sleep_of(store: dict) -> dict | None:
+    """Your sleep schedule: for each weekday (Sun 0 … Sat 6) when you wake up that morning and go to bed that night,
+    plus time kept free after waking ('ready') and before bed ('wind'). None when it isn't set."""
+    s = (store.get('settings') or {}).get('sleep') or {}
+    if not s.get('on'):
+        return None
+
+    def seven(v, dflt):
+        v = [v] * 7 if isinstance(v, (int, float)) else v if isinstance(v, list) else []
+        v = [int(x) for x in v[:7] if isinstance(x, (int, float))]
+        return v + [dflt] * (7 - len(v))
+    clamp = lambda x, lo, hi: max(lo, min(hi, int(x)))
+    return {'wake': [x % 1440 for x in seven(s.get('wake'), 390)], 'bed': [bed_min(x) for x in seven(s.get('bed'), 1380)],
+            'ready': clamp(s.get('ready', 30), 0, 180), 'wind': clamp(s.get('wind', 30), 0, 180)}
+
+
+def awake_window(store: dict, d: int) -> tuple[int, int] | None:
+    """The hours study can happen on weekday d: from waking up (plus getting ready) to bedtime (minus winding down).
+    The end can be past midnight (more than 1440)."""
+    sl = sleep_of(store)
+    if not sl:
+        return None
+    a = sl['wake'][d] + sl['ready']
+    return a, max(a + 30, sl['bed'][d] - sl['wind'])
+
+
+def sleep_hours(store_or_sleep: dict, d: int) -> float:
+    """Hours of sleep in the night after weekday d."""
+    sl = store_or_sleep if 'wake' in store_or_sleep else sleep_of(store_or_sleep)
+    return (sl['wake'][(d + 1) % 7] + 1440 - sl['bed'][d]) / 60
+
+
 def study_clock(store: dict, clock: dt.datetime | None = None) -> tuple[str, int]:
     """(today's study date, minutes since that date's midnight). If your study hours run past midnight,
-    the small hours still belong to the day before, like on the website."""
+    the small hours still belong to the day before, like on the website. With a sleep schedule, a new day starts
+    when last night's bedtime has passed."""
     n = now_local(store, clock)
+    sl = sleep_of(store)
+    if sl:
+        m, d = n.hour * 60 + n.minute, n.date()
+        yb = sl['bed'][dow(day_key(d - dt.timedelta(days=1)))]
+        if yb > 1440 and m < yb - 1440:          # still up, before last night's bedtime
+            d -= dt.timedelta(days=1)
+            m += 1440
+        return day_key(d), m
     cal = (store.get('settings') or {}).get('cal') or {}
     frm, to = cal.get('from', 360), cal.get('to', 1320)
     shift = min(to, 480) if (to and to < frm) else 0

@@ -36,7 +36,7 @@ def signature(store: dict) -> str:
     py = store.get('py') or {}
     return _hash(len(store['videos']), done, rates, wt, len(store.get('blk') or []), len(py.get('sessions') or []),
                  sorted((py.get('plans') or {}).keys())[-3:], len(store['stats']), (store['settings'].get('coach') or {}).get('subjects'), py.get('tz'),
-                 (store['settings'].get('cal') or {}).get('from'), (store['settings'].get('cal') or {}).get('to'))
+                 (store['settings'].get('cal') or {}).get('from'), (store['settings'].get('cal') or {}).get('to'), store['settings'].get('sleep'))
 
 
 # =====================================================================================================
@@ -138,6 +138,9 @@ class TimeModel:
         cal = (store['settings'].get('cal') or {})
         frm, to = cal.get('from', 360), cal.get('to', 1320)
         hours = [h for h in range(24) if (frm // 60) <= h < max(frm // 60 + 1, math.ceil(to / 60))] if to > frm else [h for h in range(24) if h >= frm // 60 or h < math.ceil(to / 60)]
+        wins = [M.awake_window(store, d) for d in range(7)]
+        if all(wins):                                   # with a sleep schedule: every hour you're awake on some day
+            hours = sorted({h % 24 for a, b in wins for h in range(a // 60, math.ceil(b / 60))})
         busy = defaultdict(lambda: defaultdict(float))   # date → hour → minutes studied
         spans = [(b[0] / 1000, b[1] / 1000) for b in store.get('blk') or [] if isinstance(b, list) and len(b) >= 3 and b[2] >= 120 and b[1] > b[0]]
         for s in (store.get('py') or {}).get('sessions') or []:

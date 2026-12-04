@@ -73,7 +73,7 @@ def test_the_coach_page_shows_today_the_week_and_deadline_chances(data_file):
     t = text_of(a)
     assert 'Today · Thu 3 Dec' in t
     assert '▶ Start' in t                                                    # today's sessions can be started
-    assert '📚 Subjects & deadlines' in t and '📆 Next 7 days' in t
+    assert '🎯 Subjects & deadlines' in t and '📆 Next 7 days' in t and '📋 Week timetable' in t
     assert '🤖 Chances come from' in t
     saved = json.loads(data_file.read_text())
     assert saved['py']['today']['date'] == '2026-12-03'                      # today's plan is saved, so it stays the same after a reload
@@ -83,20 +83,69 @@ def test_the_coach_page_shows_today_the_week_and_deadline_chances(data_file):
     assert [x['id'] for x in json.loads(data_file.read_text())['py']['today']['sessions']] == first
 
 
-def test_setting_up_the_coach_from_scratch(data_file):
+def click(a, label):
+    next(b for b in a.button if b.label == label).click().run()
+    assert not a.exception, a.exception
+
+
+def test_setting_up_the_coach_from_scratch_in_five_steps(data_file):
     s, _ = build('college_morning')
     s['settings'].pop('coach')
     write(data_file, M.ensure(s))
     a = open_page('coach')
-    assert not a.exception
-    assert 'Set up your coach' in text_of(a) and 'Preview' in text_of(a)
-    next(b for b in a.button if b.label.startswith('💾')).click().run()
     assert not a.exception, a.exception
+    assert 'When do you sleep?' in text_of(a)
+    a.time_input(key='cz_sl_wake_all').set_value(dt.time(8, 0)).run()            # a late riser
+    a.time_input(key='cz_sl_bed_all').set_value(dt.time(0, 30)).run()            # who sleeps at 12:30 AM
+    assert 'Study can happen **8:30 AM – 12:00 AM**' in text_of(a)
+    click(a, 'Next →')
+    assert "What's fixed in your week?" in text_of(a)
+    assert [x.value for x in a.text_input] == ['College', 'IIT Madras classes']          # commitments you already had
+    click(a, '🏋️ Gym')
+    assert len(a.text_input) == 3
+    click(a, 'Next →')
+    assert 'How much do you want to study?' in text_of(a) and 'Free time' in str(a.dataframe[0].value.columns.tolist())
+    click(a, 'Next →')
+    assert 'What are you studying?' in text_of(a) and len(a.toggle) == 5
+    click(a, '← Back')
+    assert 'How much do you want to study?' in text_of(a)
+    click(a, 'Next →')
+    click(a, 'Next →')
+    assert 'Here is your plan' in text_of(a)
+    click(a, '✅ Make my plan')
     saved = json.loads(data_file.read_text())
-    assert saved['settings']['coach']['on'] is True
-    assert len(saved['settings']['coach']['subjects']) == 5
-    assert saved['py']['today']['sessions']
+    assert saved['settings']['coach']['on'] is True and len(saved['settings']['coach']['subjects']) == 5
+    assert saved['settings']['sleep'] == {'on': True, 'wake': [480] * 7, 'bed': [1470] * 7, 'ready': 30, 'wind': 30}
+    assert [r['t'] for r in saved['settings']['cal']['rules']] == ['College', 'IIT Madras classes', 'Gym']
+    first = saved['py']['today']['sessions'][0]
+    assert first['a'] >= 510                                                       # nothing before 8:30 AM
     assert 'Today · ' in text_of(a)
+
+
+def test_changing_settings_later_uses_tabs_and_keeps_everything(data_file):
+    write(data_file, website_store())
+    a = open_page('coach')
+    click(a, '⚙ Settings')
+    t = text_of(a)
+    assert 'When do you sleep?' in t and "What's fixed in your week?" in t and 'What are you studying?' in t   # every tab is there
+    before = json.loads(data_file.read_text())['settings']['coach']
+    click(a, '💾 Save')
+    saved = json.loads(data_file.read_text())['settings']
+    assert saved['sleep']['on'] is True
+    assert saved['coach']['days'] == before['days'] and saved['coach']['subjects'] == {**before['subjects'], **{k: v for k, v in saved['coach']['subjects'].items() if k not in before['subjects']}}
+    assert 'Today · ' in text_of(a)
+
+
+def test_adding_something_to_today(data_file):
+    write(data_file, website_store())
+    a = open_page('coach')
+    a.text_input[0].input('Cricket')
+    a.time_input[0].set_value(dt.time(18, 0))
+    a.time_input[1].set_value(dt.time(19, 30))
+    click(a, '➕ Add to today')
+    saved = json.loads(data_file.read_text())
+    assert saved['settings']['dayEdit']['2026-12-03']['busy'] == [{'t': 'Cricket', 'a': 1080, 'b': 1170}]
+    assert all(x['b'] <= 1080 - 10 or x['a'] >= 1170 + 10 for x in saved['py']['today']['sessions'])
 
 
 def test_a_study_session_is_timed_saved_and_learned_from(data_file):

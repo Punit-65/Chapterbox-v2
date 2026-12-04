@@ -91,6 +91,9 @@ def day_timeline(day: dict, t: dict | None, now: int | None, key: str):
     items = sorted([('s', x['a'], x) for x in day['sessions']] + [('e', e['a'], e) for e in evs], key=lambda x: (x[1], x[0] == 's'))
     first_next = True
     prev_end, prev_busy = (now, False) if now is not None else (None, False)
+    sl, dw = M.sleep_of(s), M.dow(day['k'])
+    if sl and (now is None or now < sl['wake'][dw] + sl['ready']):
+        st.caption(f"☀️ Wake up · {M.fmt_clock(sl['wake'][dw])}" + (f" · first study from {M.fmt_clock(sl['wake'][dw] + sl['ready'])}" if sl['ready'] else ''))
     for kind, _, x in items:
         if kind == 'e':
             icon = '🍽' if x.get('meal') else '📌' if x.get('mine') else '🗓'
@@ -122,3 +125,6 @@ def day_timeline(day: dict, t: dict | None, now: int | None, key: str):
                 elif c3.button('▶ Start', key=f'{key}_{x["id"]}', type='primary' if (state == 'now' or is_next) else 'secondary', width='stretch'):
                     S.start_session(x['id'])
                     st.switch_page(st.session_state.pages['watch'])
+    if sl:
+        bed = sl['bed'][dw]
+        st.caption((f"🌙 Wind down from {M.fmt_clock(bed - sl['wind'])} · " if sl['wind'] else '') + f"😴 Sleep · {M.fmt_clock(bed)}")

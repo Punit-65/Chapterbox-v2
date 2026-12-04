@@ -7,7 +7,7 @@ import pytest
 from chapterbox import coach as C
 from chapterbox import model as M
 from tests.checks import check_coverage, check_days
-from tests.fixtures import SCENARIOS, build
+from tests.fixtures import SCENARIOS, at, build
 
 
 @pytest.mark.parametrize('name', list(SCENARIOS))
@@ -131,3 +131,69 @@ def test_messages_speak_about_today_and_deadlines():
     texts = ' '.join(m['text'] for m in msgs)
     assert 'Next' in texts or 'Now' in texts
     assert "won't make its deadline" in texts           # CS50 by 15 Dec is impossible in this setup
+
+
+# ---------------- sleep ----------------
+WEEK_SLEEP = {'on': True, 'wake': [540, 360, 360, 360, 360, 360, 540],     # Sun … Sat mornings: 9:00 on weekends, 6:00 on weekdays
+              'bed': [1380, 1380, 1380, 1380, 1380, 1500, 1500],        # nights after Sun … Sat: 11 PM, Fri and Sat nights 1 AM
+              'ready': 30, 'wind': 30}
+
+
+def sleep_store(name='college_morning', sleep=WEEK_SLEEP):
+    s, when = build(name)
+    s['settings']['sleep'] = copy.deepcopy(sleep)
+    return s, when
+
+
+def test_nothing_is_ever_planned_while_you_sleep():
+    s, when = sleep_store()
+    cfg = C.cfg_of(s)
+    days = C.plan_days(s, 28, when)
+    k, now = M.study_clock(s, when)
+    assert check_days(s, cfg, days[:1], now, first_is_today=True) == [] and check_days(s, cfg, days[1:]) == []
+    sl = M.sleep_of(s)
+    late = 0
+    for d in days:
+        w = M.dow(d['k'])
+        for x in d['sessions']:
+            assert x['a'] >= sl['wake'][w] + 30, (d['k'], M.fmt_clock(x['a']))                  # not before you're up and ready
+            assert x['b'] <= sl['bed'][w] - 30, (d['k'], M.fmt_clock(x['b']))                     # done 30 min before bed
+            late += x['b'] > 1380
+    assert late, 'Friday and Saturday nights use their later bedtime'
+    assert sum(len(d['sessions']) for d in days) > 60
+
+
+def test_a_night_owl_still_up_after_midnight_is_on_yesterday():
+    owl = {'on': True, 'wake': [570] * 7, 'bed': [90] * 7, 'ready': 30, 'wind': 30}     # wake 9:30, sleep 1:30 AM
+    s, _ = sleep_store('evening_learner', owl)
+    assert M.study_clock(s, at(2026, 12, 8, 0, 45)) == ('2026-12-07', 1485)
+    assert M.study_clock(s, at(2026, 12, 8, 1, 45)) == ('2026-12-08', 105)
+    t = C.today_plan(s, at(2026, 12, 8, 1, 45))
+    assert t['sessions'] and t['sessions'][0]['a'] >= 600                                     # the new day starts at 10:00
+    for d in C.plan_days(s, 14, at(2026, 12, 8, 1, 45)):
+        assert all(600 <= x['a'] and x['b'] <= 1500 for x in d['sessions'])                  # never past 1:00 AM
+
+
+def test_bedtime_messages():
+    s, _ = sleep_store()
+    t = C.today_plan(s, at(2026, 12, 7, 22, 40))
+    f = C.future(s, at(2026, 12, 7, 22, 40), None, t)
+    msg = C.messages(s, t, f, 1360)
+    assert msg[0]['icon'] == '🌙' and '11:00 PM' in msg[0]['text']
+    t = C.today_plan(s, at(2026, 12, 8, 2, 0))
+    msg = C.messages(s, t, C.future(s, at(2026, 12, 8, 2, 0), None, t), 120)
+    assert msg[0]['icon'] == '😴' and '6:30 AM' in msg[0]['text']
+
+
+def test_changing_your_sleep_replans_today():
+    s, when = sleep_store()
+    a = C.today_plan(s, when)
+    s['settings']['sleep']['wake'] = [600] * 7
+    b = C.today_plan(s, when)
+    assert a is not b and all(x['a'] >= 630 for x in b['sessions'])
+
+
+def test_sleep_hours():
+    sl = M.sleep_of({'settings': {'sleep': WEEK_SLEEP}})
+    assert M.sleep_hours(sl, 0) == 7.0                    # Sun night 11 PM → Mon 6:00
+    assert M.sleep_hours(sl, 5) == 8.0                    # Fri night 1 AM → Sat 9:00

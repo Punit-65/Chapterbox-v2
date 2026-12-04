@@ -6,7 +6,7 @@ ChapterBox splits long YouTube lectures and playlists into chapter videos, and i
 |---|---|
 | 🏠 Home | Today's study, streak, your next session with ▶ Start, the coach's tips, reviews due |
 | ▶️ Watch | One chapter at a time (the player stops at the chapter's end), notes, 😀😐😵 ratings, a session timer |
-| 🧭 Coach | Set up your week, today on the clock, deadlines with your chances to make them, one-click fixes, a 4-week timetable (CSV, Excel, calendar file) |
+| 🧭 Coach | A 5-step setup (sleep, your week, study time, subjects, check), then today on the clock, the next days, deadlines with your chances to make them, one-click fixes, a 4-week timetable (CSV, Excel, calendar file) |
 | 🤖 Insights | What the four models learned and how sure they are |
 | 📚 Courses | Add a playlist or lecture (with every chapter), add by hand, import or download a backup |
 | ⚙️ Settings | Where your data lives, time zone, spaced review |
@@ -52,6 +52,7 @@ The password matters: without it, anyone with your app's link could see and chan
 
 ## How the coach plans
 
+- It never plans while you sleep. You set when you wake up and go to bed (weekends can be different), and it keeps time free after waking up and before bed (30 minutes each by default). If you're still up after midnight, it's still "yesterday" until your bedtime.
 - A day never gets more than the free time between your commitments and meals, so missed work can't pile up.
 - Deadlines come first: each deadline subject gets what it must do today, then its steady share. A deadline that can't be met any more gets at most 60% of a day, so it doesn't make the others late too.
 - The rest is shared by priority, and no subject goes past its own daily limit (practice included).

@@ -91,8 +91,12 @@ def target_min(store: dict, cfg: dict, k: str) -> int:
 
 # ---------------- free time ----------------
 def day_hours(store: dict, k: str) -> tuple[int, int]:
+    """When study can happen on a date: from your sleep schedule if you set one (else your study hours), unless you changed that day.
+    An end earlier than the start means past midnight."""
     c, ov = cal(store), (store['settings'].get('dayEdit') or {}).get(k) or {}
-    return (ov['from'] if ov.get('from') is not None else c['from'], ov['to'] if ov.get('to') is not None else c['to'])
+    w = M.awake_window(store, M.dow(k))
+    frm, to = (w[0], w[1] - 1440 if w[1] >= 1440 else w[1]) if w else (c['from'], c['to'])
+    return (ov['from'] if ov.get('from') is not None else frm, ov['to'] if ov.get('to') is not None else to)
 
 
 def busy_on(store: dict, k: str) -> list[dict]:
@@ -545,7 +549,8 @@ def energy_today(store: dict, k: str) -> str:
 def day_sig(store: dict, k: str) -> str:
     c = cal(store)
     raw = json.dumps([store['settings'].get('coach'), energy_today(store, k), bool((store['settings'].get('offDays') or {}).get(k)),
-                      (store['settings'].get('dayEdit') or {}).get(k), c.get('from'), c.get('to'), c.get('rules'), c.get('meals'), c.get('buf')],
+                      (store['settings'].get('dayEdit') or {}).get(k), c.get('from'), c.get('to'), c.get('rules'), c.get('meals'), c.get('buf'),
+                      store['settings'].get('sleep')],
                      sort_keys=True, default=str)
     return hashlib.sha1(raw.encode()).hexdigest()[:12]
 
@@ -691,6 +696,11 @@ def messages(store: dict, t: dict, f: dict, now: int, forecast: dict | None = No
                 s = d['sessions'][0]
                 return f" Next: **{M.DAYS[M.dow(d['k'])]} {M.fmt_clock(s['a'])}** · {'Review' if s.get('rev') else subject_title(store, s['s']['key'])}."
         return ''
+    sl, win = M.sleep_of(store), M.awake_window(store, M.dow(k))
+    if sl and now < win[0] and now < sl['wake'][M.dow(k)]:
+        add('😴', f"It's {M.fmt_clock(now)}, way past bedtime. Sleep now: your day starts at **{M.fmt_clock(win[0])}**, and you remember what you study much better after a good night's sleep.", w=101)
+    elif sl and now >= win[1] and not (store['settings'].get('offDays') or {}).get(k):
+        add('🌙', f"Wind-down time: no more study today. Lights out at **{M.fmt_clock(sl['bed'][M.dow(k)])}**." + next_line(), w=101)
     if (store['settings'].get('offDays') or {}).get(k):
         add('🏖', 'Day off today. Your plan already moved ahead and your streak is safe.' + next_line(), w=100)
     elif not target_min(store, cfg, k):
@@ -699,7 +709,8 @@ def messages(store: dict, t: dict, f: dict, now: int, forecast: dict | None = No
         add('🏆', 'Every course in your plan is finished. Amazing work! Add a new course and I will plan it in.', w=100)
     elif not ss:
         met = M.studied(store['stats'].get(k)) >= target_min(store, cfg, k) * 60
-        add('🎉' if met else '🌙', ("You already reached today's target. Anything more is a bonus." if met else "Nothing more fits into today's free time.") + next_line(), w=100)
+        if met or not (sl and now >= win[1]):
+            add('🎉' if met else '🌙', ("You already reached today's target. Anything more is a bonus." if met else "Nothing more fits into today's free time.") + next_line(), w=100)
     else:
         if missed:
             add('⚠️', f"You missed **{len(missed)} session{'s' if len(missed) > 1 else ''}** ({M.fmt_dur(sum(s['len'] for s in missed))}). I can fit what still makes sense into the rest of today.", [('↻ Re-plan the rest of today', 'replan')], 95)
