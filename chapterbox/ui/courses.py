@@ -75,7 +75,7 @@ def page():
             if b.button('▶ Continue' if p['done'] else '▶ Start', key=f'go_{key}', type='primary', width='stretch'):
                 v = next((x for x in M.owner_videos(s, o) if any(not x['done'].get(c['key']) for c in M.chapters(s, x))), M.owner_videos(s, o)[0])
                 c = next((c for c in M.chapters(s, v) if not v['done'].get(c['key'])), M.chapters(s, v)[0])
-                S.select_unit(v['id'], c['key'], int(M.reach_of(v, c)))
+                S.select_unit(v['id'], c['key'], int(M.reach_of(v, c)), play=True)
                 st.switch_page(st.session_state.pages['watch'])
             vids = M.owner_videos(s, o)
             bare = [v for v in vids if Y.needs_split(v)]

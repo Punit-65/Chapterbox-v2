@@ -123,8 +123,11 @@ def running() -> dict | None:
     return store()['py'].get('run')
 
 
-def select_unit(vid: str, key: str, frm: int = 0, to: int | None = None):
-    st.session_state.watch = {'vid': vid, 'key': str(key), 'from': int(frm or 0), 'to': to}
+def select_unit(vid: str, key: str, frm: int = 0, to: int | None = None, play: bool = False):
+    """Open a chapter (or a part of one, from–to seconds into it) on the Watch page. 'play' starts it right away;
+    'n' tells the player a new choice was made, so it seeks once (and never on an ordinary rerun)."""
+    n = (st.session_state.get('watch') or {}).get('n', 0) + 1
+    st.session_state.watch = {'vid': vid, 'key': str(key), 'from': int(frm or 0), 'to': to, 'n': n, 'play': bool(play)}
 
 
 def start_session(sid: str):
@@ -139,7 +142,7 @@ def start_session(sid: str):
     save()
     if sess.get('units'):
         u = next((x for x in sess['units'] if not C.unit_done(s, x)), sess['units'][0])
-        select_unit(u['vid'], u['key'], u['from'], u['to'] if u.get('cut') else None)
+        select_unit(u['vid'], u['key'], u['from'], u['to'] if u.get('cut') else None, play=True)
 
 
 def start_free(vid: str, key: str):
@@ -152,7 +155,7 @@ def start_free(vid: str, key: str):
     s['py']['run'] = {'id': 'free-' + uuid.uuid4().hex[:8], 'start': time.time(), 's': M.owner_key(o), 'units': [u], 'prac': False, 'rev': False,
                       'day': today_now()[0], 'free': True}
     save()
-    select_unit(vid, key, u['from'])
+    select_unit(vid, key, u['from'], play=True)
 
 
 def finish_session(rating: int | None = None, keep_going: bool = False):
@@ -236,6 +239,40 @@ def mark_done(v: dict, c: dict, done: bool = True):
     elif not done:
         v['done'].pop(c['key'], None)
     save()
+
+
+def watched(v: dict, c: dict, upto: float):
+    """The player says you got 'upto' seconds into chapter c: remember it, and count the new part as watched today
+    (inside a timed session the session counts it when it ends)."""
+    s = store()
+    length = M.chapter_len(v, c) or upto
+    old, new = M.reach_of(v, c), min(length, max(0.0, float(upto)))
+    if new > old + 1:
+        v.setdefault('reach', {})[c['key']] = round(new)
+        if not running():
+            k, _ = today_now()
+            sd = M.stat_day(s, k)
+            sd['s'] = sd.get('s', 0) + (new - old)
+            per = sd.setdefault('o', {})
+            ok = M.owner_key(M.owner_of(s, v))
+            per[ok] = per.get(ok, 0) + (new - old)
+    v['lastChapter'], v['lastTime'] = c['idx'], round(c['start'] + new)
+    s['currentId'] = v['id']
+    save()
+
+
+def set_done(v: dict, c: dict, done: bool = True):
+    """Tick or untick a chapter. Outside a timed session ticking counts its length as watched today; inside one,
+    the session counts the time when it ends."""
+    if running():
+        if done:
+            v['done'][c['key']] = True
+            M.schedule_review(store(), v, c['key'], M.review_kind(v, c['key'], brain().difficulty(store(), v, c)), today_now()[0])
+        else:
+            v['done'].pop(c['key'], None)
+        save()
+    else:
+        mark_done(v, c, done)
 
 
 def rate(v: dict, c: dict, r: int):

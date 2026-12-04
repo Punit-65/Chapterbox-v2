@@ -1,0 +1,30 @@
+.cbl { background: #141414; border: 1px solid #262626; border-radius: 14px; overflow: hidden; color: #eee; font: 14px system-ui, sans-serif; }
+.cbl-head { padding: 12px 14px 8px; border-bottom: 1px solid #222; }
+.cbl-h { font-size: 15px; color: #bbb; }
+.cbl-h b { color: #fff; font-size: 16px; }
+.cbl-prog { height: 4px; background: #333; border-radius: 2px; margin: 9px 0 10px; overflow: hidden; }
+.cbl-prog div { height: 100%; background: #ff4e45; }
+.cbl-chips { display: flex; gap: 6px; }
+.cbl-chip { background: #222; color: #ddd; border: 1px solid #333; border-radius: 999px; padding: 4px 12px; font: 13px system-ui, sans-serif; cursor: pointer; }
+.cbl-chip-on { background: #ff4e45; border-color: #ff4e45; color: #fff; }
+.cbl-list { max-height: 72vh; overflow-y: auto; padding: 6px; }
+.cbl-item { display: flex; align-items: center; gap: 9px; padding: 7px 6px; border-radius: 10px; cursor: pointer; }
+.cbl-item:hover { background: #1f1f1f; }
+.cbl-cur { background: #26262b !important; box-shadow: inset 3px 0 0 #ff4e45; }
+.cbl-num { width: 22px; text-align: center; color: #999; font-size: 13px; flex: none; }
+.cbl-cur .cbl-num { color: #ff4e45; }
+.cbl-thumb { position: relative; width: 112px; height: 63px; flex: none; border-radius: 7px; background: #000 center / cover no-repeat; }
+.cbl-badge { position: absolute; top: 4px; left: 4px; background: #ff4e45; color: #fff; font: 700 11px system-ui, sans-serif; padding: 1px 5px; border-radius: 4px; }
+.cbl-len { position: absolute; right: 4px; bottom: 4px; background: rgba(0, 0, 0, .82); color: #fff; font: 600 11px system-ui, sans-serif; padding: 1px 4px; border-radius: 3px; }
+.cbl-body { flex: 1; min-width: 0; }
+.cbl-title { color: #f1f1f1; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cbl-done .cbl-title { color: #7fd68a; }
+.cbl-meta { color: #aaa; font-size: 12.5px; margin-top: 3px; display: flex; align-items: center; gap: 5px; }
+.cbl-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.cbl-easy { background: #4caf50; } .cbl-mid { background: #f5c518; } .cbl-hard { background: #f44336; }
+.cbl-side { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; }
+.cbl-star { background: none; border: 0; color: #888; font-size: 17px; cursor: pointer; padding: 0 2px; }
+.cbl-star-on { color: #f5c518; }
+.cbl-tick { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #666; background: none; color: #fff; font-weight: 700; cursor: pointer; padding: 0; }
+.cbl-tick-on { background: #2e7d32; border-color: #2e7d32; }
+.cbl-empty { color: #888; padding: 18px; text-align: center; }

@@ -77,5 +77,5 @@ def page():
                 a, b = st.columns([7, 3], vertical_alignment='center')
                 a.markdown(f"Continue watching · **{last['title']}**  \n{nxt_c['idx'] + 1}. {nxt_c['title']}")
                 if b.button('▶ Continue', width='stretch'):
-                    S.select_unit(last['id'], nxt_c['key'], int(M.reach_of(last, nxt_c)))
+                    S.select_unit(last['id'], nxt_c['key'], int(M.reach_of(last, nxt_c)), play=True)
                     st.switch_page(st.session_state.pages['watch'])

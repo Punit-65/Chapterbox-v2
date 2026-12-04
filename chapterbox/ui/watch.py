@@ -1,15 +1,17 @@
-"""▶ Watch: one chapter at a time, with notes, ratings and the predicted difficulty."""
+"""▶ Watch, like the website: a player that plays one chapter (its own 0:00 → end), the lecture's chapters beside it,
+your playlists in the sidebar, and notes, ratings and the predicted difficulty below."""
 from __future__ import annotations
 
 import streamlit as st
 
-from .. import coach as C
 from .. import model as M
 from .. import youtube as Y
+from . import player as P
 from . import state as S
 from . import widgets as W
 
 LEVEL = lambda sc: ('🟢 Easy', '🟡 Medium', '🔴 Hard')[0 if sc < 2.3 else 1 if sc < 3.5 else 2]
+FACES = ['😀 Easy', '😐 OK', '😵 Hard']
 
 
 def _current(s):
@@ -28,6 +30,88 @@ def _current(s):
     return v, c, int(M.reach_of(v, c)), None
 
 
+def first_open(s, v):
+    """The chapter to open in a lecture: the first one not done (where you stopped in it)."""
+    chs = M.chapters(s, v)
+    c = next((x for x in chs if not v['done'].get(x['key'])), chs[0])
+    return c, int(M.reach_of(v, c)) if not v['done'].get(c['key']) else 0
+
+
+def neighbours(s, v, c):
+    """(previous, next) as (video, chapter): across lectures of the same course too."""
+    chs = M.chapters(s, v)
+    prev = (v, chs[c['idx'] - 1]) if c['idx'] > 0 else None
+    nxt = (v, chs[c['idx'] + 1]) if c['idx'] < len(chs) - 1 else None
+    cv = M.owner_videos(s, M.owner_of(s, v))
+    i = next((j for j, x in enumerate(cv) if x['id'] == v['id']), 0)
+    if not prev and i > 0:
+        pv = cv[i - 1]
+        prev = (pv, M.chapters(s, pv)[-1])
+    if not nxt and i < len(cv) - 1:
+        nv = cv[i + 1]
+        nxt = (nv, M.chapters(s, nv)[0])
+    return prev, nxt
+
+
+def go(target, play=True):
+    v, c = target
+    S.select_unit(v['id'], c['key'], int(M.reach_of(v, c)) if not v['done'].get(c['key']) else 0, play=play)
+    st.rerun()
+
+
+def lecture_data(s, v) -> dict:
+    groups = []
+    for o in M.owners(s):
+        vids = M.owner_videos(s, o)
+        items, done_all, total_all, secs = [], 0, 0, 0
+        for i, x in enumerate(vids):
+            chs = M.chapters(s, x)
+            d = sum(1 for ch in chs if x['done'].get(ch['key']))
+            done_all, total_all, secs = done_all + d, total_all + len(chs), secs + (x.get('duration') or 0)
+            items.append({'id': x['id'], 'n': i + 1 if M.is_course(o) else 0, 'title': x['title'], 'thumb': P.thumb(x['ytId']), 'done': d, 'total': len(chs)})
+        info = (f"{len(vids)} lecture{'s' if len(vids) != 1 else ''} · " if M.is_course(o) else '') + f"{done_all}/{total_all} chapters" + (f" · {M.fmt_dur(secs)}" if secs else '')
+        groups.append({'key': M.owner_key(o), 'title': ('📚 ' if M.is_course(o) else '🎬 ') + o['title'], 'info': info,
+                       'pct': round(100 * done_all / total_all) if total_all else 0, 'items': items})
+    return {'groups': groups, 'current': v['id'], 'current_group': M.owner_key(M.owner_of(s, v))}
+
+
+def chapter_data(s, v, c, b) -> dict:
+    chs = M.chapters(s, v)
+    doubts = [d.get('t', 0) for d in v.get('doubts') or [] if isinstance(d, dict)]
+    items = []
+    for x in chs:
+        end = x['end'] if x['end'] is not None else (v.get('duration') or 10 ** 9)
+        sc = b.difficulty(s, v, x)
+        items.append({'key': x['key'], 'n': x['idx'] + 1, 'title': x['title'] if len(chs) > 1 else v['title'],
+                      'len': M.fmt(M.chapter_len(v, x)) if M.chapter_len(v, x) else '', 'done': bool(v['done'].get(x['key'])),
+                      'star': bool((v.get('stars') or {}).get(x['key'])), 'diff': 0 if sc < 2.3 else 1 if sc < 3.5 else 2,
+                      'note': bool((v.get('notes') or {}).get(x['key'])), 'q': any(x['start'] <= t < end for t in doubts)})
+    return {'items': items, 'current': c['key'], 'thumb': P.thumb(v['ytId']), 'watched': sum(i['done'] for i in items), 'total': len(items)}
+
+
+def pickers(s, v):
+    """Course and lecture boxes (on a phone the sidebar is hidden, so these are the quick way to switch)."""
+    owners = M.owners(s)
+    keys = [M.owner_key(o) for o in owners]
+    o = M.owner_of(s, v)
+    col1, col2 = st.columns(2)
+    ok = col1.selectbox('Course', keys, index=keys.index(M.owner_key(o)), format_func=lambda k: M.find_owner(s, k)['title'], key=f'w_course_{M.owner_key(o)}')
+    if ok != M.owner_key(o):
+        o2 = M.find_owner(s, ok)
+        vids2 = M.owner_videos(s, o2)
+        nv = next((x for x in vids2 if any(not x['done'].get(ch['key']) for ch in M.chapters(s, x))), vids2[0])
+        c, frm = first_open(s, nv)
+        S.select_unit(nv['id'], c['key'], frm)
+        st.rerun()
+    vids = M.owner_videos(s, o)
+    if len(vids) > 1:
+        vi = col2.selectbox('Lecture', range(len(vids)), index=vids.index(v), format_func=lambda i: f'L{i + 1} · {vids[i]["title"]}', key=f'w_lec_{v["id"]}')
+        if vids[vi] is not v:
+            c, frm = first_open(s, vids[vi])
+            S.select_unit(vids[vi]['id'], c['key'], frm)
+            st.rerun()
+
+
 def page():
     s = S.store()
     W.running_bar()
@@ -36,83 +120,130 @@ def page():
     if not v:
         st.info('Nothing to watch yet. Add a lecture in 📚 Courses.')
         return
-    owners = M.owners(s)
-    keys = [M.owner_key(o) for o in owners]
-    o = M.owner_of(s, v)
-    col1, col2 = st.columns(2)
-    ok = col1.selectbox('Course', keys, index=keys.index(M.owner_key(o)), format_func=lambda k: M.find_owner(s, k)['title'], key=f'w_course_{M.owner_key(o)}')
-    if ok != M.owner_key(o):     # switched course: open its next unfinished chapter
-        o2 = M.find_owner(s, ok)
-        nv = next((x for x in M.owner_videos(s, o2) if any(not x['done'].get(ch['key']) for ch in M.chapters(s, x))), M.owner_videos(s, o2)[0])
-        nc = next((ch for ch in M.chapters(s, nv) if not nv['done'].get(ch['key'])), M.chapters(s, nv)[0])
-        S.select_unit(nv['id'], nc['key'], int(M.reach_of(nv, nc)))
-        st.rerun()
-    vids = M.owner_videos(s, o)
-    if len(vids) > 1:
-        vi = col2.selectbox('Lecture', range(len(vids)), index=vids.index(v), format_func=lambda i: f'L{i + 1} · {vids[i]["title"]}', key=f'w_lec_{v["id"]}')
-        if vids[vi] is not v:
-            nv = vids[vi]
-            nc = next((ch for ch in M.chapters(s, nv) if not nv['done'].get(ch['key'])), M.chapters(s, nv)[0])
-            S.select_unit(nv['id'], nc['key'], int(M.reach_of(nv, nc)))
+    b = S.brain()
+    w = st.session_state.get('watch') or {}
+    with st.sidebar:
+        lec = P.lecture_list(lecture_data(s, v))
+    if lec.lecture and lec.lecture.get('id') != v['id']:
+        nv = M.find_video(s, lec.lecture['id'])
+        if nv:
+            c2, frm2 = first_open(s, nv)
+            S.select_unit(nv['id'], c2['key'], frm2, play=True)
             st.rerun()
+    st.html('<style>@media (min-width: 992px) { .st-key-w_pickers { display: none; } }'
+            '@media (max-width: 640px) { .st-key-w_btns [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 5px !important; }'
+            ' .st-key-w_btns [data-testid="stColumn"] { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }'
+            ' .st-key-w_btns button { padding: 4px 2px !important; } .st-key-w_btns button p { font-size: 12.5px !important; white-space: nowrap; } }</style>')
+    with st.container(key='w_pickers'):
+        pickers(s, v)
     if s.get('currentId') != v['id']:
         s['currentId'] = v['id']
     chs = M.chapters(s, v)
-    b = S.brain()
-    st.subheader(f"{c['idx'] + 1}. {c['title']}" if len(chs) > 1 else v['title'])
-    full = M.chapter_len(v, c)
-    start = c['start'] + (frm or 0)
-    end = c['start'] + to if to else (c['end'] or None)
-    sc = b.difficulty(s, v, c)
-    rated = (v.get('rate') or {}).get(c['key'])
-    st.caption(f"Part {c['idx'] + 1} of {len(chs)} · {M.fmt(full)} long" + (f" · playing {M.fmt(frm or 0)}–{M.fmt(to)}" if to else '') +
-               f" · {LEVEL(sc)}{'' if rated else ' (predicted)' if b.diff_model.ready else ''}")
-    st.iframe(Y.embed_url(v['ytId'], start, end), height=420)
-    st.caption(f"The video stops by itself at the end of this {'part' if to else 'chapter'}. [Open on YouTube]({Y.watch_url(v['ytId'], start)})")
-    run = S.running()
-    a1, a2, a3, a4 = st.columns(4)
-    done = bool(v['done'].get(c['key']))
-    if run is None and not done:
-        if a1.button('▶ Start studying', type='primary', width='stretch', help='Times your study, so your real pace can be learned'):
-            S.start_free(v['id'], c['key'])
-            st.rerun()
-    elif run is None and done:
-        a1.button('✓ Done', disabled=True, width='stretch')
-    if a2.button('Mark not done' if done else '✓ Mark done', width='stretch', disabled=run is not None):
-        S.mark_done(v, c, not done)
-        st.rerun()
-    if a3.button('⏮ Prev', width='stretch', disabled=c['idx'] == 0):
-        p = chs[c['idx'] - 1]
-        S.select_unit(v['id'], p['key'], 0)
-        st.rerun()
-    nxt = chs[c['idx'] + 1] if c['idx'] < len(chs) - 1 else None
-    nlec = None
-    if not nxt and M.course_of(s, v):
-        cv = M.course_videos(s, M.course_of(s, v))
-        nlec = cv[cv.index(v) + 1] if cv.index(v) < len(cv) - 1 else None
-    if a4.button('Next ⏭' if nxt or not nlec else 'Next lecture ⏭', width='stretch', disabled=not (nxt or nlec)):
-        if nxt:
-            S.select_unit(v['id'], nxt['key'], int(M.reach_of(v, nxt)))
+    prev, nxt = neighbours(s, v, c)
+    left, right = st.columns([7, 4], gap='medium')
+    with left:
+        length = M.chapter_len(v, c)
+        if to:                                           # a part of a chapter, from a coach session
+            a, z, at = c['start'] + (frm or 0), c['start'] + to, c['start'] + (frm or 0)
         else:
-            S.select_unit(nlec['id'], M.chapters(s, nlec)[0]['key'], 0)
-        st.rerun()
-    r1, r2 = st.columns([3, 2], vertical_alignment='center')
-    with r1:
-        choice = st.segmented_control('How hard was it for you?', ['😀 Easy', '😐 OK', '😵 Hard'], default=None if not rated else ['😀 Easy', '😐 OK', '😵 Hard'][rated - 1],
-                                      key=f"rate_{v['id']}_{c['key']}_{rated or 0}")
-        if choice and (['😀 Easy', '😐 OK', '😵 Hard'].index(choice) + 1) != rated:
-            S.rate(v, c, ['😀 Easy', '😐 OK', '😵 Hard'].index(choice) + 1)
-            st.rerun()
-    with r2:
-        star = bool((v.get('stars') or {}).get(c['key']))
-        if st.button('⭐ In my revise list' if star else '☆ Revise later', width='stretch'):
-            v.setdefault('stars', {})
-            if star:
-                v['stars'].pop(c['key'], None)
+            a, z = c['start'], c['end']
+            at = c['start'] + frm if frm and (not length or frm < length - 5) else c['start']
+        ev = P.player({'id': v['id'], 'yt': v['ytId'], 'key': c['key'], 'a': a, 'b': z, 'at': at, 'n': w.get('n', 0), 'play': bool(w.get('play'))})
+        mine = lambda e: e and e.get('vid') == v['id'] and e.get('key') == c['key']
+        if mine(ev.pos):
+            S.watched(v, c, float(ev.pos.get('t', 0)) - c['start'])
+        if mine(ev.confused):
+            t = round(float(ev.confused.get('t', 0)))
+            v.setdefault('doubts', []).append({'t': t, 'q': ''})
+            S.save(f'❓ Marked {M.fmt(t)}. Write what confused you in your notes below')
+        if mine(ev.ended) and ev.ended.get('n') == w.get('n', 0):
+            if to:
+                S.watched(v, c, to)
+                st.toast('✅ Part finished. Press ✓ Done on the session bar when you are done studying')
             else:
-                v['stars'][c['key']] = True
-            S.save()
+                S.watched(v, c, length or float(ev.ended.get('t', 0)) - c['start'])
+                if not v['done'].get(c['key']):
+                    S.set_done(v, c, True)
+                if (s['py'].get('autonext', True)) and nxt:
+                    go(nxt, play=True)
             st.rerun()
+        if ev.nav and ev.nav.get('vid') == v['id']:
+            target = nxt if ev.nav.get('go') == 'next' else prev
+            if target:
+                go(target)
+        info(s, v, c, b, chs, prev, nxt, length, to, frm)
+    with right:
+        cl = P.chapter_list(chapter_data(s, v, c, b))
+        if cl.pick:
+            x = M.find_chapter(s, v, cl.pick.get('key'))
+            if x and x['key'] != c['key']:
+                go((v, x))
+        if cl.done:
+            x = M.find_chapter(s, v, cl.done.get('key'))
+            if x:
+                S.set_done(v, x, not v['done'].get(x['key']))
+                st.rerun()
+        if cl.star:
+            x = M.find_chapter(s, v, cl.star.get('key'))
+            if x:
+                toggle_star(v, x)
+                st.rerun()
+
+
+def toggle_star(v, c):
+    stars = v.setdefault('stars', {})
+    if stars.get(c['key']):
+        stars.pop(c['key'], None)
+        S.save('☆ Removed from your revise list')
+    else:
+        stars[c['key']] = True
+        S.save('⭐ Added to your revise list')
+
+
+def info(s, v, c, b, chs, prev, nxt, length, to, frm):
+    """Under the player: title, the buttons, auto-play, how it was, notes."""
+    with st.container(border=True):
+        st.markdown(f"#### {c['idx'] + 1}. {c['title']}" if len(chs) > 1 else f"#### {v['title']}")
+        sc = b.difficulty(s, v, c)
+        rated = (v.get('rate') or {}).get(c['key'])
+        done = bool(v['done'].get(c['key']))
+        star = bool((v.get('stars') or {}).get(c['key']))
+        bp, br, bs, bd, bn = st.container(key='w_btns').columns(5)
+        if bp.button('⏮ Prev', width='stretch', disabled=not prev, key='w_prev'):
+            go(prev)
+        if br.button('↺ Restart', width='stretch', key='w_restart'):
+            S.select_unit(v['id'], c['key'], 0, to, play=True)
+            st.rerun()
+        if bs.button('★ Revise' if star else '☆ Revise', width='stretch', key='w_star', help='Your revise list'):
+            toggle_star(v, c)
+            st.rerun()
+        if bd.button('✓ Done' if done else 'Mark done', type='secondary' if done else 'primary', width='stretch', key='w_done',
+                     help='Click again to undo' if done else 'Mark this chapter done'):
+            S.set_done(v, c, not done)
+            if not done and (s['py'].get('autonext', True)) and nxt:
+                go(nxt, play=False)
+            st.rerun()
+        if bn.button('Next ⏭', width='stretch', disabled=not nxt, key='w_next'):
+            go(nxt)
+        st.caption(f"Part {c['idx'] + 1} of {len(chs)} · {M.fmt(length)} long" + (f" · playing {M.fmt(frm or 0)}–{M.fmt(to)} of it" if to else '') +
+                   f" · {LEVEL(sc)}{'' if rated else ' (predicted)' if b.diff_model.ready else ''}"
+                   f" · [Open on YouTube]({Y.watch_url(v['ytId'], c['start'] + (frm or 0))})")
+        a1, a2 = st.columns([1, 1], vertical_alignment='center')
+        auto = a1.toggle('Auto-play next chapter', value=s['py'].get('autonext', True), key='w_auto')
+        if auto != s['py'].get('autonext', True):
+            s['py']['autonext'] = auto
+            S.save()
+        with a2:
+            choice = st.segmented_control('How was it?', FACES, default=None if not rated else FACES[rated - 1],
+                                          key=f"rate_{v['id']}_{c['key']}_{rated or 0}", label_visibility='collapsed')
+            if choice and (FACES.index(choice) + 1) != rated:
+                S.rate(v, c, FACES.index(choice) + 1)
+                st.rerun()
+        st.caption('Keys: **Space** play/pause · **← →** 5 s · **Shift+N / Shift+P** next/prev · **F** full screen')
+        if S.running() is None and not done:
+            if st.button('⏱ Time my study of this chapter (teaches the coach my real pace)', width='stretch', key='w_time'):
+                S.start_free(v['id'], c['key'])
+                st.rerun()
     if not rated and b.diff_model.ready:
         sim = b.diff_model.similar_rated(v['id'] + ':' + c['key'])
         if sim:
@@ -123,33 +254,22 @@ def page():
                 if cc:
                     names.append(f"{cc['title']} ({['', '😀', '😐', '😵'][(vv.get('rate') or {}).get(cc['key'], 2) or 2]})")
             if names:
-                st.caption('🤖 Predicted from chapters you rated that look similar: ' + ', '.join(names))
+                st.caption('🤖 Difficulty predicted from chapters you rated that look similar: ' + ', '.join(names))
     whole = len(chs) == 1
-    note = st.text_area(f"📝 My notes for {'this video' if whole else c['title']} (saved when you click outside the box)", value=(v.get('notes') or {}).get(c['key'], ''), height=140,
-                        key=f"note_{v['id']}_{c['key']}", placeholder='Key points, doubts, code to try… Write [2:15] to remember a moment.')
+    note = st.text_area(f"📝 My notes for {'this video' if whole else c['title']}", value=(v.get('notes') or {}).get(c['key'], ''), height=130,
+                        key=f"note_{v['id']}_{c['key']}", placeholder='Key points, doubts, code to try… (saved when you click outside the box)')
     if note != (v.get('notes') or {}).get(c['key'], ''):
         if note.strip():
             v.setdefault('notes', {})[c['key']] = note
         else:
             (v.get('notes') or {}).pop(c['key'], None)
         S.save('📝 Notes saved')
-    if whole:
-        if not v.get('chapters') and (v.get('duration') or 0) > 1800:
-            a, b = st.columns([3, 2], vertical_alignment='center')
-            a.caption('This lecture has no chapters. Split it into equal parts, or get the real chapters with the 📥 bookmark in 📚 Courses.')
-            mins = (s.get('py') or {}).get('split') or 20
-            if b.button(f'✂️ Split into {mins}-min parts', key=f"wsplit_{v['id']}", width='stretch'):
-                Y.split_lectures([v], mins)
-                S.select_unit(v['id'], '0', 0)
-                S.save('✂️ Split into parts')
-                st.rerun()
-        return
-    with st.expander(f'All {len(chs)} chapters of this lecture', expanded=False):
-        rows = [{'': '✅' if v['done'].get(x['key']) else ('▶' if x['key'] == c['key'] else ''), '#': x['idx'] + 1, 'Chapter': x['title'],
-                 'Length': M.fmt(M.chapter_len(v, x)), 'Difficulty': LEVEL(b.difficulty(s, v, x)), 'Notes': '📝' if (v.get('notes') or {}).get(x['key']) else ''} for x in chs]
-        ev = st.dataframe(rows, hide_index=True, width='stretch', on_select='rerun', selection_mode='single-row', key=f"chs_{v['id']}_{c['key']}")
-        sel = ev.selection.rows if ev and ev.selection else []
-        if sel and chs[sel[0]]['key'] != c['key']:
-            x = chs[sel[0]]
-            S.select_unit(v['id'], x['key'], int(M.reach_of(v, x)))
+    if whole and not v.get('chapters') and (v.get('duration') or 0) > 1800:
+        x1, x2 = st.columns([3, 2], vertical_alignment='center')
+        x1.caption('This lecture has no chapters. Split it into equal parts, or get the real chapters with the 📥 bookmark in 📚 Courses.')
+        mins = (s.get('py') or {}).get('split') or 20
+        if x2.button(f'✂️ Split into {mins}-min parts', key=f"wsplit_{v['id']}", width='stretch'):
+            Y.split_lectures([v], mins)
+            S.select_unit(v['id'], '0', 0)
+            S.save('✂️ Split into parts')
             st.rerun()

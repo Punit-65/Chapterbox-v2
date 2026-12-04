@@ -5,7 +5,7 @@ ChapterBox splits long YouTube lectures and playlists into chapter videos, and i
 | Page | What it does |
 |---|---|
 | 🏠 Home | Today's study, streak, your next session with ▶ Start, the coach's tips, reviews due |
-| ▶️ Watch | One chapter at a time (the player stops at the chapter's end), notes, 😀😐😵 ratings, a session timer |
+| ▶️ Watch | Like the website: a player that plays one chapter (its own 0:00 → end, auto-plays the next), the lecture's chapters beside it (thumbnails, ✓ done, ⭐ revise, All / To do / Revise), your playlists in the sidebar, ❓ confusing moments, keys (Space, ← →, Shift+N/P, F), notes and ratings |
 | 🧭 Coach | A 5-step setup (sleep, your week, study time, subjects, check), then today on the clock, the next days, deadlines with your chances to make them, one-click fixes, a 4-week timetable (CSV, Excel, calendar file) |
 | 🤖 Insights | What the four models learned and how sure they are |
 | 📚 Courses | Add a playlist or lecture (with every chapter, or split into parts), the 📥 Grab chapters bookmark, add by hand, import or download a backup |

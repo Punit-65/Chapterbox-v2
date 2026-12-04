@@ -282,3 +282,22 @@ def test_splitting_from_the_watch_page(data_file):
     assert any('This lecture has no chapters' in x.value for x in a.caption)
     click(a, '✂️ Split into 20-min parts')
     assert len(json.loads(data_file.read_text())['videos'][0]['chapters']) == 5
+
+
+# ---------------- ▶ Watch, like the website ----------------
+def test_the_watch_page_plays_one_chapter_at_a_time(data_file):
+    write(data_file, website_store())
+    a = open_page('watch')
+    assert not a.exception, a.exception
+    labels = [b.label for b in a.button]
+    assert all(x in labels for x in ('⏮ Prev', '↺ Restart', '☆ Revise', 'Mark done', 'Next ⏭'))
+    title = next(m.value for m in a.markdown if m.value.startswith('#### '))
+    click(a, 'Mark done')                                                     # ticks it and moves on (auto-play next is on)
+    saved = json.loads(data_file.read_text())
+    v = next(x for x in saved['videos'] if x['id'] == saved['currentId'])
+    assert v['done'], 'the chapter is done'
+    assert next(m.value for m in a.markdown if m.value.startswith('#### ')) != title
+    click(a, '☆ Revise')
+    assert '★ Revise' in [b.label for b in a.button]
+    a.toggle(key='w_auto').set_value(False).run()
+    assert json.loads(data_file.read_text())['py']['autonext'] is False
