@@ -38,6 +38,11 @@ def open_page(page, clock=THURSDAY_4PM, **state):
     return a
 
 
+def board_of(a) -> dict:
+    """What 🏠 Home's board (a JavaScript component) was given to show."""
+    return json.loads(a.get('bidi_component')[0].proto.json)
+
+
 def text_of(a) -> str:
     parts = []
     for kind in ('title', 'header', 'subheader', 'markdown', 'caption', 'info', 'success', 'warning', 'error'):
@@ -373,8 +378,8 @@ def test_titles_with_html_or_markdown_characters_show_as_written(data_file):
     write(data_file, s)
     a = open_page('home')
     assert not a.exception, a.exception
-    shown = [m.value for m in a.markdown if 'stdio' in m.value and m.allow_html]
-    assert shown and all('&lt;stdio.h&gt; &amp; \\*ptr\\* \\$5' in x for x in shown)
+    subjects = board_of(a)['subjects']                     # the board gets them as they are and escapes them itself (checked in Chrome)
+    assert any(x['title'].endswith(' #include <stdio.h> & *ptr* $5') for x in subjects)
     a = open_page('coach')
     assert any('&lt;stdio.h&gt;' in m.value for m in a.markdown if m.allow_html)
 
@@ -523,3 +528,34 @@ def test_insights_show_self_study_next_to_watching(data_file):
     a = open_page('insights')
     assert not a.exception, a.exception
     assert any(m.label == 'Self study' and m.value == '1h 0m' for m in a.metric)
+
+
+# ---------------- 🏠 Home, YPT style ----------------
+def test_home_is_a_board_with_the_clock_subjects_tasks_and_calendar(data_file):
+    s = website_store()
+    M.add_todo(s, 'Lab record', None, '2026-12-03', 1764700000000)
+    write(data_file, s)
+    a = open_page('home')
+    assert not a.exception, a.exception
+    b = board_of(a)
+    assert b['date'] == 'Thursday, 3 Dec' and b['hello'] == 'Good afternoon 👋' and b['run'] is None
+    assert b['subjects'][-1]['key'] == '__other' and len(b['subjects']) >= 3
+    assert [x['kind'] for x in b['tasks']].count('plan') >= 3 and any(x['title'] == 'Lab record' for x in b['tasks'])
+    assert b['cal']['today'] == '2026-12-03' and len(b['cal']['days']) >= 5
+    assert '🧭 Coach says' in text_of(a)
+
+
+def test_home_after_stop_asks_how_it_went_above_the_board(data_file):
+    s = website_store()
+    s['py']['run'] = {'id': 'self-test', 'start': THURSDAY_4PM.timestamp() - 1500, 's': 'c:PLcs50', 'units': [], 'prac': False, 'rev': False,
+                      'self': True, 'kind': 'questions', 'goal': 0, 'day': '2026-12-03', 'free': True, 'start_reach': {}, 'already_done': []}
+    write(data_file, s)
+    a = open_page('home', ask_rating=True)
+    assert not a.exception, a.exception
+    assert 'Nice work! What did you do?' in text_of(a)
+    r = board_of(a)['run']
+    assert r['elapsed'] == 1500 and r['s'] == 'c:PLcs50' and r['page'] == 'home'
+    a.button(key='fin_save_self-test').click().run()
+    saved = json.loads(data_file.read_text())
+    assert saved['py']['run'] is None and saved['stats']['2026-12-03']['p']['c:PLcs50'] == 1500
+    assert board_of(a)['run'] is None

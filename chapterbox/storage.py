@@ -32,7 +32,7 @@ COUNTERS = {('stats', '*', 's'), ('stats', '*', 'c'), ('stats', '*', 'x'), ('sta
             ('stats', '*', 'ss'), ('stats', '*', 'sk', '*')}
 FARTHEST = {('videos', '*', 'reach', '*'), ('videos', '*', 'wt', '*')}
 WHOLE = {('py', 'today'), ('py', 'run'), ('py', 'energy'), ('py', 'plans', '*')}       # never mixed: yours wins
-BY_ID = {('videos',), ('courses',), ('cards',), ('py', 'sessions')}
+BY_ID = {('videos',), ('courses',), ('cards',), ('py', 'sessions'), ('py', 'todos'), ('py', 'ddays')}
 
 
 def _is(path: tuple, rules: set) -> bool:
@@ -324,8 +324,11 @@ def merge_backup(store: dict, data: dict) -> tuple[int, int]:
     py = data.get('py')
     if isinstance(py, dict):
         mine = store.setdefault('py', {})
-        ids = {s.get('id') for s in mine.get('sessions') or []}
-        mine.setdefault('sessions', []).extend(s for s in py.get('sessions') or [] if s.get('id') not in ids)
+        for name in ('sessions', 'todos', 'ddays'):          # sessions, 🏠 your to-dos and D-days: each once
+            ids = {x.get('id') for x in mine.get(name) or [] if isinstance(x, dict)}
+            got = [x for x in py.get(name) or [] if isinstance(x, dict) and x.get('id') and x.get('id') not in ids]
+            if got:
+                mine.setdefault(name, []).extend(got)
         mine.setdefault('plans', {}).update(py.get('plans') or {})
         mat = py.get('material')                     # 📖 your own material, kept out of the website's lists
         if isinstance(mat, dict):

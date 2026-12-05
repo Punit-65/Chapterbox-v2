@@ -734,3 +734,96 @@ def reviewed(v: dict, key: str, ok: bool, today: str) -> str:
         return 'done'
     r['due'] = add_days(today, iv[r['s']])
     return str(iv[r['s']])
+
+
+# ---------------- 🏠 Home (YPT style): time per subject today, what's next, your own to-dos and D-days ----------------
+def subject_secs(store: dict, k: str) -> dict[str, float]:
+    """How long you studied each subject on day k: the video watched in it, practice and self study on it, and the extra
+    time of timed lecture sessions (pausing, notes). Time with no subject isn't in here (Home shows it as "Other")."""
+    sd = (store.get('stats') or {}).get(k) or {}
+    out: dict[str, float] = {}
+    for part in ('o', 'p'):
+        for key, secs in (sd.get(part) or {}).items():
+            if isinstance(secs, (int, float)) and secs > 0:
+                out[key] = out.get(key, 0) + secs
+    for r in (store.get('py') or {}).get('sessions') or []:
+        if r.get('day') == k and r.get('s') and r.get('status') == 'done' and not (r.get('self') or r.get('prac') or r.get('rev')):
+            out[r['s']] = out.get(r['s'], 0) + max(0, (r.get('elapsed') or 0) - (r.get('video') or 0))
+    return out
+
+
+def next_up(store: dict, o: dict) -> tuple[dict, dict] | None:
+    """The next chapter (or topic) to study in a subject: in the lecture you were last on if it's from here and not
+    finished, else the first one not done. None when everything is done."""
+    vids = owner_videos(store, o)
+    cur = store.get('currentId')
+    for v in sorted(vids, key=lambda v: v['id'] != cur):
+        c = next((c for c in chapters(store, v) if not v['done'].get(c['key'])), None)
+        if c:
+            return v, c
+    return None
+
+
+def todos_for(store: dict, k: str) -> list[dict]:
+    """Your own tasks for day k: the ones you added that day, and older ones you haven't done yet (they carry over;
+    one you tick today stays in today's list, ticked)."""
+    out = []
+    for x in (store.get('py') or {}).get('todos') or []:
+        if not isinstance(x, dict) or not x.get('id'):
+            continue
+        day = x.get('day') or k
+        if day == k or (day < k and (not x.get('done') or x.get('doneOn') == k)):
+            out.append(x)
+    return sorted(out, key=lambda x: (bool(x.get('done')), x.get('day') or '', x['id']))
+
+
+def add_todo(store: dict, text: str, key: str | None, k: str, now_ms: int) -> dict | None:
+    text = ' '.join(str(text or '').split())[:140]
+    if not text:
+        return None
+    xs = store.setdefault('py', {}).setdefault('todos', [])
+    x = {'id': new_id('td', now_ms), 'text': text, 'day': k, 'done': False}
+    if key and find_owner(store, key):
+        x['s'] = key
+    xs.append(x)
+    cut = add_days(k, -60)                         # finished ones are forgotten after two months
+    xs[:] = [y for y in xs if not (isinstance(y, dict) and y.get('done') and (y.get('doneOn') or y.get('day') or k) < cut)]
+    return x
+
+
+def tick_todo(store: dict, tid: str, k: str) -> dict | None:
+    x = next((y for y in (store.get('py') or {}).get('todos') or [] if isinstance(y, dict) and y.get('id') == tid), None)
+    if x:
+        x['done'] = not x.get('done')
+        if x['done']:
+            x['doneOn'] = k
+        else:
+            x.pop('doneOn', None)
+    return x
+
+
+def del_todo(store: dict, tid: str) -> bool:
+    xs = (store.get('py') or {}).get('todos') or []
+    n = len(xs)
+    xs[:] = [y for y in xs if not (isinstance(y, dict) and y.get('id') == tid)]
+    return len(xs) < n
+
+
+def add_dday(store: dict, title: str, day: str, now_ms: int) -> dict | None:
+    """🎯 A D-day: an exam or a goal date you count down to on Home."""
+    try:
+        parse_day(str(day))
+    except (ValueError, AttributeError):
+        return None
+    xs = store.setdefault('py', {}).setdefault('ddays', [])
+    x = {'id': new_id('dd', now_ms), 't': ' '.join(str(title or '').split())[:40] or 'D-day', 'd': str(day)}
+    xs.append(x)
+    xs.sort(key=lambda y: str(y.get('d') or ''))
+    return x
+
+
+def del_dday(store: dict, did: str) -> bool:
+    xs = (store.get('py') or {}).get('ddays') or []
+    n = len(xs)
+    xs[:] = [y for y in xs if not (isinstance(y, dict) and y.get('id') == did)]
+    return len(xs) < n

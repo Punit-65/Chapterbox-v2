@@ -31,6 +31,14 @@ def dot(key: str | None) -> str:
     return f'<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:{color_of(key)};margin-right:6px"></span>'
 
 
+def run_what(s: dict, run: dict) -> str:
+    """What a running session is about, in a line."""
+    if run.get('self') and run.get('free') and not run.get('units'):
+        return M.KINDS.get(run.get('kind'), '') + (' · ' + C.subject_title(s, run['s']) if run.get('s') else ' · on my own')
+    return C.session_what(s, {'units': run.get('units') or [], 'prac': run.get('prac'), 'rev': run.get('rev'), 's': run.get('s'),
+                              'self': run.get('self') and not run.get('units')})
+
+
 @st.fragment(run_every=30)
 def running_bar():
     """What you're studying right now, with a live timer."""
@@ -40,10 +48,7 @@ def running_bar():
     s = S.store()
     secs = max(0, S.now_ts() - run['start'])
     mins = int(secs // 60)
-    what = C.session_what(s, {'units': run.get('units') or [], 'prac': run.get('prac'), 'rev': run.get('rev'), 's': run.get('s'),
-                              'self': run.get('self') and not run.get('units')})
-    if run.get('self') and run.get('free') and not run.get('units'):
-        what = M.KINDS.get(run.get('kind'), '') + (' · ' + C.subject_title(s, run['s']) if run.get('s') else ' · on my own')
+    what = run_what(s, run)
     goal = run.get('goal') or 0
     if goal:          # 🌱 the small first goal: done means done, and going on is a bonus
         what += f"  \n🌱 {M.fmt_min(goal / 60)}: " + ('done! Stop here or keep going, both count.' if secs >= goal else f"{max(1, int((goal - secs) // 60) + 1)} min to go, that's all you promised.")

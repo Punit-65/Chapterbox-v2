@@ -4,7 +4,7 @@ ChapterBox splits long YouTube lectures and playlists into chapter videos, and i
 
 | Page | What it does |
 |---|---|
-| 🏠 Home | Today's study, streak, your next session with ▶ Start, the coach's tips, reviews due |
+| 🏠 Home | Like YPT: today's study time big and ticking, your subjects with ▶ and their time today, today's tasks (the coach's plan + your own to-dos), 🎯 D-days, a ⛶ full-screen focus timer, the 📆 study calendar, the coach's tips |
 | ▶️ Watch | Like the website: a player that plays one chapter (its own 0:00 → end, auto-plays the next), the lecture's chapters beside it (thumbnails, ✓ done, ⭐ revise, All / To do / Revise), your playlists in the sidebar, ❓ confusing moments (jump back, write what confused you, clear them), keys (Space, ← →, Shift+N/P, F), notes and ratings |
 | 📖 Self study | Study without a video: a timer (with a 🌱 *Just 5 minutes* start), adding time you already studied, your own books, notes, question banks and topic lists (planned by the coach like a course), 💡 ideas for self-study time, 🃏 flashcards, and a log |
 | 🧭 Coach | A 5-step setup (sleep, your week, study time, subjects, check), then today on the clock, the next days, deadlines with your chances to make them, one-click fixes, a 4-week timetable (CSV, Excel, calendar file) |
@@ -65,6 +65,18 @@ The password matters: without it, anyone with your app's link could see and chan
 - Something you add for today can run past midnight (a late show from 11 PM to 1 AM), and if you study past midnight, something in the small hours counts as tonight.
 - Subjects take turns (at most 2 sessions in a row), the hardest goes first while you're fresh, and breaks are built in.
 - Today's plan stays the same until your settings or your day change, or you press ↻ Re-plan.
+
+## 🏠 Home (YPT style)
+
+- **The clock**: today's study time as `HH:MM:SS`, ticking while a timer runs, with your daily goal and streak.
+- **Subjects**: each with its time today. ▶ starts it: a lecture course opens the player on today's planned session
+  (or where you left off) with the timer on; your own material and ✏️ *Other study* (anything without a subject) are
+  a timer right on Home. While one runs, the others wait.
+- **Today's tasks**: the coach's sessions on the clock (▶ Start, ✓ when done), your own to-dos (add, tick, remove;
+  undone ones carry over to the next day), and reviews or flashcards that are due.
+- **🎯 D-days**: add an exam or goal date to count down to; subject deadlines from the coach show up by themselves.
+- **⛶ Focus**: a full-screen timer (true full screen where the browser allows it; the screen stays on).
+- **📆 Study calendar**: each day coloured by how long you studied (the website's calendar), month by month.
 
 ## 📖 Self study
 

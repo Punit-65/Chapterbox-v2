@@ -4,6 +4,7 @@ Each piece is a small JavaScript component (in assets/) that sends what you do b
 - player: 'ended' (the chapter is over), 'pos' (how far you got), 'nav' (Shift+N / Shift+P), 'confused' (❓)
 - chapter list: 'pick', 'done', 'star'
 - lecture list: 'lecture'
+- 🏠 Home's board (YPT style): 'act' = whatever you tapped ({'t': 'start', 'key': …}, {'t': 'todo_add', 'text': …}, …)
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ def _read(name: str) -> str:
 _PLAYER = st.components.v2.component('chapterbox_player', js=_read('player.js'), css=_read('player.css'), isolate_styles=False)
 _CHAPTERS = st.components.v2.component('chapterbox_chapters', js=_read('chapters.js'), css=_read('chapters.css'), isolate_styles=False)
 _LECTURES = st.components.v2.component('chapterbox_lectures', js=_read('lectures.js'), css=_read('lectures.css'), isolate_styles=False)
+_TODAY = st.components.v2.component('chapterbox_today', js=_read('today.js'), css=_read('today.css'), isolate_styles=False)
 
 
 def _noop():
@@ -41,3 +43,7 @@ def chapter_list(data: dict, key: str = 'cb_chapters'):
 
 def lecture_list(data: dict, key: str = 'cb_lectures'):
     return _LECTURES(key=key, data=data, on_lecture_change=_noop)
+
+
+def today_board(data: dict, key: str = 'cb_today'):
+    return _TODAY(key=key, data=data, on_act_change=_noop)
