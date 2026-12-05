@@ -36,7 +36,11 @@ def cfg_of(store: dict, c: dict | None = None) -> dict:
             'block': num(c.get('block'), 15, 120, 50), 'brk': num(c.get('brk'), 0, 30, 10), 'longBrk': num(c.get('longBrk'), 0, 90, 30),
             'longEvery': num(c.get('longEvery'), 0, 8, 3), 'hardFirst': c.get('hardFirst') is not False, 'review': num(c.get('review'), 0, 60, 15),
             'whole': num(c.get('whole'), 30, 240, 90), 'subjects': c.get('subjects') if isinstance(c.get('subjects'), dict) else {},
-            'ml': c.get('ml') if isinstance(c.get('ml'), dict) else {}}
+            'ml': c.get('ml') if isinstance(c.get('ml'), dict) else {},
+            # 📖 daily self-study time: minutes, on which days, and first thing or after your lectures
+            'self': num(c.get('selfMin'), 0, 240, 0),
+            'selfDays': sorted({int(d) for d in c['selfDays'] if str(d).isdigit() and 0 <= int(d) <= 6}) if isinstance(c.get('selfDays'), list) and c['selfDays'] else [0, 1, 2, 3, 4, 5, 6],
+            'selfWhen': 'first' if c.get('selfWhen') == 'first' else 'last'}
 
 
 def coach_on(store: dict) -> bool:
@@ -55,7 +59,10 @@ def sub_of(store: dict, cfg: dict, o: dict) -> dict:
     s = cfg['subjects'].get(M.owner_key(o)) or {}
     old = _pace((o.get('plan') or {}).get('pace'))   # a course plan made on the website
     site = _pace(store['settings'].get('pace'))
-    pace = _pace(s.get('pace')) or (old if old and old > 1 else None) or (site if site and site > 1 else 1.5)
+    if M.is_self(o):     # your own material: the time you wrote for each topic already is study time
+        pace = _pace(s.get('pace')) or 1.0
+    else:
+        pace = _pace(s.get('pace')) or (old if old and old > 1 else None) or (site if site and site > 1 else 1.5)
     days = s.get('days')
     return {'on': s.get('on') is not False, 'prio': int(s['prio']) if str(s.get('prio')) in ('1', '2', '3') else 2,
             'due': s['due'] if isinstance(s.get('due'), str) and len(s['due']) == 10 else '',

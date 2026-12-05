@@ -6,6 +6,7 @@ ChapterBox splits long YouTube lectures and playlists into chapter videos, and i
 |---|---|
 | 🏠 Home | Today's study, streak, your next session with ▶ Start, the coach's tips, reviews due |
 | ▶️ Watch | Like the website: a player that plays one chapter (its own 0:00 → end, auto-plays the next), the lecture's chapters beside it (thumbnails, ✓ done, ⭐ revise, All / To do / Revise), your playlists in the sidebar, ❓ confusing moments (jump back, write what confused you, clear them), keys (Space, ← →, Shift+N/P, F), notes and ratings |
+| 📖 Self study | Study without a video: a timer (with a 🌱 *Just 5 minutes* start), adding time you already studied, your own books, notes, question banks and topic lists (planned by the coach like a course), 💡 ideas for self-study time, 🃏 flashcards, and a log |
 | 🧭 Coach | A 5-step setup (sleep, your week, study time, subjects, check), then today on the clock, the next days, deadlines with your chances to make them, one-click fixes, a 4-week timetable (CSV, Excel, calendar file) |
 | 🤖 Insights | What the four models learned and how sure they are |
 | 📚 Courses | Add a playlist or lecture (with every chapter, or split into parts), the 📥 Grab chapters bookmark, add by hand, import or download a backup |
@@ -65,6 +66,18 @@ The password matters: without it, anyone with your app's link could see and chan
 - Subjects take turns (at most 2 sessions in a row), the hardest goes first while you're fresh, and breaks are built in.
 - Today's plan stays the same until your settings or your day change, or you press ↻ Re-plan.
 
+## 📖 Self study
+
+Everything you study without a video counts: toward your daily goal, your streak and the coach's plan.
+
+- **Your own material.** Paste a topic list, one topic per line, with the time if you know it (`45m`, `1h 30m`, `1:15`, `- 90`) or the pages (`p. 12-40`, at the minutes per page you choose). It becomes a subject in the coach with your times as study time (no 1.5× on top), and long topics are split by pages or minutes. Tick topics, keep notes, or edit the list later (progress is kept).
+- **The timer.** Pick a subject and what you're doing (reading, solving questions, notes, revising, flashcards). 🌱 *Just 5 minutes* sets a tiny goal for days when starting is the hard part. When you finish you can fix the minutes (forgot to stop it?), add a note, and for a topic say whether you finished it or how far you got.
+- **Add time you already studied**, up to a week back, and remove log entries if you made a mistake.
+- **A daily self-study block.** In ⚙ Coach settings (or on the page) choose how much of each study day to keep for your own study, first or last thing, and on which days. It's part of your daily time, not extra, and the coach suggests what to do with it: ❓ open doubts, 🃏 due cards, ✍️ practice for today's lectures, 😵 hard chapters, ⭐ starred ones, the next topic of your material.
+- **🃏 Flashcards** in the website's format and schedule, so cards work in both: make them under a chapter on ▶️ Watch or a topic of your material, or from notes (`Q:` / `A:` lines or `term :: meaning`), review what's due, export for Anki.
+- **The pace model** learns how good your time estimates are for your own material, apart from video pace (it can go below 1× if you're faster than you thought). 🤖 Insights has a 📖 Self study tab: watching vs studying on your own, what you did, on which subject.
+- Backups keep your material in a part the website ignores (it would show it as broken videos), and importing it back brings it all back.
+
 ## The four models
 
 All of them train on your data only, retrain by themselves when it changes, and fall back to your own settings until they have enough to go on.
@@ -90,7 +103,7 @@ chapterbox/storage.py   a local file or a private gist, and backups
 chapterbox/youtube.py   links, chapter lists, reading YouTube pages (+ yt-dlp), the 📥 bookmark, splitting
 chapterbox/ui/          the pages
 tests/                  pytest: the planner's rules in 8 situations, the models, storage (two devices at once too),
-                        YouTube helpers, the app's actions (sessions, ticking, deleting), and every page
+                        YouTube helpers, the app's actions (sessions, ticking, deleting), self study, and every page
 ```
 
 ## Tests

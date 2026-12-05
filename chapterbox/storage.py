@@ -28,7 +28,8 @@ class StorageError(Exception):
 
 # ---------------- two places at once: bring the other one's changes in ----------------
 _GONE = object()
-COUNTERS = {('stats', '*', 's'), ('stats', '*', 'c'), ('stats', '*', 'x'), ('stats', '*', 'o', '*'), ('stats', '*', 'p', '*')}
+COUNTERS = {('stats', '*', 's'), ('stats', '*', 'c'), ('stats', '*', 'x'), ('stats', '*', 'o', '*'), ('stats', '*', 'p', '*'),
+            ('stats', '*', 'ss'), ('stats', '*', 'sk', '*')}
 FARTHEST = {('videos', '*', 'reach', '*'), ('videos', '*', 'wt', '*')}
 WHOLE = {('py', 'today'), ('py', 'run'), ('py', 'energy'), ('py', 'plans', '*')}       # never mixed: yours wins
 BY_ID = {('videos',), ('courses',), ('cards',), ('py', 'sessions')}
@@ -248,7 +249,16 @@ def from_settings(secrets: dict | None, default_path: str = 'chapterbox_data.jso
 
 # ---------------- backups (the website's format, both ways) ----------------
 def export_backup(store: dict) -> str:
-    return json.dumps(store, ensure_ascii=False)
+    """A backup the website can open too. Your own material (📖 self study) isn't something the website can play, so it
+    travels in the Python-only part (py.material) and comes back when the backup is imported here."""
+    mats = M.materials(store)
+    if not mats:
+        return json.dumps(store, ensure_ascii=False)
+    out = dict(store)
+    out['courses'] = [c for c in store['courses'] if not M.is_self(c)]
+    out['videos'] = [v for v in store['videos'] if not M.is_self(v)]
+    out['py'] = dict(store.get('py') or {}, material={'courses': mats, 'videos': [v for v in store['videos'] if M.is_self(v)]})
+    return json.dumps(out, ensure_ascii=False)
 
 
 def merge_backup(store: dict, data: dict) -> tuple[int, int]:
@@ -282,10 +292,10 @@ def merge_backup(store: dict, data: dict) -> tuple[int, int]:
             continue
         m = store['stats'].get(k) or {'s': 0, 'c': 0}
         merged = dict(m)
-        for f in ('s', 'c', 'x'):
+        for f in ('s', 'c', 'x', 'ss'):
             if f in x or f in m:
                 merged[f] = max(m.get(f, 0) or 0, x.get(f, 0) or 0)
-        for f in ('o', 'p'):
+        for f in ('o', 'p', 'sk'):
             if isinstance(x.get(f), dict) or isinstance(m.get(f), dict):
                 d = dict(m.get(f) or {})
                 for kk, vv in (x.get(f) or {}).items():
@@ -317,4 +327,13 @@ def merge_backup(store: dict, data: dict) -> tuple[int, int]:
         ids = {s.get('id') for s in mine.get('sessions') or []}
         mine.setdefault('sessions', []).extend(s for s in py.get('sessions') or [] if s.get('id') not in ids)
         mine.setdefault('plans', {}).update(py.get('plans') or {})
+        mat = py.get('material')                     # 📖 your own material, kept out of the website's lists
+        if isinstance(mat, dict):
+            have = {c['id'] for c in store['courses']}
+            store['courses'].extend(c for c in mat.get('courses') or [] if isinstance(c, dict) and c.get('id') not in have)
+            have = {v['id'] for v in store['videos']}
+            for v in mat.get('videos') or []:
+                if isinstance(v, dict) and v.get('id') and v['id'] not in have:
+                    v.setdefault('done', {}); v.setdefault('notes', {}); v.setdefault('chapters', [])
+                    store['videos'].append(v)
     return added, updated

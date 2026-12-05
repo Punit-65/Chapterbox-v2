@@ -93,7 +93,8 @@ def fill_day(di, el, cfg, start, room, opt) -> dict:
     direction = -1 if opt.get('lv') == 'low' else 1 if (opt.get('lv') == 'high' or cfg['hardFirst']) else 0
     slots = [[max(a, start), b] for a, b in di['slots'] if b - max(a, start) >= 10]
     out = []
-    state = {'budget': room + 300, 'last': None, 'run': 0, 'end': None, 'streak': 0, 'need': 0, 'rev': opt.get('rev') or 0, 'pend': None}
+    state = {'budget': room + 300, 'last': None, 'run': 0, 'end': None, 'streak': 0, 'need': 0, 'rev': opt.get('rev') or 0, 'pend': None,
+             'self': opt.get('self') or 0}
 
     def put(t, length, x):
         m = math.ceil(length / 60)
@@ -118,6 +119,12 @@ def fill_day(di, el, cfg, start, room, opt) -> dict:
             if state['rev'] and state['rev'] <= gap:
                 t = put(t, state['rev'], {'rev': True, 's': None, 'units': []})
                 state['rev'] = 0
+                continue
+            if state['self'] and opt.get('selfWhen') == 'first' and state['self'] <= gap:     # 📖 self study first thing
+                n = state['self']
+                t = put(t, n, {'self': True, 's': None, 'units': []})
+                state['budget'] += n          # it has its own time: the lectures keep theirs
+                state['self'] = 0
                 continue
             p = state['pend']
             if p is not None:
@@ -171,6 +178,27 @@ def fill_day(di, el, cfg, start, room, opt) -> dict:
             state['last'] = s
             if prac_of(s) and not x['prac']:
                 state['pend'] = s
+    if state['self']:     # 📖 self study after your lectures (or, if the day is full after them, in the latest free stretch)
+        n, m = state['self'], math.ceil(state['self'] / 60)
+        free = []
+        busy = sorted((x['a'], x['b']) for x in out)
+        for a, b in slots:
+            t = a
+            for x, y in busy:
+                if y <= t or x >= b:
+                    continue
+                if x - brk > t:
+                    free.append((t, x - brk))
+                t = max(t, y + brk)
+            if t < b:
+                free.append((t, b))
+        fits = [(up5(a), b) for a, b in free if b - up5(a) >= m]
+        last = max((x['b'] for x in out if not x.get('rev')), default=None)
+        after = [f for f in fits if last is None or f[0] >= last]
+        pick = (after[0] if after else fits[-1]) if fits else None
+        if pick:
+            out.append({'self': True, 's': None, 'units': [], 'a': pick[0], 'b': pick[0] + m, 'len': n})
+            out.sort(key=lambda x: x['a'])
     return {'sessions': out, 'st': st, 'placed': sum(x['len'] for x in out)}
 
 
@@ -178,7 +206,7 @@ def plan_day(di, el, cfg, room, opt) -> dict:
     """Start at your start time; only when the day's work doesn't fit after it, start a little earlier (never more than needed)."""
     best = fill_day(di, el, cfg, di['pref'], room, opt)
     first = di['slots'][0][0] if di['slots'] else di['pref']
-    extra = opt.get('rev') or 0
+    extra = (opt.get('rev') or 0) + (opt.get('self') or 0)
     if room + extra - best['placed'] >= 900 and first < di['pref']:
         s = di['pref'] - 15
         while s > first - 15:
@@ -193,7 +221,7 @@ def plan_day(di, el, cfg, room, opt) -> dict:
 
 # ---------------- the planner: day by day, from what is really left ----------------
 def simulate(store: dict, cfg: dict, start: str, days: int = 366, now_min: int | None = None, energy: float = 1.0, lv: str | None = None,
-             review: float | None = None, prac_done: set | None = None, reserved: dict | None = None, brain=None) -> dict:
+             review: float | None = None, prac_done: set | None = None, reserved: dict | None = None, brain=None, self_done: bool = False) -> dict:
     diff = make_diff(store, brain)
     block_s = cfg['block'] * 60
     subs = []
@@ -216,7 +244,14 @@ def simulate(store: dict, cfg: dict, start: str, days: int = 366, now_min: int |
         return infos[i]
     lim = lambda s: s['sub']['cap'] * 60 if s['sub']['cap'] else math.inf
     lim_vid = lambda s: max(600, s['sub']['cap'] * 60 - s['sub']['prac'] * 60) if s['sub']['cap'] else math.inf
-    day_cap = lambda d: 0 if d['off'] else max(0, min(d['target'], d['usable']) - rv.get(d['k'], 0))
+
+    def self_of(d, before=0):
+        """📖 The day's self-study block: its share of the day's study time (after reviews), at least 10 minutes or none."""
+        if d['off'] or not cfg['self'] or d['dow'] not in cfg['selfDays']:
+            return 0
+        n = min(cfg['self'] * 60, max(0, min(d['target'], d['usable']) - before))
+        return n if n >= 600 else 0
+    day_cap = lambda d: 0 if d['off'] else max(0, min(d['target'], d['usable']) - rv.get(d['k'], 0) - self_of(d, rv.get(d['k'], 0)))
     sub_cap = lambda s, d: min(lim_vid(s), day_cap(d), fit_cap(d, s['L'], cfg)) if d['dow'] in s['sub']['days'] else 0
     for s in live:   # study time each deadline subject can still get before its deadline (looking ahead even when planning one day)
         if not s['sub']['due'] or s['sub']['due'] < start:
@@ -236,7 +271,8 @@ def simulate(store: dict, cfg: dict, start: str, days: int = 366, now_min: int |
         return m
     out = []
     i = 0
-    while i < days and any(s['q'] for s in live):
+    horizon = min(days, 14) if cfg['self'] else 0       # self study goes on after the courses are done: plan two weeks of it
+    while i < days and (any(s['q'] for s in live) or i < horizon):
         di = info(i)
         day = {'k': di['k'], 'off': di['off'], 'target': di['target'], 'free': di['usable'], 'sessions': [], 'room': 0, 'alloc': {}}
         out.append(day)
@@ -247,7 +283,9 @@ def simulate(store: dict, cfg: dict, start: str, days: int = 366, now_min: int |
         room0 = min(di['target'], di['usable'])
         rev_s = rev_len if (rev_len and room0 >= rev_len + 900) else 0
         room0 -= rev_s
-        if room0 < 600 and not rev_s:
+        self_s = 0 if (i0 == 0 and self_done) else self_of(di, rev_s)
+        room0 -= self_s
+        if room0 < 600 and not rev_s and not self_s:
             continue
         el = [s for s in live if s['q'] and di['dow'] in s['sub']['days']] if room0 >= 600 else []
         for s in el:   # a part too long for every free stretch of the next two weeks is cut into parts that fit
@@ -307,7 +345,8 @@ def simulate(store: dict, cfg: dict, start: str, days: int = 366, now_min: int |
             s['share'] = a
             s['credit'] = max(-2 * block_s, min(s['credit'] + a, max(1.5 * a, (s['q'][0]['len'] if s['q'] else 0) + a, 1800)))
         # 4. on the clock
-        r = plan_day(di, el, cfg, room0, {'rev': rev_s, 'lv': lv if i0 == 0 else None, 'pracDone': prac_done if i0 == 0 else None})
+        r = plan_day(di, el, cfg, room0, {'rev': rev_s, 'self': self_s, 'selfWhen': cfg['selfWhen'], 'lv': lv if i0 == 0 else None,
+                                          'pracDone': prac_done if i0 == 0 else None})
         day['sessions'], day['room'], day['alloc'] = r['sessions'], room0, {k: round(v) for k, v in alloc.items()}
         for s in el:
             x = r['st'][s['key']]
@@ -326,6 +365,7 @@ def simulate(store: dict, cfg: dict, start: str, days: int = 366, now_min: int |
 # ---------------- today (kept steady) and the days after it ----------------
 def pack(s: dict, sid: str) -> dict:
     return {'id': sid, 'a': s['a'], 'b': s['b'], 's': s['s']['key'] if s.get('s') else None, 'prac': bool(s.get('prac')), 'rev': bool(s.get('rev')),
+            'self': bool(s.get('self')),
             'len': s['len'], 'units': [{'vid': u['v']['id'], 'key': u['c']['key'], 'from': round(u['from']), 'to': round(u['from'] + u['vlen']),
                                         'vlen': round(u['vlen']), 'len': u['len'], 'cut': bool(u['cut']), 'est': bool(u['est'])} for u in s.get('units') or []]}
 
@@ -348,7 +388,7 @@ def removed(store: dict, s: dict) -> bool:
 
 
 def session_done(store: dict, s: dict, today: dict | None) -> bool:
-    if s.get('prac') or s.get('rev'):
+    if s.get('prac') or s.get('rev') or s.get('self'):
         return bool(((today or {}).get('marks') or {}).get(s['id']))
     return bool(s['units']) and all(unit_done(store, u) for u in s['units'])
 
@@ -382,7 +422,7 @@ def today_plan(store: dict, clock=None, brain=None, force: bool = False) -> dict
         lv = energy_today(store, k)
         r = simulate(store, cfg, k, days=1, now_min=now, energy=ENERGY[lv]['f'], lv=lv,
                      review=0 if any(s.get('rev') for s in keep + early) else rev_map(store, cfg, k).get(k, 0),
-                     prac_done={s['s'] for s in keep + early if s.get('prac')}, brain=brain)
+                     prac_done={s['s'] for s in keep + early if s.get('prac')}, brain=brain, self_done=any(s.get('self') for s in keep + early))
         tag = hashlib.sha1(f'{k}{now}{len(keep)}{force}'.encode()).hexdigest()[:6]
         fresh = [pack(s, f'{tag}-{i}') for i, s in enumerate(r['days'][0]['sessions'] if r['days'] else [])]
         t = {'date': k, 'sig': sig, 'made': now, 'lv': lv, 'sessions': sorted(past + fresh, key=lambda s: s['a']), 'early': early,
@@ -392,7 +432,8 @@ def today_plan(store: dict, clock=None, brain=None, force: bool = False) -> dict
         plan_secs = sum(s['len'] for s in t['sessions'] + early)
         old = plans.get(k) or {}
         plans[k] = {'plan': max(plan_secs, old.get('plan', 0)) if force else plan_secs, 'target': target_min(store, cfg, k) * 60,
-                    'sessions': [{'id': s['id'], 'a': s['a'], 'b': s['b'], 's': s['s'], 'len': s['len'], 'rev': s['rev'], 'prac': s['prac']} for s in t['sessions']]}
+                    'sessions': [{'id': s['id'], 'a': s['a'], 'b': s['b'], 's': s['s'], 'len': s['len'], 'rev': s['rev'], 'prac': s['prac'],
+                                  'self': s.get('self', False)} for s in t['sessions']]}
         for d in list(plans):
             if d < M.add_days(k, -120):
                 del plans[d]

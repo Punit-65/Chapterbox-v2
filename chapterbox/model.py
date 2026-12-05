@@ -227,8 +227,22 @@ def owner_videos(store: dict, o: dict) -> list[dict]:
 
 
 def owners(store: dict) -> list[dict]:
-    """Every subject: each playlist with lectures, and each single video."""
+    """Every subject: each playlist with lectures, each single video, and your own material (📖 self study)."""
     return [c for c in store['courses'] if course_videos(store, c)] + [v for v in store['videos'] if not course_of(store, v)]
+
+
+def is_self(o: dict | None) -> bool:
+    """Your own material (a book, notes, a question bank, a topic list) or one of its topics, not YouTube."""
+    return bool(o) and o.get('kind') == 'self'
+
+
+def yt_owners(store: dict) -> list[dict]:
+    """The YouTube subjects only (what the Watch and Courses pages show)."""
+    return [o for o in owners(store) if not is_self(o)]
+
+
+def materials(store: dict) -> list[dict]:
+    return [c for c in store['courses'] if is_self(c)]
 
 
 def find_owner(store: dict, key: str) -> dict | None:
@@ -427,6 +441,225 @@ def add_doubt(v: dict, t: float, now_ms: int) -> dict | None:
     return d
 
 
+# ---------------- 📖 self study: your own material, and time studied without a video ----------------
+MATERIAL_TYPES = {'book': '📘 Book', 'notes': '📝 Notes or PDF', 'questions': '🧩 Question bank', 'topics': '📋 Topic list'}
+KINDS = {'read': '📖 Reading', 'questions': '✏️ Solving questions', 'notes': '📝 Making notes', 'revise': '🔁 Revising',
+         'cards': '🃏 Flashcards', 'other': '💡 Something else'}
+_UNITS_H = r'(?:h|hr|hrs|hour|hours)'
+_UNITS_M = r'(?:m|min|mins|minute|minutes)'
+_TIME_RES = [
+    re.compile(r'(\d+)\s*h(\d{2})\b', re.I),                                                           # 1h30
+    re.compile(rf'(\d+(?:\.\d+)?)\s*{_UNITS_H}\b\.?(?:\s*(\d+)\s*{_UNITS_M}\b\.?)?', re.I),     # 1h 30m · 1.5 h · 2 hours
+    re.compile(rf'(\d+)\s*{_UNITS_M}\b\.?', re.I),                                                    # 45m · 45 min
+    re.compile(r'(?<![\d:])(\d{1,2}):([0-5]\d)(?![\d:])'),                                               # 1:30
+    re.compile(r'(?:\s[-–—|]|[:,;|])\s*(\d{1,3})\s*$'),                                                  # "Vectors - 90" (minutes)
+]
+_PAGES_RE = re.compile(r'\b(?:pp?|pages?|pg)\.?\s*(\d+)\s*(?:-|–|—|to)\s*(\d+)', re.I)
+
+
+def new_id(prefix: str, now_ms: int) -> str:
+    """An id like the website makes them: a letter, the time in base 36, a few random characters."""
+    return prefix + _b36(int(now_ms)) + ''.join(random.choice('0123456789abcdefghijklmnopqrstuvwxyz') for _ in range(5))
+
+
+def parse_topics(text: str, default_min: int = 45, per_page: float | None = None) -> list[dict]:
+    """One topic per line, with its time and pages if you wrote them: "Ch 1 · Units — 45m", "Vectors (1h 30m)",
+    "Kinematics, 1:30", "Laws of motion - 90", "Work and energy p. 120-150". A line with pages but no time takes
+    pages × per_page minutes; otherwise default_min. "Chapter 3" stays a title (a bare number needs a - or :, before it)."""
+    out = []
+    for raw in str(text or '').splitlines():
+        line = re.sub(r'^\s*[-*•–·]\s+', '', raw).strip()
+        if not re.search(r'\w', line):
+            continue
+        pages = ''
+        m = _PAGES_RE.search(line)
+        if m:
+            pages = f'p. {m.group(1)}–{m.group(2)}'
+            n_pages = abs(int(m.group(2)) - int(m.group(1))) + 1
+            line = (line[:m.start()] + line[m.end():]).strip()
+        minutes = None
+        for i, rx in enumerate(_TIME_RES):
+            m = None
+            for m in rx.finditer(line):
+                pass                      # the last one on the line (a time is usually written at the end)
+            if not m:
+                continue
+            if i in (0, 3):
+                minutes = int(m.group(1)) * 60 + int(m.group(2))
+            elif i == 1:
+                minutes = float(m.group(1)) * 60 + (int(m.group(2)) if m.group(2) else 0)
+            else:
+                minutes = int(m.group(1))
+            line = (line[:m.start()] + line[m.end():]).strip()
+            break
+        title = re.sub(r'\(\s*\)|\[\s*\]', '', line)
+        title = re.sub(r'[\s\-–—:|,;(\[]+$', '', title).strip() or 'Topic'
+        if minutes is None:
+            minutes = n_pages * per_page if (pages and per_page) else default_min
+        out.append({'title': title[:200], 'min': int(max(5, min(600, round(minutes)))), 'pages': pages})
+    return out
+
+
+def _topic(cid: str, t: dict, now_ms: int) -> dict:
+    vid = new_id('st', now_ms)
+    v = {'id': vid, 'ytId': 'self-' + vid, 'kind': 'self', 'course': cid, 'title': str(t.get('title') or 'Topic')[:200],
+         'duration': int(max(5, min(600, int(t.get('min') or 45)))) * 60, 'done': {}, 'notes': {}, 'chapters': [], 'added': int(now_ms)}
+    if t.get('pages'):
+        v['pages'] = str(t['pages'])[:40]
+    return v
+
+
+def new_material(store: dict, title: str, mtype: str, topics: list[dict], now_ms: int) -> dict:
+    """Your own material as a subject the coach can plan: each topic is a part with your time estimate as its length."""
+    cid = new_id('sm', now_ms)
+    vids = [_topic(cid, t, now_ms) for t in topics]
+    c = {'id': cid, 'kind': 'self', 'type': mtype if mtype in MATERIAL_TYPES else 'topics', 'title': str(title or 'My material')[:120],
+         'order': [v['ytId'] for v in vids], 'added': int(now_ms)}
+    store['courses'].append(c)
+    store['videos'].extend(vids)
+    return c
+
+
+def update_material(store: dict, c: dict, rows: list[dict], now_ms: int) -> dict:
+    """Topics as edited in a table (in order; 'id' for the ones that were there). Returns what changed."""
+    have = {v['id']: v for v in course_videos(store, c)}
+    keep, order, added = set(), [], 0
+    for r in rows:
+        title = str(r.get('title') or '').strip()
+        if not title:
+            continue
+        v = have.get(r.get('id'))
+        if v is None:
+            v = _topic(c['id'], {'title': title, 'min': r.get('min'), 'pages': r.get('pages')}, now_ms)
+            store['videos'].append(v)
+            added += 1
+        v['title'] = title[:200]
+        v['duration'] = int(max(5, min(600, int(r.get('min') or 45)))) * 60
+        if r.get('pages'):
+            v['pages'] = str(r['pages'])[:40]
+        else:
+            v.pop('pages', None)
+        if r.get('done'):
+            v['done']['0'] = True
+        else:
+            v['done'].pop('0', None)
+        keep.add(v['id'])
+        order.append(v['ytId'])
+    gone = [i for i in have if i not in keep]
+    store['videos'] = [v for v in store['videos'] if v['id'] not in gone]
+    c['order'] = order
+    return {'added': added, 'removed': len(gone)}
+
+
+def part_of_topic(v: dict, frm: float, to: float) -> str:
+    """Which part of a long topic a planned part covers: its pages if you wrote them, else its minutes."""
+    dur = v.get('duration') or 0
+    m = re.match(r'p\. (\d+)–(\d+)$', v.get('pages') or '')
+    if m and dur:
+        a, b = int(m.group(1)), int(m.group(2))
+        n = b - a + 1
+        pa, pb = a + int(n * frm / dur), a + math.ceil(n * to / dur) - 1
+        return f'p. {pa}–{max(pa, pb)}'
+    return f'min {round(frm / 60)}–{round(to / 60)} of {round(dur / 60)}'
+
+
+def credit_self(store: dict, k: str, secs: float, key: str | None = None, kind: str = 'other'):
+    """Self-study time on day k. It counts as study like everything else (x, which the website counts too), is kept
+    apart as self study (ss, by kind in sk), and per subject as practice (p), so the coach sees you worked on it.
+    A negative amount takes it back (never below zero)."""
+    sd = stat_day(store, k)
+    add = lambda d, f: d.__setitem__(f, max(0, (d.get(f) or 0) + secs))
+    add(sd, 'x')
+    add(sd, 'ss')
+    add(sd.setdefault('sk', {}), kind if kind in KINDS else 'other')
+    if key:
+        add(sd.setdefault('p', {}), key)
+
+
+# ---------------- 🃏 flashcards (the website's format and its spaced repetition, so cards move both ways) ----------------
+def cards_for(store: dict, v: dict, key: str) -> list[dict]:
+    return [x for x in store.get('cards') or [] if isinstance(x, dict) and x.get('v') == v['id'] and str(x.get('k')) == str(key)]
+
+
+def add_cards(store: dict, v: dict, key: str, items: list[dict], src: str, today: str, now_ms: int) -> int:
+    have = {str(x.get('q', '')).strip().lower() for x in cards_for(store, v, key)}
+    n = 0
+    for it in items:
+        q, a = str(it.get('q') or '').strip(), str(it.get('a') or '').strip()
+        if not q or not a or q.lower() in have:
+            continue
+        store.setdefault('cards', []).append({'id': 'k' + _b36(int(now_ms)) + ''.join(random.choice('0123456789abcdefghijklmnopqrstuvwxyz') for _ in range(5)),
+                                              'v': v['id'], 'k': key, 'q': q[:500], 'a': a[:1500], 'due': today, 'iv': 0, 'ef': 2.5, 'n': 0, 'src': src})
+        have.add(q.lower())
+        n += 1
+    return n
+
+
+def due_cards(store: dict, today: str) -> list[dict]:
+    ids = {v['id'] for v in store['videos']}
+    return [x for x in store.get('cards') or [] if isinstance(x, dict) and (x.get('due') or '') <= today and x.get('v') in ids]
+
+
+def _jround(x: float) -> int:
+    return int(math.floor(x + 0.5))       # JavaScript's Math.round (Python's round() rounds 2.5 down to 2)
+
+
+def grade_card(x: dict, gr: int, today: str):
+    """The website's spaced repetition (a simple SM-2): 1 again (tomorrow), 2 hard, 3 good, 4 easy."""
+    n, iv, ef = int(x.get('n') or 0), x.get('iv') or 0, float(x.get('ef') or 2.5)
+    if gr == 1:
+        n, iv, ef = 0, 1, max(1.3, ef - 0.2)
+    elif gr == 2:
+        iv, ef, n = max(1, _jround((iv or 1) * 1.2)), max(1.3, ef - 0.15), n + 1
+    elif gr == 3:
+        iv = 1 if n == 0 else 3 if n == 1 else _jround(iv * ef)
+        n += 1
+    else:
+        iv = 3 if n == 0 else _jround(max(1, iv) * ef * 1.3)
+        ef, n = ef + 0.15, n + 1
+    x.update({'n': n, 'iv': iv, 'ef': ef, 'due': add_days(today, iv), 'last': today})
+
+
+def next_iv(x: dict, gr: int) -> int:
+    y = dict(x)
+    grade_card(y, gr, '2000-01-01')
+    return y['iv']
+
+
+def cards_from_notes(text: str) -> list[dict]:
+    """Cards written in notes: a line "Q: …" and the next "A: …", or "word :: meaning"."""
+    out, q = [], None
+    for raw in str(text or '').split('\n'):
+        line = raw.strip()
+        m = re.match(r'^Q\s*[:.)-]\s*(.+)$', line, re.I)
+        if m:
+            q = m.group(1)
+            continue
+        if q:
+            m = re.match(r'^A\s*[:.)-]\s*(.+)$', line, re.I)
+            if m:
+                out.append({'q': q, 'a': m.group(1)})
+                q = None
+                continue
+        m = re.match(r'^(.{2,160}?)\s*::\s*(.+)$', line)
+        if m:
+            out.append({'q': m.group(1), 'a': m.group(2)})
+    return out
+
+
+def cards_csv(store: dict) -> str:
+    """Every card for Anki (File → Import), tagged with its course, like the website's export."""
+    q = lambda x: '"' + str(x).replace('"', '""') + '"'
+    rows = ['#separator:Comma', '#html:false', '#tags column:3']
+    for x in store.get('cards') or []:
+        if not isinstance(x, dict):
+            continue
+        v = find_video(store, x.get('v'))
+        tag = 'ChapterBox::' + re.sub(r'\s+', '_', owner_of(store, v)['title'])[:40] if v else 'ChapterBox'
+        rows.append(','.join([q(x.get('q', '')), q(x.get('a', '')), q(tag)]))
+    return '\n'.join(rows) + '\n'
+
+
 # ---------------- stats ----------------
 def studied(sd: dict | None) -> float:
     """Watched time plus the credit for pausing, notes and practice."""
@@ -438,8 +671,9 @@ def stat_day(store: dict, k: str) -> dict:
 
 
 def streak(store: dict, today: str) -> int:
+    """Days in a row with at least a minute of study (watching, practice, self study: all of it counts). Days off don't break it."""
     off = (store['settings'].get('offDays') or {})
-    ok = lambda k: (store['stats'].get(k) or {}).get('s', 0) >= 60
+    ok = lambda k: studied(store['stats'].get(k)) >= 60
     k = today if ok(today) else add_days(today, -1)
     n = 0
     for _ in range(4000):

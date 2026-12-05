@@ -18,12 +18,12 @@ def _current(s):
     w = st.session_state.get('watch')
     if w:
         v = M.find_video(s, w['vid'])
-        c = M.find_chapter(s, v, w['key']) if v else None
+        c = M.find_chapter(s, v, w['key']) if v and not M.is_self(v) else None
         if c:
             return v, c, w.get('from', 0), w.get('to')
     v = M.find_video(s, s.get('currentId')) if s.get('currentId') else None
-    if not v and s['videos']:
-        v = s['videos'][0]
+    if not v or M.is_self(v):
+        v = next((x for x in s['videos'] if not M.is_self(x)), None)        # your own material isn't played here
     if not v:
         return None, None, 0, None
     c = next((c for c in M.chapters(s, v) if not v['done'].get(c['key'])), M.chapters(s, v)[0])
@@ -61,7 +61,7 @@ def go(target, play=True):
 
 def lecture_data(s, v) -> dict:
     groups = []
-    for o in M.owners(s):
+    for o in M.yt_owners(s):
         vids = M.owner_videos(s, o)
         items, done_all, total_all, secs = [], 0, 0, 0
         for i, x in enumerate(vids):
@@ -91,7 +91,7 @@ def chapter_data(s, v, c, b) -> dict:
 
 def pickers(s, v):
     """Course and lecture boxes (on a phone the sidebar is hidden, so these are the quick way to switch)."""
-    owners = M.owners(s)
+    owners = M.yt_owners(s)
     keys = [M.owner_key(o) for o in owners]
     o = M.owner_of(s, v)
     col1, col2 = st.columns(2)
@@ -283,6 +283,9 @@ def info(s, v, c, b, chs, prev, nxt, length, to, frm):
         else:
             (v.get('notes') or {}).pop(c['key'], None)
         S.save('📝 Notes saved')
+    n_cards = len(M.cards_for(s, v, c['key']))
+    with st.expander('🃏 Flashcards for this chapter' + (f' ({n_cards})' if n_cards else '')):
+        W.cards_panel(v, c, f"wcards_{v['id']}_{c['key']}", note)
     if whole and not v.get('chapters') and (v.get('duration') or 0) > 1800:
         x1, x2 = st.columns([3, 2], vertical_alignment='center')
         x1.caption('This lecture has no chapters. Split it into equal parts, or get the real chapters with the 📥 bookmark in 📚 Courses.')

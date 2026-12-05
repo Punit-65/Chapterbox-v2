@@ -29,7 +29,7 @@ from .planner import (  # noqa: F401
     simulate, split_unit, status, today_plan, unit_done, units_for,
 )
 from .advice import (  # noqa: F401
-    fix_options, messages, session_name, session_state, session_what, subject_title,
+    fix_options, messages, self_ideas, session_name, session_state, session_what, subject_title,
     unit_label,
 )
 from .export import (  # noqa: F401

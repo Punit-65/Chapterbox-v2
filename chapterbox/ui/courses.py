@@ -61,7 +61,9 @@ def page():
         (st.success if note[0] == 'success' else st.error)(note[1])
     add_section(s)
     grab_section(s)
-    owners = M.owners(s)
+    owners = M.yt_owners(s)
+    if M.materials(s):
+        st.caption(f"📖 Your own material ({len(M.materials(s))}) is on the **Self study** page.")
     if not owners:
         return
     st.subheader(f'Your courses ({len(owners)})')

@@ -6,13 +6,14 @@ import os
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from chapterbox import coach as C
 from chapterbox import model as M
 from chapterbox import storage as ST
 from tests.fixtures import at, build
 from tests.test_storage import website_backup
 
 HARNESS = os.path.join(os.path.dirname(__file__), 'app_harness.py')
-PAGES = ['home', 'watch', 'coach', 'insights', 'courses', 'settings']
+PAGES = ['home', 'watch', 'self', 'coach', 'insights', 'courses', 'settings']
 THURSDAY_4PM = at(2026, 12, 3, 16, 0)
 
 
@@ -400,3 +401,125 @@ def test_an_online_app_without_a_password_is_warned_about(data_file):
     a = open_page('settings', storage=ST.GistStorage('tok', 'g1', session=gh))
     assert not a.exception, a.exception
     assert any('This app has no password' in w.value for w in a.warning)
+
+
+# ---------------- 📖 self study ----------------
+def test_adding_your_own_material_and_studying_it(data_file):
+    write(data_file, website_store())
+    a = open_page('self')
+    assert not a.exception, a.exception
+    a.text_input(key='ss_m_title').input('NCERT Physics')
+    a.text_area(key='ss_m_topics').input('Units — 45m\nMotion (1h 30m)\nVectors p. 52-80').run()
+    assert '3 topics · about 4h 11m in all' in text_of(a)                    # 45 + 90 + 29 pages × 4 min
+    a.button(key='ss_m_add').click().run()
+    assert not a.exception, a.exception
+    saved = json.loads(data_file.read_text())
+    o = M.materials(saved)[0]
+    assert o['title'] == 'NCERT Physics' and [v['title'] for v in M.course_videos(saved, o)] == ['Units', 'Motion', 'Vectors']
+    assert any(x['s'] == M.owner_key(o) for x in saved['py']['today']['sessions'] + saved['py']['today']['early']) or \
+        M.owner_key(o) in {s['key'] for s in C.future(saved, THURSDAY_4PM, None, saved['py']['today'])['subs']}   # the coach plans it
+    a.button(key=f"ss_next_{M.owner_key(o)}").click().run()                  # ⏱ Study next
+    run = json.loads(data_file.read_text())['py']['run']
+    assert run['self'] and run['units'][0]['vid'] == M.course_videos(saved, o)[0]['id']
+    a.button(key=f"run_done_{run['id']}").click().run()
+    a.number_input(key=f"fin_m_{run['id']}").set_value(40).run()
+    a.button(key=f"fin_save_{run['id']}").click().run()
+    assert not a.exception, a.exception
+    saved = json.loads(data_file.read_text())
+    v = M.course_videos(saved, M.materials(saved)[0])[0]
+    assert v['done'] == {'0': True} and saved['stats']['2026-12-03']['ss'] == 2400 and saved['py']['run'] is None
+    a = open_page('courses')
+    assert 'NCERT Physics' not in text_of(a) and 'is on the **Self study** page' in text_of(a)
+
+
+def test_the_self_study_timer_with_a_gentle_start(data_file):
+    write(data_file, website_store())
+    a = open_page('self')
+    a.button(key='ss_start5').click().run()
+    run = json.loads(data_file.read_text())['py']['run']
+    assert run['goal'] == 300 and run['self']
+    assert '🌱 5 min:' in text_of(a)
+    a.button(key=f"run_done_{run['id']}").click().run()
+    a.selectbox(key=f"fin_k_{run['id']}").set_value('questions')
+    a.text_input(key=f"fin_n_{run['id']}").input('Ex 4.2 done')
+    a.button(key=f"fin_save_{run['id']}").click().run()
+    saved = json.loads(data_file.read_text())
+    rec = saved['py']['sessions'][-1]
+    assert rec['self'] and rec['kind'] == 'questions' and rec['note'] == 'Ex 4.2 done' and rec['elapsed'] == 60   # (the clock is pinned: a minute at least)
+    assert saved['stats']['2026-12-03']['sk'] == {'questions': 60}
+
+
+def test_adding_time_you_already_studied_and_removing_it(data_file):
+    write(data_file, website_store())
+    a = open_page('self')
+    a.number_input[next(i for i, x in enumerate(a.number_input) if x.label == 'Minutes')].set_value(35)
+    next(b for b in a.button if b.label == '➕ Add it' and b.key != 'ss_m_add').click().run()
+    assert not a.exception, a.exception
+    saved = json.loads(data_file.read_text())
+    assert saved['stats']['2026-12-03']['ss'] == 2100
+    rec = saved['py']['sessions'][-1]
+    a.button(key=f"ss_log_del_{rec['id']}").click().run()
+    assert json.loads(data_file.read_text())['stats']['2026-12-03']['ss'] == 0
+
+
+def test_flashcards_due_are_reviewed_like_on_the_website(data_file):
+    s = website_store()
+    v = next(x for x in s['videos'] if M.chapters(s, x))
+    c = M.chapters(s, v)[0]
+    M.add_cards(s, v, c['key'], [{'q': 'What is 2 + 2?', 'a': '4'}, {'q': 'Capital of France?', 'a': 'Paris'}], 'you', '2026-12-03', 1764700000000)
+    write(data_file, s)
+    a = open_page('self')
+    a.button(key='ss_fc_due').click().run()
+    assert '### What is 2 \\+ 2?' in text_of(a) or '### What is 2 + 2?' in text_of(a)
+    a.button(key='fc_flip').click().run()
+    assert any(b.label.startswith('🙂 Good · 1 day') for b in a.button)
+    a.button(key='fc_g3').click().run()                                       # good: tomorrow
+    a.button(key='fc_flip').click().run()
+    a.button(key='fc_g1').click().run()                                       # missed: once more at the end
+    a.button(key='fc_flip').click().run()
+    a.button(key='fc_g4').click().run()
+    assert not a.exception, a.exception
+    cards = {x['q']: x for x in json.loads(data_file.read_text())['cards']}
+    assert cards['What is 2 + 2?']['due'] == '2026-12-04' and cards['What is 2 + 2?']['n'] == 1
+    assert cards['Capital of France?']['iv'] == 3 and cards['Capital of France?']['ef'] == pytest.approx(2.45)    # again, then easy
+    assert 'Flashcards (0 due)' in text_of(a) or not a.session_state['fc']
+
+
+def test_making_flashcards_under_a_chapter_on_the_watch_page(data_file):
+    write(data_file, website_store())
+    a = open_page('watch')
+    form = next(f for f in a.get('form') if f.proto.form.form_id.startswith('wcards_'))
+    form.text_input[0].input('What does malloc return?')
+    form.text_area[0].input('A pointer to the new memory (or NULL)')
+    form.button[0].click().run()
+    assert not a.exception, a.exception
+    cards = json.loads(data_file.read_text())['cards']
+    assert any(x['q'] == 'What does malloc return?' and x['src'] == 'you' for x in cards)
+    assert any('🃏 Flashcards for this chapter (1)' in e.label for e in a.expander)
+
+
+def test_daily_self_study_time_from_the_self_study_page_and_the_coach_settings(data_file):
+    write(data_file, website_store())
+    a = open_page('self')
+    form = next(f for f in a.get('form') if f.proto.form.form_id == 'ss_daily')
+    form.selectbox[0].set_value(45)
+    form.button[0].click().run()
+    assert not a.exception, a.exception
+    saved = json.loads(data_file.read_text())
+    assert saved['settings']['coach']['selfMin'] == 45 and saved['settings']['coach']['selfWhen'] == 'last'
+    assert any(x.get('self') for x in saved['py']['today']['sessions'])
+    a = open_page('coach')
+    click(a, '⚙ Settings')
+    assert a.selectbox(key='cz_self').value == 45                           # the coach's settings show it too
+    a.selectbox(key='cz_self').set_value(60).run()
+    click(a, '💾 Save')
+    assert json.loads(data_file.read_text())['settings']['coach']['selfMin'] == 60
+
+
+def test_insights_show_self_study_next_to_watching(data_file):
+    s = website_store()
+    M.credit_self(s, '2026-12-02', 3600, None, 'questions')
+    write(data_file, s)
+    a = open_page('insights')
+    assert not a.exception, a.exception
+    assert any(m.label == 'Self study' and m.value == '1h 0m' for m in a.metric)

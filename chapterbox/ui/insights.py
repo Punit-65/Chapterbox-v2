@@ -34,7 +34,9 @@ def page():
     if C.coach_on(s):                    # today's plan and the days after it, made once for both tabs that use them
         t = S.plan_today()
         f = S.plan_future(t)
-    t1, t2, t3, t4 = st.tabs(['⏱ Real pace', '🕐 Best times', '📈 Finish forecast', '🔴 Hard chapters'])
+    t1, t2, t3, t4, t5 = st.tabs(['⏱ Real pace', '🕐 Best times', '📈 Finish forecast', '🔴 Hard chapters', '📖 Self study'])
+    with t5:
+        self_tab(s)
     with t1:
         pace_tab(s, b)
     with t2:
@@ -55,7 +57,9 @@ def pace_tab(s, b):
         st.caption(f'From the website’s history: a study sitting takes **{pm.site_pause:.2f}×** the video time it plays (pauses and notes).')
     if pm.beta > 0.02:
         st.caption(f'Harder chapters take you longer: about **{round((np.exp(pm.beta) - 1) * 100)}%** more time per difficulty step.')
-    df = pd.DataFrame([{'Subject': r['title'], 'Your setting': r['setting'], 'Learned': r['learned'], '80% range': f"{r['low']}× – {r['high']}×", 'Evidence (sessions)': r['evidence']} for r in rep])
+    if any(r.get('self') for r in rep):
+        st.caption('📖 For your own material the question is how good your time estimates are: below 1× means you are faster than you thought.')
+    df = pd.DataFrame([{'Subject': ('📖 ' if r.get('self') else '') + r['title'], 'Your setting': r['setting'], 'Learned': r['learned'], '80% range': f"{r['low']}× – {r['high']}×", 'Evidence (sessions)': r['evidence']} for r in rep])
     st.dataframe(df, hide_index=True, width='stretch', column_config={'Your setting': st.column_config.NumberColumn(format='%.2f×'), 'Learned': st.column_config.NumberColumn(format='%.2f×')})
     long = pd.DataFrame([{'Subject': r['title'][:30], 'Kind': k, 'Pace': r[c]} for r in rep for k, c in (('Your setting', 'setting'), ('Learned', 'learned'))])
     if len(long):
@@ -165,3 +169,53 @@ def hard_tab(s, b, t, f):
     if rows:
         st.dataframe(pd.DataFrame(rows[:25]), hide_index=True, width='stretch',
                      column_config={'Score': st.column_config.ProgressColumn('Difficulty', min_value=1, max_value=5, format='%.1f')})
+
+
+def self_tab(s):
+    """📖 How your study splits between watching and studying on your own, over the last 30 days."""
+    k = S.today_now()[0]
+    days = [M.add_days(k, -i) for i in range(29, -1, -1)]
+    rows, kinds, subs = [], {}, {}
+    for d in days:
+        sd = s['stats'].get(d) or {}
+        own = sd.get('ss', 0)
+        rows += [{'Day': d, 'What': 'Watching', 'Hours': sd.get('s', 0) / 3600},
+                 {'Day': d, 'What': 'Self study', 'Hours': own / 3600},
+                 {'Day': d, 'What': 'Notes & pauses', 'Hours': max(0, sd.get('x', 0) - own) / 3600}]
+        for kk, secs in (sd.get('sk') or {}).items():
+            kinds[kk] = kinds.get(kk, 0) + secs
+        for kk, secs in (sd.get('p') or {}).items():
+            subs[kk] = subs.get(kk, 0) + secs
+    total = sum(kinds.values())
+    watch = sum((s['stats'].get(d) or {}).get('s', 0) for d in days)
+    st.markdown('**Watching vs studying on your own**, last 30 days.')
+    if not total and not watch:
+        st.info('Nothing in the last 30 days yet. Time you study without a video (📖 Self study page, practice and reviews) shows up here.')
+        return
+    a, b, c = st.columns(3)
+    a.metric('Self study', M.fmt_dur(total))
+    b.metric('Watching', M.fmt_dur(watch))
+    c.metric('Self study share', f"{round(100 * total / (total + watch)) if total + watch else 0}%",
+             help='Research on learning: what you do on your own (recalling, solving, explaining) is what makes it stick. Watching alone feels like learning more than it is.')
+    df = pd.DataFrame(rows)
+    st.altair_chart(alt.Chart(df).mark_bar().encode(
+        x=alt.X('Day:T', title=None, axis=alt.Axis(format='%d %b', tickMinStep=86400000 * 3, labelBound=True)), y=alt.Y('sum(Hours):Q', title='Hours'),
+        color=alt.Color('What:N', scale=alt.Scale(domain=['Watching', 'Notes & pauses', 'Self study'], range=['#3987e5', '#9bb9e8', '#199e70']), title=None, legend=alt.Legend(orient='bottom', labelLimit=160)),
+        tooltip=['Day:T', 'What:N', alt.Tooltip('Hours:Q', format='.2f')]).properties(height=240), width='stretch')
+    if kinds:
+        x, y = st.columns(2)
+        kd = pd.DataFrame([{'What': M.KINDS.get(kk, kk), 'Hours': secs / 3600} for kk, secs in kinds.items() if secs >= 60])
+        x.markdown('**What you did**')
+        x.altair_chart(alt.Chart(kd).mark_bar(color='#199e70').encode(x=alt.X('Hours:Q'), y=alt.Y('What:N', sort='-x', title=None, axis=alt.Axis(labelLimit=220)),
+                                                                      tooltip=['What', alt.Tooltip('Hours:Q', format='.2f')]).properties(height=bars_height(len(kd))), width='stretch')
+        sd = pd.DataFrame([{'Subject': (M.find_owner(s, kk) or {}).get('title', 'A removed course')[:30], 'Hours': secs / 3600}
+                           for kk, secs in sorted(subs.items(), key=lambda z: -z[1])[:8] if secs >= 60])
+        if len(sd):
+            y.markdown('**On which subject** (practice and self study)')
+            y.altair_chart(alt.Chart(sd).mark_bar(color='#c98500').encode(x=alt.X('Hours:Q'), y=alt.Y('Subject:N', sort='-x', title=None, axis=alt.Axis(labelLimit=220)),
+                                                                           tooltip=['Subject', alt.Tooltip('Hours:Q', format='.2f')]).properties(height=bars_height(len(sd))), width='stretch')
+
+
+def bars_height(n: int) -> int:
+    """The chart's whole height (Streamlit fits axes inside it): room for the axis, then a readable bar per row."""
+    return 70 + 30 * max(1, n)

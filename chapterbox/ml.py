@@ -48,15 +48,20 @@ class PaceModel:
     def __init__(self):
         self.ready, self.mu, self.sd, self.n, self.beta, self.global_mu, self.global_n = False, {}, {}, {}, 0.0, None, 0.0
         self.site_pause = None
+        self.self_keys, self.global_by = set(), {}
 
     def fit(self, store: dict, diff=None) -> 'PaceModel':
+        # 📖 your own material is learned apart: there "video" is your time estimate, so the question is how good your
+        # estimates are (you may well be faster than them), not how long a video takes to study
+        self.self_keys = {M.owner_key(o) for o in M.materials(store)}
         obs = []   # (subject, log pace, difficulty, weight, source)
         for s in (store.get('py') or {}).get('sessions') or []:
-            if s.get('status') != 'done' or not s.get('s') or s.get('prac') or s.get('rev'):
+            if s.get('status') != 'done' or not s.get('s') or s.get('prac') or s.get('rev'):     # (self study without a topic has no 'video')
                 continue
             video, el = s.get('video') or 0, s.get('elapsed') or 0
             if video >= 120 and 0.4 <= el / video <= 6:
-                obs.append((s['s'], math.log(min(4.0, max(0.8, el / video))), s.get('d') or 2.5, 1.0, 'app'))
+                lo = 0.5 if s['s'] in self.self_keys else 0.8
+                obs.append((s['s'], math.log(min(4.0, max(lo, el / video))), s.get('d') or 2.5, 1.0, 'app'))
         # the website's history: how much longer a sitting takes than the video it played (pauses) …
         q = [((b[1] - b[0]) / 1000) / b[2] for b in store.get('blk') or [] if isinstance(b, list) and len(b) >= 3 and b[2] >= 300 and b[1] > b[0]]
         pause = float(np.clip(np.median(q), 1.0, 3.0)) if len(q) >= 5 else None
@@ -87,6 +92,10 @@ class PaceModel:
         adj = ys - self.beta * ds
         self.global_n = float(ws.sum())
         self.global_mu = float(np.average(adj, weights=ws))
+        for kind in ('video', 'self'):
+            idx = [i for i, x in enumerate(subj) if (x in self.self_keys) == (kind == 'self')]
+            if idx:
+                self.global_by[kind] = float(np.average(adj[idx], weights=ws[idx]))
         for s in set(subj):
             idx = [i for i, x in enumerate(subj) if x == s]
             w = ws[idx]
@@ -97,13 +106,17 @@ class PaceModel:
         self.ready = self.global_n >= 3
         return self
 
+    def low(self, key: str) -> float:
+        return 0.5 if key in self.self_keys else 1.0       # faster than your own estimate: yes; faster than the video: no
+
     def pace(self, key: str, prior: float, d: float = 2.5) -> float:
         if not self.ready:
             return prior
-        anchor = 0.5 * math.log(prior) + 0.5 * self.global_mu   # what we'd guess for a subject with no data yet
+        g = self.global_by.get('self' if key in self.self_keys else 'video')
+        anchor = 0.5 * math.log(prior) + 0.5 * g if g is not None else math.log(prior)   # what we'd guess for a subject with no data yet
         s, w = self.mu.get(key, (0.0, 0.0))
         mu = (s + self.K * anchor) / (w + self.K)
-        return float(np.clip(math.exp(mu + self.beta * (d - 2.5)), 1.0, 3.5))
+        return float(np.clip(math.exp(mu + self.beta * (d - 2.5)), self.low(key), 3.5))
 
     def report(self, store: dict, cfg: dict, sub_of) -> list[dict]:
         out = []
@@ -113,8 +126,9 @@ class PaceModel:
             learned = self.pace(key, prior)
             n = self.n.get(key, 0)
             sd = self.sd.get(key, 0.3) / math.sqrt(n + self.K)
-            out.append({'key': key, 'title': o['title'], 'setting': prior, 'learned': round(learned, 2), 'evidence': round(n, 1),
-                        'low': round(float(np.clip(learned * math.exp(-1.28 * sd), 1, 3.5)), 2), 'high': round(float(np.clip(learned * math.exp(1.28 * sd), 1, 3.5)), 2)})
+            lo = self.low(key)
+            out.append({'key': key, 'title': o['title'], 'setting': prior, 'learned': round(learned, 2), 'evidence': round(n, 1), 'self': key in self.self_keys,
+                        'low': round(float(np.clip(learned * math.exp(-1.28 * sd), lo, 3.5)), 2), 'high': round(float(np.clip(learned * math.exp(1.28 * sd), lo, 3.5)), 2)})
         return out
 
 

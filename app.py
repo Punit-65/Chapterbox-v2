@@ -8,7 +8,7 @@ import time
 
 import streamlit as st
 
-from chapterbox.ui import coach_page, courses, home, insights, settings_page, watch
+from chapterbox.ui import coach_page, courses, home, insights, self_study, settings_page, watch
 from chapterbox.ui import state as S
 
 st.set_page_config(page_title='ChapterBox', page_icon='🎬', layout='wide')
@@ -37,6 +37,7 @@ if gate():
     pages = {
         'home': st.Page(home.page, title='Home', icon='🏠', url_path='home', default=True),
         'watch': st.Page(watch.page, title='Watch', icon='▶️', url_path='watch'),
+        'self': st.Page(self_study.page, title='Self study', icon='📖', url_path='self-study'),
         'coach': st.Page(coach_page.page, title='Coach', icon='🧭', url_path='coach'),
         'insights': st.Page(insights.page, title='Insights', icon='🤖', url_path='insights'),
         'courses': st.Page(courses.page, title='Courses', icon='📚', url_path='courses'),

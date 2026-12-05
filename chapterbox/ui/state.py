@@ -172,11 +172,13 @@ def start_session(sid: str):
     if not sess:
         st.toast('That session changed. Here is the new plan')
         return
+    own = M.is_self(M.find_owner(s, sess['s'])) if sess.get('s') else False      # a part of your own material
     s['py']['run'] = {'id': sess['id'], 'start': now_ts(), 's': sess['s'], 'a': sess['a'], 'b': sess['b'], 'len': sess['len'],
                       'units': sess['units'], 'prac': sess.get('prac', False), 'rev': sess.get('rev', False), 'day': t['date'],
+                      'self': bool(sess.get('self') or own), 'kind': 'read' if own else 'questions' if sess.get('prac') else 'revise' if sess.get('rev') else 'other',
                       **_snapshot(s, sess['units'])}
     save()
-    if sess.get('units'):
+    if sess.get('units') and not own:
         u = next((x for x in sess['units'] if not C.unit_done(s, x)), sess['units'][0])
         select_unit(u['vid'], u['key'], u['from'], u['to'] if u.get('cut') else None, play=True)
 
@@ -194,17 +196,40 @@ def start_free(vid: str, key: str):
     select_unit(vid, key, u['from'], play=True)
 
 
-def finish_session(rating: int | None = None, keep_going: bool = False):
+def start_self(key: str | None = None, kind: str = 'read', goal: int = 0, vid: str | None = None):
+    """📖 A timer for studying without a video: reading, solving questions, notes… for a subject or in general. On a topic
+    of your own material it counts like a session on it: the topic is done when you finish (or partly done), and the pace
+    model learns how good your time estimates are. goal: a first small goal in seconds (🌱 just 5 minutes)."""
+    s = store()
+    units = []
+    if vid:
+        v = M.find_video(s, vid)
+        c = M.chapters(s, v)[0]
+        units = [{'vid': vid, 'key': c['key'], 'from': int(M.reach_of(v, c)), 'to': int(M.chapter_len(v, c)),
+                  'vlen': int(M.chapter_len(v, c) - M.reach_of(v, c)), 'cut': False, 'est': False}]
+        key = M.owner_key(M.owner_of(s, v))
+    s['py']['run'] = {'id': 'self-' + uuid.uuid4().hex[:8], 'start': now_ts(), 's': key, 'units': units, 'prac': False, 'rev': False,
+                      'self': True, 'kind': kind if kind in M.KINDS else 'other', 'goal': int(goal or 0), 'day': today_now()[0], 'free': True,
+                      **_snapshot(s, units)}
+    save('⏱ Timer on. Good luck!' if not goal else '🌱 Just 5 minutes. Starting is the hardest part')
+
+
+def finish_session(rating: int | None = None, keep_going: bool = False, minutes: float | None = None, note: str = '', kind: str | None = None,
+                   partial: bool = False):
     """You finished: mark its parts done, count the time, remember how long it really took (the pace model learns from it).
     What counts is measured from where each part stood when the session started (see _snapshot): the player has been
-    moving 'reach' and may have ticked chapters while you watched."""
+    moving 'reach' and may have ticked chapters while you watched.
+    Study without a video (📖 self study, practice, reviews) counts as self study; 'minutes' corrects a timer you forgot
+    to stop, 'note' and 'kind' say what you did, 'partial' that you didn't finish the topic (it moves on by the time you
+    studied instead of being ticked)."""
     s = store()
     run = s['py'].get('run')
     if not run:
         return
     k, _ = today_now()
     end = now_ts()
-    elapsed = max(60, end - run['start'])
+    elapsed = max(60, end - run["start"]) if minutes is None else max(60, round(float(minutes) * 60))
+    own = bool(run.get('self') or run.get('prac') or run.get('rev'))
     t = plan_today()
     snap = 'start_reach' in run                       # sessions started before this was kept: count the old way
     start_reach, before = run.get('start_reach') or {}, set(run.get('already_done') or [])
@@ -212,7 +237,15 @@ def finish_session(rating: int | None = None, keep_going: bool = False):
     chapters_done = 0
     diffs = []
     b = brain()
-    for u in run.get('units') or []:
+    units = [dict(u) for u in run.get('units') or []]
+    if partial and own:          # part of a topic: it moves on by the time studied (your estimate is in study time)
+        share = elapsed / max(1, len(units))
+        for u in units:
+            v = M.find_video(s, u['vid'])
+            full = M.chapter_len(v, M.find_chapter(s, v, u['key'])) if v and M.find_chapter(s, v, u['key']) else u['to']
+            u['to'] = int(min(full - 30, max(u['from'], start_reach.get(f"{u['vid']}:{u['key']}", u['from'])) + share))
+            u['cut'] = True
+    for u in units:
         v = M.find_video(s, u['vid'])
         c = M.find_chapter(s, v, u['key']) if v else None
         if not c:
@@ -238,28 +271,60 @@ def finish_session(rating: int | None = None, keep_going: bool = False):
         start = start_reach.get(uk, u['from']) if snap else (reach if reach < u['to'] else u['from'])
         video += max(0, u['to'] - max(u['from'], start))
         diffs.append(b.difficulty(s, v, c))
-    if run.get('prac') or run.get('rev'):
-        video = 0
-        (t.setdefault('marks', {}))[run['id']] = True
+    if run.get('prac') or run.get('rev') or (run.get('self') and not run.get('units')) or partial:
+        video = 0          # (a part of a topic, measured by the time you studied, would teach the pace model nothing)
+        if any(x['id'] == run['id'] for x in t['sessions']):
+            (t.setdefault('marks', {}))[run['id']] = True
     sd = M.stat_day(s, k)
-    sd['s'] = sd.get('s', 0) + video
-    sd['x'] = sd.get('x', 0) + max(0, elapsed - video)
     sd['c'] = sd.get('c', 0) + chapters_done
-    if run.get('s'):
-        if video:
+    kind = kind if kind in M.KINDS else run.get('kind') or 'other'
+    if own:      # no video: all of it is self study ('video' stays in the record: how much of your material it covered)
+        M.credit_self(s, k, elapsed, run.get('s'), kind)
+    else:
+        sd['s'] = sd.get('s', 0) + video
+        sd['x'] = sd.get('x', 0) + max(0, elapsed - video)
+        if run.get('s') and video:
             o = sd.setdefault('o', {})
             o[run['s']] = o.get(run['s'], 0) + video
-        if run.get('prac'):
-            p = sd.setdefault('p', {})
-            p[run['s']] = p.get(run['s'], 0) + elapsed
-    hrs = s.setdefault('hours', [0] * 24)
-    hrs[dt.datetime.fromtimestamp(run['start'], M.tz(s)).hour] += video
-    s.setdefault('blk', []).append([int(run['start'] * 1000), int(end * 1000), int(video)])   # the website learns from sittings too
-    s['py']['sessions'].append({'id': run['id'], 'day': run.get('day') or k, 's': run.get('s'), 'start': run['start'], 'end': end, 'elapsed': elapsed,
-                                'video': video, 'status': 'done', 'prac': run.get('prac', False), 'rev': run.get('rev', False), 'planned_a': run.get('a'),
-                                'd': (sum(diffs) / len(diffs)) if diffs else 2.5, 'rating': rating})
+        hrs = s.setdefault('hours', [0] * 24)
+        hrs[dt.datetime.fromtimestamp(run['start'], M.tz(s)).hour] += video
+        s.setdefault('blk', []).append([int(run['start'] * 1000), int(end * 1000), int(video)])   # the website learns from sittings too
+    rec = {'id': run['id'], 'day': run.get('day') or k, 's': run.get('s'), 'start': run['start'], 'end': run['start'] + elapsed if minutes is not None else end,
+           'elapsed': elapsed, 'video': video, 'status': 'done', 'prac': run.get('prac', False), 'rev': run.get('rev', False), 'planned_a': run.get('a'),
+           'd': (sum(diffs) / len(diffs)) if diffs else 2.5, 'rating': rating}
+    if own:
+        rec.update({'self': True, 'kind': kind})
+        if note.strip():
+            rec['note'] = note.strip()[:300]
+    s['py']['sessions'].append(rec)
     s['py']['run'] = None
     save('✓ Session saved. Nice work!')
+
+
+def log_self(day: str, minutes: float, key: str | None = None, kind: str = 'other', note: str = ''):
+    """Self study you did without the timer: it counts on that day like timed study (with no clock times, so the
+    best-times model doesn't learn from it)."""
+    s = store()
+    secs = max(60, round(float(minutes) * 60))
+    kind = kind if kind in M.KINDS else 'other'
+    M.credit_self(s, day, secs, key, kind)
+    rec = {'id': 'log-' + uuid.uuid4().hex[:8], 'day': day, 's': key, 'start': None, 'end': None, 'elapsed': secs, 'video': 0,
+           'status': 'done', 'self': True, 'kind': kind, 'manual': True}
+    if note.strip():
+        rec['note'] = note.strip()[:300]
+    s['py']['sessions'].append(rec)
+    save(f'✓ Added {M.fmt_dur(secs)} of self study')
+
+
+def delete_log(sid: str):
+    """Take back a self-study entry: its time leaves that day's study (topics you finished stay finished)."""
+    s = store()
+    rec = next((x for x in s['py']['sessions'] if x.get('id') == sid and x.get('self')), None)
+    if not rec:
+        return
+    M.credit_self(s, rec['day'], -float(rec.get('elapsed') or 0), rec.get('s'), rec.get('kind') or 'other')
+    s['py']['sessions'] = [x for x in s['py']['sessions'] if x is not rec]
+    save('🗑 Removed')
 
 
 def cancel_session():
@@ -268,18 +333,22 @@ def cancel_session():
 
 
 def mark_done(v: dict, c: dict, done: bool = True):
-    """Ticking a chapter by hand (outside a session) counts its length as watched."""
+    """Ticking a chapter by hand (outside a session) counts its length as watched (a topic of your own material: its
+    time estimate as self study)."""
     s = store()
     k, _ = today_now()
     if done and not v['done'].get(c['key']):
         v['done'][c['key']] = True
         sd = M.stat_day(s, k)
         left = max(0, M.chapter_len(v, c) - M.reach_of(v, c))
-        sd['s'] = sd.get('s', 0) + left
         sd['c'] = sd.get('c', 0) + 1
         o = M.owner_of(s, v)
-        per = sd.setdefault('o', {})
-        per[M.owner_key(o)] = per.get(M.owner_key(o), 0) + left
+        if M.is_self(v):
+            M.credit_self(s, k, left, M.owner_key(o), 'read')
+        else:
+            sd['s'] = sd.get('s', 0) + left
+            per = sd.setdefault('o', {})
+            per[M.owner_key(o)] = per.get(M.owner_key(o), 0) + left
         M.schedule_review(s, v, c['key'], M.review_kind(v, c['key'], brain().difficulty(s, v, c)), k)
     elif not done:
         v['done'].pop(c['key'], None)
@@ -335,13 +404,30 @@ def rate(v: dict, c: dict, r: int):
     save({1: '😀 Marked easy', 2: '😐 Got it', 3: '😵 Marked hard: it comes back for a quick review'}[r])
 
 
+def page_for(sess: dict | None) -> str:
+    """Where a session happens: lectures on ▶ Watch; practice, reviews, self study and your own material on 📖 Self study."""
+    if not sess:
+        return 'watch'
+    if sess.get('self') or sess.get('prac') or sess.get('rev') or (sess.get('s') and M.is_self(M.find_owner(store(), sess['s']))):
+        return 'self'
+    return 'watch'
+
+
+def go_session(sid: str):
+    """▶ Start on a planned session: start it and open the page where it happens."""
+    start_session(sid)
+    run = running()
+    if not run or run['id'] != sid:      # the plan changed in the meantime: show the new one
+        st.rerun()
+    st.switch_page(st.session_state.pages[page_for(run)])
+
+
 def coach_action(a: str):
     """Buttons inside coach messages."""
     s = store()
     cmd, _, arg = a.partition(':')
     if cmd == 'go':
-        start_session(arg)
-        st.switch_page(st.session_state.pages['watch'])
+        go_session(arg)
     elif cmd == 'replan':
         plan_today(force=True)
         save('↻ The rest of today is planned again from now')
@@ -362,4 +448,4 @@ def coach_action(a: str):
         s['settings']['coach']['days'] = [min(960, x + m) if x else 0 for x in cfg['days']]
         save(f'🚀 +{m} min on every study day')
     elif cmd == 'reviews':
-        st.switch_page(st.session_state.pages['home'])
+        st.switch_page(st.session_state.pages['self'])

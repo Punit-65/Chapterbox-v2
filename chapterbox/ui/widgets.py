@@ -38,11 +38,19 @@ def running_bar():
     if not run:
         return
     s = S.store()
-    mins = int(max(0, S.now_ts() - run['start']) // 60)
-    what = C.session_what(s, {'units': run.get('units') or [], 'prac': run.get('prac'), 'rev': run.get('rev'), 's': run.get('s')})
+    secs = max(0, S.now_ts() - run['start'])
+    mins = int(secs // 60)
+    what = C.session_what(s, {'units': run.get('units') or [], 'prac': run.get('prac'), 'rev': run.get('rev'), 's': run.get('s'),
+                              'self': run.get('self') and not run.get('units')})
+    if run.get('self') and run.get('free') and not run.get('units'):
+        what = M.KINDS.get(run.get('kind'), '') + (' · ' + C.subject_title(s, run['s']) if run.get('s') else ' · on my own')
+    goal = run.get('goal') or 0
+    if goal:          # 🌱 the small first goal: done means done, and going on is a bonus
+        what += f"  \n🌱 {M.fmt_min(goal / 60)}: " + ('done! Stop here or keep going, both count.' if secs >= goal else f"{max(1, int((goal - secs) // 60) + 1)} min to go, that's all you promised.")
+    who = C.subject_title(s, run.get('s')) if run.get('s') else 'Review' if run.get('rev') else '📖 Self study'
     with st.container(border=True):
         c1, c2, c3 = st.columns([6, 2, 2], vertical_alignment='center')
-        c1.markdown(f"**⏱ Studying for {mins} min** · {C.subject_title(s, run.get('s')) if run.get('s') else 'Review'}  \n{what[:140]}")
+        c1.markdown(f"**⏱ Studying for {mins} min** · {md(who)}  \n{md(what[:200]) if not goal else what[:240]}")
         if c2.button('✓ Done', type='primary', key=f'run_done_{run["id"]}', width='stretch'):
             st.session_state.ask_rating = True
             st.rerun()
@@ -52,10 +60,13 @@ def running_bar():
 
 
 def rating_box():
-    """After ✓ Done: how was it? (the hard-chapter model learns from this)."""
+    """After ✓ Done: how was it? (the hard-chapter model learns from this). Study without a video gets a short form instead."""
     if not st.session_state.get('ask_rating') or not S.running():
         return
     run = S.running()
+    if run.get('self') or run.get('prac') or run.get('rev'):
+        finish_box(run)
+        return
     with st.container(border=True):
         st.markdown('**How was it?** Your answer teaches the hard-chapter predictor and brings hard parts back for review.')
         cols = st.columns(4)
@@ -131,8 +142,83 @@ def day_timeline(day: dict, t: dict | None, now: int | None, key: str):
                 if running and running['id'] == x['id']:
                     c3.markdown('⏱ **studying**')
                 elif c3.button('▶ Start', key=f'{key}_{x["id"]}', type='primary' if (state == 'now' or is_next) else 'secondary', width='stretch'):
-                    S.start_session(x['id'])
-                    st.switch_page(st.session_state.pages['watch'])
+                    S.go_session(x['id'])
     if sl:
         bed = sl['bed'][dw]
         st.caption((f"🌙 Wind down from {M.fmt_clock(bed - sl['wind'])} · " if sl['wind'] else '') + f"😴 Sleep · {M.fmt_clock(bed)}")
+
+
+def finish_box(run: dict):
+    """✓ Done on self study: how long (fix a timer you forgot), what you did, a note; for a topic of your own material,
+    whether you finished it and how it was."""
+    rid = run['id']
+    mins = int(max(1, round((S.now_ts() - run['start']) / 60)))
+    topic = bool(run.get('units'))
+    with st.container(border=True):
+        st.markdown('**✓ Nice work! What did you do?**')
+        a, b = st.columns(2)
+        m = a.number_input('Minutes', 1, 600, value=min(600, mins), key=f'fin_m_{rid}', help='Forgot to stop the timer? Put the real time here.')
+        kinds = list(M.KINDS)
+        kind = b.selectbox('What you did', kinds, index=kinds.index(run.get('kind')) if run.get('kind') in kinds else len(kinds) - 1,
+                           format_func=M.KINDS.get, key=f'fin_k_{rid}')
+        note = st.text_input('Note (optional)', key=f'fin_n_{rid}', placeholder='e.g. solved Q1–Q12 of exercise 4.2')
+        partial, rating = False, None
+        if topic:
+            c, d = st.columns(2)
+            partial = c.segmented_control('The topic', ['done', 'part'], format_func={'done': '✓ Finished', 'part': '◐ Not finished yet'}.get,
+                                          key=f'fin_p_{rid}', default='done', required=True) == 'part'
+            face = d.segmented_control('How was it?', ['😀 Easy', '😐 OK', '😵 Hard'], key=f'fin_r_{rid}')
+            rating = {'😀 Easy': 1, '😐 OK': 2, '😵 Hard': 3}.get(face)
+        x, y = st.columns(2)
+        if x.button('💾 Save', type='primary', key=f'fin_save_{rid}', width='stretch'):
+            S.finish_session(rating=rating, minutes=m, note=note, kind=kind, partial=partial)
+            st.session_state.ask_rating = False
+            st.rerun()
+        if y.button('← Keep going', key=f'fin_back_{rid}', width='stretch'):
+            st.session_state.ask_rating = False
+            st.rerun()
+
+
+def cards_panel(v: dict, c: dict, key: str, notes: str = ''):
+    """🃏 Flashcards for a chapter or a topic: the cards, a new one, cards from your notes (Q:/A: lines or term :: meaning),
+    and practising them (on the 📖 Self study page)."""
+    s = S.store()
+    k = S.today_now()[0]
+    cards = M.cards_for(s, v, c['key'])
+    for x in cards:
+        a, b = st.columns([12, 1], vertical_alignment='center')
+        a.markdown(f"**{md(x['q'])}**  \n{md(x['a'])}")
+        if b.button('🗑', key=f"{key}_del_{x['id']}", help='Delete this card'):
+            s['cards'] = [y for y in s.get('cards') or [] if y is not x]
+            S.save('🗑 Card deleted')
+            st.rerun()
+    if not cards:
+        st.caption('No cards here yet.')
+    with st.form(f'{key}_new', clear_on_submit=True, border=False):
+        q = st.text_input('Question (front)', placeholder='Question (front)', label_visibility='collapsed')
+        ans = st.text_area('Answer (back)', placeholder='Answer (back)', height=68, label_visibility='collapsed')
+        if st.form_submit_button('➕ Add card'):
+            if q.strip() and ans.strip():
+                M.add_cards(s, v, c['key'], [{'q': q, 'a': ans}], 'you', k, int(S.now_ts() * 1000))
+                S.save('🃏 Card added')
+                st.rerun()
+            else:
+                st.warning('Write a question and an answer')
+    a, b = st.columns(2)
+    if a.button('📝 Make cards from my notes', key=f'{key}_notes', width='stretch',
+                help='Lines in your notes like "Q: …" with "A: …" on the next line, or "term :: meaning"'):
+        found = M.cards_from_notes(notes)
+        n = M.add_cards(s, v, c['key'], found, 'notes', k, int(S.now_ts() * 1000))
+        if n:
+            S.save(f"🃏 Made {n} card{'s' if n > 1 else ''} from your notes")
+            st.rerun()
+        else:
+            st.toast('Those cards are already here' if found else 'No "Q: … / A: …" or "term :: meaning" lines in your notes yet')
+    if cards and b.button(f'▶ Practise these ({len(cards)})', key=f'{key}_rev', width='stretch'):
+        start_review([x['id'] for x in cards])
+        st.switch_page(st.session_state.pages['self'])
+
+
+def start_review(ids: list[str]):
+    """Start going through flashcards (shown on the 📖 Self study page)."""
+    st.session_state.fc = {'q': list(ids), 'i': 0, 'flip': False, 'n': 0, 'again': {}} if ids else None

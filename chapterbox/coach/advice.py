@@ -16,6 +16,8 @@ def unit_label(store: dict, u: dict) -> str:
     c = M.find_chapter(store, v, u['key'])
     if not c:
         return v['title']
+    if M.is_self(v):      # a topic of your own material
+        return v['title'] + (f" ({M.part_of_topic(v, u['from'], u['to'])})" if u.get('cut') else f" ({v['pages']})" if v.get('pages') else '')
     o = M.owner_of(store, v)
     return (f'L{M.lecture_num(store, v)} · ' if M.is_course(o) else '') + M.part_title(store, o, v, c) + \
         (f' ({M.fmt(u["from"])}–{M.fmt(u["to"])})' if u.get('cut') else '') + (' · length not known yet' if u.get('est') else '')
@@ -27,15 +29,73 @@ def subject_title(store: dict, key: str | None) -> str:
 
 
 def session_name(store: dict, s: dict) -> str:
-    return '🔁 Review & flashcards' if s.get('rev') else ('✍️ Practice · ' + subject_title(store, s['s'])) if s.get('prac') else subject_title(store, s['s'])
+    if s.get('rev'):
+        return '🔁 Review & flashcards'
+    if s.get('self'):
+        return '📖 Self study'
+    if s.get('prac'):
+        return '✍️ Practice · ' + subject_title(store, s['s'])
+    return ('📖 ' if M.is_self(M.find_owner(store, s['s'])) else '') + subject_title(store, s['s'])
 
 
 def session_what(store: dict, s: dict) -> str:
     if s.get('rev'):
         return 'Spaced reviews and flashcards that are due'
+    if s.get('self'):
+        ideas = self_ideas(store, M.study_clock(store)[0], 3)
+        return ' · '.join(i['short'] for i in ideas) if ideas else 'Your own study: revise your notes, solve questions, make flashcards'
     if s.get('prac'):
         return "Solve problems from today's lectures, redo examples without looking, or revise your notes"
     return ' + '.join(unit_label(store, u) for u in s['units'])
+
+
+def self_ideas(store: dict, k: str, limit: int = 8) -> list[dict]:
+    """What to do with self-study time, most useful first: confusing moments to clear up, reviews and flashcards that
+    are due, practice for what you watched today, hard chapters to redo, your ⭐ revise list, the next topic of your
+    own material. Each: icon, text (markdown), short (for a one-line summary), what (to act on it)."""
+    out = []
+    owner = lambda v: M.owner_of(store, v)['title']
+    doubts = sorted(((v, d) for v in store['videos'] for d in v.get('doubts') or [] if isinstance(d, dict) and not d.get('ok')),
+                    key=lambda x: -(x[1].get('at') or 0))
+    for v, d in doubts[:2]:
+        c = next((c for c in M.chapters(store, v) if c['start'] <= (d.get('t') or 0) < (c['end'] if c['end'] is not None else 10 ** 9)), None)
+        if c:
+            note = M.doubt_note(d)
+            out.append({'icon': '❓', 'text': f"Clear up the confusing moment in **{c['title'] if len(M.chapters(store, v)) > 1 else v['title']}** "
+                        f"({owner(v)}) at {M.fmt((d.get('t') or 0) - c['start'])}" + (f": _{note[:80]}_" if note else ''),
+                        'short': f"❓ {len(doubts)} to clear up", 'what': ('doubt', v['id'], c['key'], (d.get('t') or 0) - c['start'])})
+    rv = M.due_reviews(store, k)
+    if rv:
+        out.append({'icon': '🔁', 'text': f"**{len(rv)} review{'s' if len(rv) > 1 else ''}** due: read your notes on {'them' if len(rv) > 1 else 'it'} (or skim at 2×)",
+                    'short': f"🔁 {len(rv)} review{'s' if len(rv) > 1 else ''}", 'what': ('reviews',)})
+    dc = M.due_cards(store, k)
+    if dc:
+        out.append({'icon': '🃏', 'text': f"**{len(dc)} flashcard{'s' if len(dc) > 1 else ''}** due", 'short': f"🃏 {len(dc)} card{'s' if len(dc) > 1 else ''}", 'what': ('cards',)})
+    sd = store['stats'].get(k) or {}
+    for key, secs in sorted((sd.get('o') or {}).items(), key=lambda x: -x[1])[:2]:
+        o = M.find_owner(store, key)
+        if o and secs >= 600:
+            out.append({'icon': '✍️', 'text': f"Practice what you watched today in **{o['title']}**: redo an example without looking, then check",
+                        'short': f"✍️ practice {o['title'][:24]}", 'what': ('practice', key)})
+    hard = [(v, c) for v in store['videos'] if not M.is_self(v) for c in M.chapters(store, v)
+            if (v.get('rate') or {}).get(c['key']) == 3 and (v.get('done') or {}).get(c['key'])]
+    for v, c in hard[-2:]:
+        out.append({'icon': '😵', 'text': f"You found **{c['title'] if len(M.chapters(store, v)) > 1 else v['title']}** hard: solve two questions on it from memory",
+                    'short': '😵 a hard chapter', 'what': ('chapter', v['id'], c['key'])})
+    stars = [(v, c) for v in store['videos'] for c in M.chapters(store, v) if (v.get('stars') or {}).get(c['key'])]
+    for v, c in stars[:2]:
+        out.append({'icon': '⭐', 'text': f"Revise **{c['title'] if len(M.chapters(store, v)) > 1 else v['title']}** ({owner(v)}), it's on your revise list",
+                    'short': '⭐ revise list', 'what': ('chapter', v['id'], c['key'])})
+    for o in M.materials(store):
+        nxt = next((v for v in M.course_videos(store, o) if not v['done'].get('0')), None)
+        if nxt:
+            out.append({'icon': '📖', 'text': f"Next in **{o['title']}**: {nxt['title']}" + (f" ({nxt['pages']})" if nxt.get('pages') else '') + f" · about {M.fmt_dur(nxt.get('duration') or 0)}",
+                        'short': f"📖 {nxt['title'][:28]}", 'what': ('topic', nxt['id'])})
+    seen, uniq = set(), []
+    for i in out:                      # one summary per kind (two ❓ lines share "❓ 2 to clear up")
+        uniq.append(dict(i, short=i['short'] if i['short'] not in seen else ''))
+        seen.add(i['short'])
+    return uniq[:limit]
 
 
 def session_state(store: dict, s: dict, t: dict, now: int) -> str:
@@ -61,7 +121,7 @@ def messages(store: dict, t: dict, f: dict, now: int, forecast: dict | None = No
         for d in f['days']:
             if d['sessions']:
                 s = d['sessions'][0]
-                return f" Next: **{M.DAYS[M.dow(d['k'])]} {M.fmt_clock(s['a'])}** · {'Review' if s.get('rev') else subject_title(store, s['s']['key'])}."
+                return f" Next: **{M.DAYS[M.dow(d['k'])]} {M.fmt_clock(s['a'])}** · {'Review' if s.get('rev') else '📖 Self study' if s.get('self') else subject_title(store, s['s']['key'])}."
         return ''
     sl, win = M.sleep_of(store), M.awake_window(store, M.dow(k))
     if sl and now < win[0] and now < sl['wake'][M.dow(k)]:

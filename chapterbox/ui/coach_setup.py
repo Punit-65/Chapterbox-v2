@@ -97,6 +97,8 @@ def begin(s: dict):
         ss[f'cz_s{i}_order'] = ORDER_LABEL[sub['order']]
     ss.cz_block, ss.cz_brk, ss.cz_long, ss.cz_every = cfg['block'], cfg['brk'], cfg['longBrk'], cfg['longEvery']
     ss.cz_review, ss.cz_whole, ss.cz_hard = cfg['review'], cfg['whole'], cfg['hardFirst']
+    ss.cz_self, ss.cz_self_when = cfg['self'], cfg['selfWhen']
+    ss.cz_self_days = [M.DAYS[d] for d in M.WEEK if d in cfg['selfDays']]
     ss.cz_ml_pace, ss.cz_ml_times = cfg['ml'].get('pace', True) is not False, cfg['ml'].get('times', True) is not False
     ss.cz_step = 0
     ss.cz_rid = len(ss.cz_rules)
@@ -164,7 +166,9 @@ def collect(s: dict) -> dict:
                          'order': {v: k for k, v in ORDER_LABEL.items()}.get(ss[f'cz_s{i}_order'], 'course')}
     coach = {'on': True, 'v': 1, 'days': day_targets(), 'pref': WHEN_PREF[ss.cz_when or 'morning'], 'block': ss.cz_block, 'brk': ss.cz_brk,
              'longBrk': ss.cz_long, 'longEvery': ss.cz_every, 'review': ss.cz_review, 'whole': ss.cz_whole, 'hardFirst': ss.cz_hard,
-             'subjects': subjects, 'ml': {'pace': ss.cz_ml_pace, 'times': ss.cz_ml_times}}
+             'subjects': subjects, 'ml': {'pace': ss.cz_ml_pace, 'times': ss.cz_ml_times},
+             'selfMin': int(ss.cz_self or 0), 'selfWhen': ss.cz_self_when or 'last',
+             'selfDays': sorted(M.DAYS.index(d) for d in ss.cz_self_days or []) or [0, 1, 2, 3, 4, 5, 6]}
     return {'sleep': sleep, 'cal': cal, 'coach': coach}
 
 
@@ -277,10 +281,28 @@ def step_hours(s):
              '': '⚠️ only what fits' if want[d] > free.get(d, 0) + 10 else ''} for d in M.WEEK]
     st.caption('Your free time (awake, minus commitments, meals and breaks):')
     st.dataframe(pd.DataFrame(rows), hide_index=True, width='stretch')
+    self_time()
     st.markdown('**When do you like to study?**')
     st.segmented_control('When', list(WHEN), format_func=WHEN.get, key='cz_when', label_visibility='collapsed', required=True)
     st.caption("If that part of the day is too short, I start earlier. 🤖 Once I've seen when you really study, I start your day at your best hours "
                '(switch that off in the last step).')
+
+
+SELF_MIN = [0, 15, 20, 30, 45, 60, 90, 120]
+
+
+def self_time():
+    """📖 Time of your own each day (part of the hours above): revise, solve questions, flashcards, your books."""
+    ss = st.session_state
+    st.markdown('**📖 Self study**')
+    st.caption('Time of your own each day for revising, solving questions, flashcards or your books. It comes out of the hours above, '
+               'and the 📖 Self study page suggests what to do with it.')
+    a, b = st.columns(2)
+    a.selectbox('Self study a day', SELF_MIN if ss.get('cz_self') in SELF_MIN else sorted(SELF_MIN + [ss.get('cz_self') or 0]), key='cz_self',
+                format_func=lambda x: 'none' if not x else M.fmt_min(x))
+    if ss.cz_self:
+        b.segmented_control('When', ['last', 'first'], format_func={'last': 'After my lectures', 'first': 'First thing'}.get, key='cz_self_when', required=True)
+        st.pills('Self study on', DAYS7, selection_mode='multi', key='cz_self_days')
 
 
 def step_subjects(s):
@@ -296,7 +318,8 @@ def step_subjects(s):
             continue
         p = M.owner_progress(s, o)
         with st.container(border=True):
-            st.toggle(f"**{o['title']}** · {M.fmt_dur(p['left'])} of video left", key=f'cz_s{i}_on')
+            own = M.is_self(o)
+            st.toggle(f"**{'📖 ' if own else ''}{o['title']}** · {M.fmt_dur(p['left'])} of {'study' if own else 'video'} left", key=f'cz_s{i}_on')
             if not ss[f'cz_s{i}_on']:
                 st.caption('Not planned for now.')
                 continue
@@ -306,7 +329,8 @@ def step_subjects(s):
             with st.expander('More options'):
                 c1, c2 = st.columns(2)
                 c1.number_input('Max minutes a day (0 = no limit)', 0, 600, step=15, key=f'cz_s{i}_cap')
-                c2.selectbox('An hour of video takes me', list(PACE_LABEL.values()), key=f'cz_s{i}_pace')
+                if not own:      # your own material: your time estimates are the study time (the pace model checks them)
+                    c2.selectbox('An hour of video takes me', list(PACE_LABEL.values()), key=f'cz_s{i}_pace')
                 c1.number_input('Practice minutes a day', 0, 240, step=5, key=f'cz_s{i}_prac')
                 c2.selectbox('Order', list(ORDER_LABEL.values()), key=f'cz_s{i}_order')
                 st.pills('Study it on', DAYS7, selection_mode='multi', key=f'cz_s{i}_days')

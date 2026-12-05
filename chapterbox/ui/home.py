@@ -15,9 +15,13 @@ def page():
     hour = S.clock().hour
     st.title(['Good morning', 'Good afternoon', 'Good evening'][0 if hour < 12 else 1 if hour < 17 else 2] + '! 👋')
     if not s['videos']:
-        st.info('Add your first YouTube lecture or playlist in **📚 Courses**, or import your ChapterBox backup there.')
-        if st.button('📚 Go to Courses', type='primary'):
+        st.info('Add your first YouTube lecture or playlist in **📚 Courses** (or import your ChapterBox backup there), '
+                'or your own book, notes or topic list in **📖 Self study**.')
+        a, b = st.columns(2)
+        if a.button('📚 Go to Courses', type='primary', width='stretch'):
             st.switch_page(st.session_state.pages['courses'])
+        if b.button('📖 Go to Self study', width='stretch'):
+            st.switch_page(st.session_state.pages['self'])
         return
     W.running_bar()
     W.rating_box()
@@ -50,8 +54,7 @@ def page():
                 a, b = st.columns([7, 3], vertical_alignment='center')
                 a.markdown(f"{'Now' if nxt['a'] <= now else 'Next'} · **{M.fmt_clock(nxt['a'])} – {M.fmt_clock(nxt['b'])}**  \n{W.dot(nxt['s'])}**{W.md(C.session_name(s, nxt))}**  \n{W.md(C.session_what(s, nxt))}", unsafe_allow_html=True)
                 if b.button('▶ Start', type='primary', width='stretch', key='home_start'):
-                    S.start_session(nxt['id'])
-                    st.switch_page(st.session_state.pages['watch'])
+                    S.go_session(nxt['id'])
         msgs = [m for m in C.messages(s, t, f, now, S.forecast(t, f)) if not any(a.startswith('go:') for _, a in m['acts'])]
         W.messages(msgs, 3, key='home')
     due = M.due_reviews(s, k)
@@ -69,8 +72,9 @@ def page():
                     M.reviewed(v, c['key'], False, k)
                     S.save('↺ It comes back tomorrow')
                     st.rerun()
+    self_card(s, k)
     last = M.find_video(s, s.get('currentId')) if s.get('currentId') else None
-    if last:
+    if last and not M.is_self(last):
         nxt_c = next((c for c in M.chapters(s, last) if not last['done'].get(c['key'])), None)
         if nxt_c:
             with st.container(border=True):
@@ -79,3 +83,18 @@ def page():
                 if b.button('▶ Continue', width='stretch'):
                     S.select_unit(last['id'], nxt_c['key'], int(M.reach_of(last, nxt_c)), play=True)
                     st.switch_page(st.session_state.pages['watch'])
+
+
+def self_card(s, k):
+    """📖 A way into studying without a video, with today's self-study time and the flashcards that are due."""
+    if S.running():
+        return
+    sd = s['stats'].get(k) or {}
+    dc = len(M.due_cards(s, k))
+    with st.container(border=True):
+        a, b = st.columns([7, 3], vertical_alignment='center')
+        a.markdown(f"📖 **Self study** · {M.fmt_dur(sd.get('ss', 0))} today" + (f" · 🃏 {dc} card{'s' if dc != 1 else ''} due" if dc else '') +
+                   "  \n<span style='font-size:13px;opacity:.8'>Books, notes, solving questions, flashcards: time it there, it all counts.</span>",
+                   unsafe_allow_html=True)
+        if b.button('📖 Study on my own', width='stretch', key='home_self'):
+            st.switch_page(st.session_state.pages['self'])
