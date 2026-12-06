@@ -2,12 +2,14 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import CardsPanel from '@/components/CardsPanel';
 import Page from '@/components/Page';
 import Player from '@/components/Player';
 import { useStore } from '@/components/StoreProvider';
+import { cardsFor } from '@/lib/cards';
 import {
-  autoNext, findOwner, fmt, ownerKey, partName, ownerOf, ownerVideos, parts, progress, resume, setDone, today, watched, ytOwners,
-  type Part, type Video,
+  autoNext, findOwner, fmt, ownerKey, partName, ownerOf, ownerVideos, parts, progress, rate, resume, setDone, today, toggleStar, watched,
+  ytOwners, type Part, type Video,
 } from '@/lib/model';
 import { splitLectures } from '@/lib/youtube';
 
@@ -22,7 +24,7 @@ export default function WatchPage() {
 type Sel = { vid: string; idx: number; nonce: number; play: boolean };
 
 function Watch() {
-  const { store, update } = useStore();
+  const { store, update, toast } = useStore();
   const q = useSearchParams();
   const subjects = ytOwners(store);
 
@@ -108,6 +110,14 @@ function Watch() {
     const on = !vv.done[pp.key];
     update((s) => setDone(s, vv, pp, on, today(s)), { toast: on ? `✓ ${partName(vv, pp)}` : 'Unticked' });
   };
+  const star = () => {
+    let res = { on: false, days: null as number | null };
+    update((s) => void (res = toggleStar(s, v, p, today(s))));
+    toast((res.on ? '⭐ Added to your revise list' : '☆ Removed from your revise list') +
+      (res.days ? `. It comes back for a review in ${res.days} day${res.days > 1 ? 's' : ''}` : ''));
+  };
+  const reviewsOn = store.settings?.revise !== false;
+  const nCards = cardsFor(store, v, p.key).length;
   const pr = progress(store, owner);
 
   return (
@@ -128,6 +138,10 @@ function Watch() {
               {v.done[p.key] ? 'Next ⏭' : '✓ Done, next'}
             </button>
             <button disabled={!next} onClick={() => next && go(next.vid, next.idx)} title="Shift+N">Skip ⏭</button>
+            <button className={v.stars?.[p.key] ? 'starred' : ''} onClick={star}
+              title="Your revise list: a starred chapter comes back for spaced reviews after you finish it">
+              {v.stars?.[p.key] ? '★ Revise' : '☆ Revise'}
+            </button>
             <label className="row small" style={{ margin: 0 }}>
               <input type="checkbox" checked={autoNext(store)} onChange={(e) => update((s) => {
                 s.settings.autoNext = e.target.checked;
@@ -140,10 +154,8 @@ function Watch() {
           <div className="row small">
             How did it go?
             {([[1, '😀 Easy'], [2, '😐 OK'], [3, '😵 Hard']] as const).map(([r, label]) => (
-              <button key={r} className={v.rate?.[p.key] === r ? 'primary' : ''} onClick={() => update((s) => {
-                void s;
-                (v.rate ??= {})[p.key] = r;
-                if (v.diffSet) delete v.diffSet[p.key];
+              <button key={r} className={v.rate?.[p.key] === r ? 'primary' : ''} onClick={() => update((s) => rate(s, v, p, r, today(s)), {
+                toast: r === 1 ? '😀 Marked easy' : r === 2 ? '😐 Got it' : reviewsOn ? '😵 Marked hard: it comes back for a quick review' : '😵 Marked hard',
               })}>{label}</button>
             ))}
           </div>
@@ -159,6 +171,10 @@ function Watch() {
         </div>
         <div className="notes">
           <Notes key={`${v.id}|${p.key}`} v={v} p={p} />
+          <details className="card flash">
+            <summary>🃏 Flashcards for this {ps.length > 1 ? 'chapter' : 'video'}{nCards ? ` (${nCards})` : ''}</summary>
+            <CardsPanel key={`${v.id}|${p.key}`} v={v} p={p} />
+          </details>
         </div>
 
         <aside className="parts">
@@ -191,7 +207,7 @@ function Watch() {
                       <button className={`tick${done ? ' on' : ''}`} aria-label={done ? 'Untick' : 'Tick'} onClick={(e) => { e.stopPropagation(); toggle(vv, pp); }}>
                         {done ? '✓' : ''}
                       </button>
-                      <span className="t">{pp.title}</span>
+                      <span className="t">{pp.title}{vv.stars?.[pp.key] ? <span className="star" title="On your revise list"> ★</span> : null}</span>
                       <span className="len">{pp.len ? fmt(pp.len) : ''}</span>
                     </div>
                   );
@@ -211,7 +227,7 @@ function Notes({ v, p }: { v: Video; p: Part }) {
   return (
     <div style={{ marginTop: '1rem' }}>
       <label htmlFor="notes">📝 Notes for this chapter</label>
-      <textarea id="notes" value={text} placeholder="What you want to remember…" onChange={(e) => {
+      <textarea id="notes" value={text} placeholder={'What you want to remember… Lines like "Q: …" then "A: …", or "term :: meaning", can become flashcards (🃏 below).'} onChange={(e) => {
         const t = e.target.value;
         setText(t);
         update(() => {

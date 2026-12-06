@@ -1,8 +1,15 @@
 'use client';
+import Link from 'next/link';
 import { useState } from 'react';
+import CardReview from '@/components/CardReview';
+import CardsPanel from '@/components/CardsPanel';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
-import { addDays, courseVideos, fmtDur, ownerKey, partLen, parts, progress, reachOf, removeOwner, setDone, today, type Course, type Store, type Video } from '@/lib/model';
+import { allCards, cardsCsv, cardsFor, dueCards, type Card } from '@/lib/cards';
+import {
+  addDays, courseVideos, dueReviews, fmtDur, isSelf, ownerKey, ownerOf, partLen, parts, progress, reachOf, removeOwner, reviewed, setDone,
+  today, type Course, type Store, type Video,
+} from '@/lib/model';
 import {
   deleteLog, KINDS, logSelf, MATERIAL_TYPES, materials, newMaterial, nextTopic, parseTopics, running, selfLog, startSelf,
   subjectName, subjects, updateMaterial, type TopicRow,
@@ -13,32 +20,46 @@ Ch 2 · Motion in a straight line (1h 30m)
 Ch 3 · Motion in a plane p. 52-80
 Exercise 3.1 questions, 1:15`;
 
-type Tab = 'now' | 'material' | 'log';
+type Tab = 'now' | 'material' | 'cards' | 'log';
+const TABS: Tab[] = ['now', 'material', 'cards', 'log'];
+type Review = (ids: string[]) => void;
 
 export default function StudyPage() {
   const { store } = useStore();
-  const [tab, setTab] = useState<Tab>(() => (typeof location !== 'undefined' && /[?&]tab=material/.test(location.search) ? 'material' : 'now'));
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('tab') : null;
+    return TABS.includes(t as Tab) ? (t as Tab) : 'now';
+  });
+  const [deck, setDeck] = useState<string[] | null>(null); // flashcards being reviewed
   return (
     <Page>
       <h1>📖 Self study</h1>
       <p className="muted small">
-        Everything you study without a video: your books and notes, solving questions, revising. It all counts towards your
-        study time and streak.
+        Everything you study without a video: your books and notes, solving questions, revising, flashcards. It all counts
+        towards your study time and streak.
       </p>
-      <div className="tabs big">
-        <button className={tab === 'now' ? 'on' : ''} onClick={() => setTab('now')}>⏱ Study now</button>
-        <button className={tab === 'material' ? 'on' : ''} onClick={() => setTab('material')}>📚 My material ({materials(store).length})</button>
-        <button className={tab === 'log' ? 'on' : ''} onClick={() => setTab('log')}>🗒 Log</button>
-      </div>
-      {tab === 'now' && <NowTab />}
-      {tab === 'material' && <MaterialTab />}
-      {tab === 'log' && <LogTab />}
+      {deck ? (
+        <CardReview ids={deck} onClose={() => setDeck(null)} />
+      ) : (
+        <>
+          <div className="tabs big">
+            <button className={tab === 'now' ? 'on' : ''} onClick={() => setTab('now')}>⏱ Study now</button>
+            <button className={tab === 'material' ? 'on' : ''} onClick={() => setTab('material')}>📚 My material ({materials(store).length})</button>
+            <button className={tab === 'cards' ? 'on' : ''} onClick={() => setTab('cards')}>🃏 Flashcards ({dueCards(store, today(store)).length} due)</button>
+            <button className={tab === 'log' ? 'on' : ''} onClick={() => setTab('log')}>🗒 Log</button>
+          </div>
+          {tab === 'now' && <NowTab onReview={setDeck} />}
+          {tab === 'material' && <MaterialTab />}
+          {tab === 'cards' && <CardsTab onReview={setDeck} />}
+          {tab === 'log' && <LogTab />}
+        </>
+      )}
     </Page>
   );
 }
 
 // ---------------- ⏱ study now ----------------
-function NowTab() {
+function NowTab({ onReview }: { onReview: Review }) {
   const { store } = useStore();
   const k = today(store);
   const sd = store.stats[k] || {};
@@ -48,9 +69,76 @@ function NowTab() {
       <div className="stats card">
         <div><div className="n">{fmtDur(sd.ss || 0)}</div><div className="muted small">self study today</div></div>
         <div><div className="n">{fmtDur(week)}</div><div className="muted small">last 7 days</div></div>
+        <div><div className="n">{dueCards(store, k).length}</div><div className="muted small">flashcards due</div></div>
       </div>
+      <DueBox onReview={onReview} />
       {!running(store) && <TimerBox />}
       <AddTime />
+    </>
+  );
+}
+
+/** 🔁 Spaced reviews that are due (did you still remember it?) and flashcards that are due. */
+function DueBox({ onReview }: { onReview: Review }) {
+  const { store, update } = useStore();
+  const k = today(store);
+  const due = dueReviews(store, k);
+  const cards = dueCards(store, k);
+  if (!due.length && !cards.length) return null;
+  const answer = (vid: string, key: string, ok: boolean) => {
+    let res = '';
+    update((s) => {
+      const v = s.videos.find((x) => x.id === vid);
+      if (v?.rev?.[key]) res = reviewed(v, key, ok, today(s));
+    });
+    return res;
+  };
+  return (
+    <div className="card" id="due">
+      {cards.length > 0 && (
+        <div className="row">
+          <span className="grow"><b>🃏 {cards.length} flashcard{cards.length > 1 ? 's' : ''} due</b></span>
+          <button className="primary" onClick={() => onReview(cards.map((x) => x.id))}>▶ Review them</button>
+        </div>
+      )}
+      {due.length > 0 && (
+        <>
+          <p style={cards.length ? { marginTop: '1rem' } : undefined}>
+            <b>🔁 {due.length} review{due.length > 1 ? 's' : ''} due</b>: read your notes on it, or skim it at 2×. Did you remember it?
+          </p>
+          {due.slice(0, 15).map(({ v, p }) => {
+            const o = ownerOf(store, v);
+            const note = v.notes?.[p.key] || '';
+            const title = parts(store, v).length > 1 ? p.title : v.title;
+            return (
+              <div className="topic row" key={`${v.id}|${p.key}`}>
+                <div className="grow">
+                  <b>{title}</b> · <span className="muted">{o.title}</span>
+                  {note && <div className="muted small pre">📝 {note.slice(0, 120)}</div>}
+                </div>
+                {!isSelf(v) && <Link className="btn" href={`/watch?v=${encodeURIComponent(v.id)}&p=${p.idx}`} title="Open it on ▶ Watch">▶</Link>}
+                <ReviewButtons onAnswer={(ok) => answer(v.id, p.key, ok)} />
+              </div>
+            );
+          })}
+        </>
+      )}
+    </div>
+  );
+}
+
+function ReviewButtons({ onAnswer }: { onAnswer: (ok: boolean) => string }) {
+  const { toast } = useStore();
+  return (
+    <>
+      <button title="Remembered: it comes back later" onClick={() => {
+        const res = onAnswer(true);
+        toast(res === 'done' ? '🏆 Learned for good' : `✓ Next review in ${res} days`);
+      }}>✓ Yes</button>
+      <button title="Didn't remember: it comes back tomorrow" onClick={() => {
+        onAnswer(false);
+        toast('↺ It comes back tomorrow');
+      }}>↺ Again</button>
     </>
   );
 }
@@ -267,6 +355,7 @@ function TopicRowView({ c, v, busy }: { c: Course; v: Video; busy: boolean }) {
   const part = reachOf(v, p);
   const [notes, setNotes] = useState(false);
   const [text, setText] = useState(v.notes?.['0'] || '');
+  const nCards = cardsFor(store, v, '0').length;
   return (
     <div className="topic">
       <div className="row">
@@ -278,23 +367,28 @@ function TopicRowView({ c, v, busy }: { c: Course; v: Video; busy: boolean }) {
           <span className={done ? 'muted' : ''} style={done ? { textDecoration: 'line-through' } : undefined}>{v.title}</span>
           <div className="muted small">
             {fmtDur(v.duration || 0)}{v.pages ? ` · ${v.pages}` : ''}{part && !done ? ` · ${Math.round((100 * part) / Math.max(1, partLen(v, p)))}% done` : ''}
-            {v.notes?.['0'] ? ' · 📝' : ''}
+            {v.notes?.['0'] ? ' · 📝' : ''}{nCards ? ` · 🃏 ${nCards}` : ''}
           </div>
         </div>
         {!done && !busy && (
           <button title="Study it now (timer)" onClick={() => update((s) => void startSelf(s, ownerKey(c), 'read', today(s), { vid: v.id }), { toast: '⏱ Timer on. Good luck!' })}>⏱</button>
         )}
-        <button title="Notes" onClick={() => setNotes(!notes)}>📝</button>
+        <button title="Notes and flashcards" onClick={() => setNotes(!notes)}>📝</button>
       </div>
       {notes && (
-        <textarea value={text} placeholder="Your notes, saved as you type." onChange={(e) => {
-          const t = e.target.value;
-          setText(t);
-          update(() => {
-            if (t.trim()) v.notes['0'] = t;
-            else delete v.notes['0'];
-          }, { delay: 1500 });
-        }} />
+        <>
+          <textarea value={text} placeholder={'Your notes, saved as you type. Lines like "Q: …" then "A: …", or "term :: meaning", can become flashcards.'}
+            onChange={(e) => {
+              const t = e.target.value;
+              setText(t);
+              update(() => {
+                if (t.trim()) v.notes['0'] = t;
+                else delete v.notes['0'];
+              }, { delay: 1500 });
+            }} />
+          <div className="small" style={{ margin: '.6rem 0 .2rem' }}><b>🃏 Flashcards</b></div>
+          <CardsPanel v={v} p={p} />
+        </>
       )}
     </div>
   );
@@ -365,6 +459,62 @@ function EditMaterial({ c, vids, onDone }: { c: Course; vids: Video[]; onDone: (
         )}
       </div>
     </div>
+  );
+}
+
+// ---------------- 🃏 flashcards ----------------
+function CardsTab({ onReview }: { onReview: Review }) {
+  const { store } = useStore();
+  const k = today(store);
+  const ids = new Set(store.videos.map((v) => v.id));
+  const all = allCards(store).filter((x) => ids.has(x.v));
+  const due = dueCards(store, k);
+  const by = new Map<string, { title: string; cards: Card[] }>();
+  for (const x of all) {
+    const v = store.videos.find((y) => y.id === x.v)!;
+    const o = ownerOf(store, v);
+    const g = by.get(ownerKey(o)) ?? { title: (isSelf(o) ? '📖 ' : '📚 ') + o.title, cards: [] };
+    g.cards.push(x);
+    by.set(ownerKey(o), g);
+  }
+  const download = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([cardsCsv(store)], { type: 'text/csv' }));
+    a.download = 'chapterbox-flashcards.csv';
+    a.click();
+  };
+  return (
+    <>
+      <p className="muted small">
+        Questions you answer from memory: the best way to make something stick. Good answers come back later and later, missed
+        ones tomorrow (the same schedule as the ChapterBox app and the old website, so your cards work in all of them).
+      </p>
+      <div className="row">
+        <button className="primary" disabled={!due.length} onClick={() => onReview(due.map((x) => x.id))}>▶ Review {due.length} due</button>
+        <button disabled={!all.length} onClick={() => onReview(all.map((x) => x.id))}>Practise all ({all.length})</button>
+        <button disabled={!all.length} onClick={download} title="Anki: File → Import">⬇️ For Anki (CSV)</button>
+      </div>
+      {!all.length ? (
+        <div className="card muted">
+          No flashcards yet. Make them under any chapter on ▶ Watch (🃏 under your notes) or any topic in 📚 My material (📝).
+          Write &quot;Q: …&quot; and &quot;A: …&quot; lines, or &quot;term :: meaning&quot;, in your notes and turn them into cards in one click.
+        </div>
+      ) : (
+        <table className="topics" style={{ marginTop: '1rem' }}>
+          <thead><tr><th>Subject</th><th>Cards</th><th>Due</th><th>Next due</th></tr></thead>
+          <tbody>
+            {[...by.entries()].map(([key, g]) => (
+              <tr key={key}>
+                <td>{g.title}</td>
+                <td>{g.cards.length}</td>
+                <td>{g.cards.filter((x) => (x.due || '') <= k).length}</td>
+                <td>{g.cards.map((x) => x.due || k).sort()[0]}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
   );
 }
 

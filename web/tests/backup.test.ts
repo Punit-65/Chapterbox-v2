@@ -27,6 +27,22 @@ describe('backups', () => {
     expect(s.videos[0].notes['0']).toBe('mine');
     expect(s.stats['2026-12-02'].s).toBe(99999);
   });
+  it('importing again keeps your revise stars, reviews under way and flashcards', () => {
+    const s = emptyStore();
+    mergeBackup(s, JSON.parse(raw));
+    const v = s.videos[0];
+    v.stars = { '0': true };
+    v.rev = { '0': { k: 'h', s: 2, due: '2026-12-20' } };
+    s.cards = [{ id: 'k1', v: v.id, k: '0', q: 'Q', a: 'A', due: '2026-12-09', iv: 4, ef: 2.5, n: 2 }];
+    const again = JSON.parse(raw);
+    again.videos[0].rev = { '0': { k: 'm', s: 0, due: '2026-12-07' }, '1': { k: 'm', s: 0, due: '2026-12-07' } };
+    again.cards = [{ id: 'k1', v: v.id, k: '0', q: 'Q', a: 'A', due: '2026-12-05', iv: 0, ef: 2.5, n: 0 }, { id: 'k2', v: v.id, k: '0', q: 'Q2', a: 'A2' }];
+    mergeBackup(s, again);
+    expect(s.videos[0].stars).toEqual({ '0': true });
+    expect(s.videos[0].rev).toEqual({ '0': { k: 'h', s: 2, due: '2026-12-20' }, '1': { k: 'm', s: 0, due: '2026-12-07' } });
+    expect(s.cards.map((c: { id: string; due?: string }) => [c.id, c.due])).toEqual([['k1', '2026-12-09'], ['k2', undefined]]);
+    expect('stars' in s.videos[1]).toBe(false); // nothing added where neither side had any
+  });
   it('refuses something that is not a backup', () => {
     expect(() => mergeBackup(emptyStore(), { hello: 1 })).toThrow("isn't a ChapterBox backup");
   });

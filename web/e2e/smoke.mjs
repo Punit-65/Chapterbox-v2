@@ -26,7 +26,7 @@ await page.addInitScript(() => {
   window.YT = { Player: class {
     constructor(el, o) {
       this.o = o; this.vid = o.videoId; this.t = o.playerVars.start || 0; this.end = o.playerVars.end ?? null;
-      this.state = o.playerVars.autoplay ? 1 : 5;
+      this.state = o.playerVars.autoplay && !window.__noPlay ? 1 : 5;
       const f = document.createElement('iframe'); el.replaceWith(f);
       this.iv = setInterval(() => {
         if (this.state !== 1) return;
@@ -39,7 +39,7 @@ await page.addInitScript(() => {
     getVideoUrl() { return 'https://www.youtube.com/watch?v=' + this.vid; }
     loadVideoById(x) { this.load(x, 1); }
     cueVideoById(x) { this.load(x, 5); }
-    load(x, st) { setTimeout(() => { this.vid = x.videoId; this.t = x.startSeconds || 0; this.end = x.endSeconds ?? null; this.state = st; }, 1200); }
+    load(x, st) { setTimeout(() => { this.vid = x.videoId; this.t = x.startSeconds || 0; this.end = x.endSeconds ?? null; this.state = window.__noPlay ? 5 : st; }, 1200); }
     pauseVideo() { this.state = 2; }
     destroy() { clearInterval(this.iv); }
   } };
@@ -141,11 +141,84 @@ await page.getByText('25m').first().waitFor();
 ok(true, 'the log shows it');
 await page.screenshot({ path: `${shots}/study-log.png`, fullPage: true });
 
+// 🃏 flashcards and 🔁 spaced reviews (from here on the pretend player stays paused)
+await page.addInitScript(() => { window.__noPlay = true; });
+const plusDays = (k, n) => new Date(Date.parse(k + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+await page.goto(BASE + '/watch?v=idv0000000097&p=0');
+await page.locator('.part.on').waitFor();
+await page.getByRole('button', { name: '😵 Hard' }).click(); // done already: it comes back for a review tomorrow
+await page.getByRole('button', { name: '☆ Revise' }).click();
+await page.getByRole('button', { name: '★ Revise' }).waitFor();
+await page.locator('#notes').fill('Q: What does CS50 teach?\nA: Computer science\nscratch :: a block language');
+await page.getByText(/🃏 Flashcards for this/).click();
+await page.getByRole('button', { name: '📝 Make cards from my notes' }).click();
+await page.locator('.cardsbox .fc').nth(1).waitFor();
+await page.getByPlaceholder('Question (front)').fill('What is a bit?');
+await page.getByPlaceholder('Answer (back)').fill('A 0 or a 1');
+await page.getByRole('button', { name: '➕ Add card' }).click();
+await page.locator('.cardsbox .fc').nth(2).waitFor();
+ok(true, 'three flashcards made under the chapter, two of them from the notes');
+await page.screenshot({ path: `${shots}/watch-cards.png`, fullPage: true });
+await page.getByRole('button', { name: '▶ Practise these (3)' }).click();
+await page.getByRole('button', { name: 'Show the answer' }).click();
+await page.getByRole('button', { name: /🙂 Good · 1 day/ }).click();
+await page.keyboard.press(' '); // keys: Space shows the answer…
+await page.getByRole('button', { name: /😎 Easy · 3 days/ }).waitFor();
+await page.screenshot({ path: `${shots}/review.png` });
+await page.keyboard.press('1'); // …1 = again: it comes once more at the end
+await page.keyboard.press(' ');
+await page.keyboard.press('4');
+await page.getByText('🃏 Flashcards · 4 / 4').waitFor();
+await page.keyboard.press(' ');
+await page.keyboard.press('3');
+await page.getByRole('button', { name: '▶ Practise these (3)' }).waitFor(); // back to the cards when done
+await page.waitForTimeout(1500);
+s = await saved();
+ok(s.cards.length === 3 && s.cards.every((c) => c.due > day && c.last === day), 'practised: each card moved to a later day');
+ok(s.cards.map((c) => c.iv).sort().join() === '1,1,3', 'good and again-then-good: tomorrow; easy: in 3 days');
+const rv = lec2().rev?.['0'];
+ok(rv?.k === 'h' && rv.due === plusDays(day, 1) && lec2().stars?.['0'] === true, 'rated hard: a review tomorrow, and starred');
+
+// a day later (pretend): the review and a card are due
+await page.evaluate((d) => {
+  const x = JSON.parse(localStorage.getItem('chapterbox:data'));
+  x.videos.find((v) => v.id === 'idv0000000097').rev['0'].due = d;
+  x.cards[0].due = d;
+  localStorage.setItem('chapterbox:data', JSON.stringify(x));
+}, day);
+await page.goto(BASE + '/');
+await page.getByText('1 review due · 1 card due').waitFor();
+await page.screenshot({ path: `${shots}/home-due.png`, fullPage: true });
+await page.getByRole('link', { name: /Reviews & flashcards/ }).click();
+await page.getByText('🔁 1 review due').waitFor();
+await page.screenshot({ path: `${shots}/study-due.png`, fullPage: true });
+await page.getByRole('button', { name: '✓ Yes' }).click();
+await page.getByText('✓ Next review in 3 days').waitFor();
+await page.getByRole('button', { name: '▶ Review them' }).click();
+await page.keyboard.press(' ');
+await page.keyboard.press('3');
+await page.getByText(/🃏 Done! 1 card reviewed/).waitFor();
+await page.waitForTimeout(1500);
+s = await saved();
+ok(lec2().rev['0'].s === 1 && lec2().rev['0'].due === plusDays(day, 3), 'remembered: the next review in 3 days');
+ok(s.cards[0].due > day, 'the due card was reviewed');
+await page.getByRole('button', { name: /🃏 Flashcards \(0 due\)/ }).click();
+await page.getByRole('cell', { name: '📚 CS50x 2026' }).waitFor();
+const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '⬇️ For Anki (CSV)' }).click()]);
+const csv = await (await import('node:fs/promises')).readFile(await dl.path(), 'utf8');
+ok(dl.suggestedFilename() === 'chapterbox-flashcards.csv' && csv.startsWith('#separator:Comma') && csv.includes('"What is a bit?","A 0 or a 1","ChapterBox::CS50x_2026"'),
+  'the cards download for Anki');
+await page.screenshot({ path: `${shots}/study-cards.png`, fullPage: true });
+
 // phone size
 await page.setViewportSize({ width: 390, height: 800 });
 await page.goto(BASE + '/watch');
 await page.locator('.part').first().waitFor();
 await page.screenshot({ path: `${shots}/phone-watch.png`, fullPage: true });
+await page.goto(BASE + '/study?tab=cards');
+await page.getByRole('button', { name: /Practise all/ }).click();
+await page.getByRole('button', { name: 'Show the answer' }).click();
+await page.screenshot({ path: `${shots}/phone-review.png`, fullPage: true });
 
 ok(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close();

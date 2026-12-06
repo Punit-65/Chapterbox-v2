@@ -260,10 +260,12 @@ function creditSelfTime(s: Store, k: string, secs: number, key: string) {
 }
 
 /** Tick or untick a part. Ticking counts what you hadn't watched of it yet as studied today (a topic of your own
- *  material: its time estimate as self study). While the ⏱ timer runs, the timer counts the time instead. */
+ *  material: its time estimate as self study), and plans its 🔁 spaced reviews if it needs them. While the ⏱ timer
+ *  runs, the timer counts the time instead. */
 export function setDone(s: Store, v: Video, p: Part, done: boolean, k: string) {
   if (done && !v.done[p.key]) {
     v.done[p.key] = true;
+    scheduleReview(s, v, p.key, reviewKind(v, p.key, difficulty(s, v, p)), k);
     const run = s.py?.run;
     const inRun = !!run && (run.units || []).some((u: any) => u.vid === v.id && String(u.key) === p.key);
     const sd = statDay(s, k);
@@ -305,4 +307,142 @@ export function removeOwner(s: Store, o: Owner) {
     s.videos = s.videos.filter((v) => v.course !== o.id);
     s.courses = s.courses.filter((c) => c.id !== o.id);
   } else s.videos = s.videos.filter((v) => v.id !== o.id);
+}
+
+// ---------------- how hard a part is, from its title (the rules the website uses) ----------------
+// Python's \b counts letters in any language as part of a word, JavaScript's only a–z: these lookarounds do it Python's way.
+const WORD = '[\\p{L}\\p{N}_]';
+const words = (body: string) => new RegExp(`(?<!${WORD})(?:${body})(?!${WORD})`, 'iu');
+const EASY_RE = words(
+  'intro(?:duction)?|basics?|overview|what is|getting started|set ?up|install(?:ation|ing)?|history|syllabus|welcome|recap|summary|' +
+    'revision|conclusion|outro|fundamentals?|definitions?|terminology|orientation',
+);
+const HARD_RE = words(
+  `advanced?|pointers?|recursion|recursive|dynamic|dp|graphs?|trees?|proofs?|prove|derivations?|derive|theorems?|optimi[sz]${WORD}*|` +
+    `complex(?:ity)?|tricky|hard|difficult|challenge|memory|bit ?manipulation|series|epsilon|matri(?:x|ces)|eigen${WORD}*|differential|` +
+    'integration by parts|transforms?|laplace|fourier|algorithms?|linked lists?|stacks?|queues?|heaps?|hashing|backtracking|thevenin|' +
+    'norton|superposition|three[- ]phase|transients?|vectors? calculus|multivariable',
+);
+const PRACTICE_RE = words(
+  'problems?|questions?|q\\s?\\d+|exercises?|practice|homework|hw|assignments?|examples?|numericals?|mcqs?|quiz|solve|solving|' +
+    'solutions?|pyqs?|tests?|worksheet',
+);
+const NUMBERED = new RegExp(`(?<!${WORD})(?:problem|question|q|exercise|homework|hw|example)\\s*#?\\s*(\\d+)`, 'iu');
+const PLAIN_PART = /^(Whole video|Full video|Part \d+( of \d+)?)$/;
+
+/** 1 = very easy … 5 = very hard for each part of a subject (keys "videoId:partKey"): your own rating first, then
+ *  words in the title, its length and its place in the course. useRatings false: the title rules alone. */
+export function ruleDifficulty(s: Store, o: Owner, useRatings = true): Record<string, number> {
+  const items: [Video, Part, number][] = [];
+  for (const v of ownerVideos(s, o)) for (const p of parts(s, v)) items.push([v, p, partLen(v, p) || 0]);
+  const lens = items.map((x) => x[2]).filter(Boolean).sort((a, b) => a - b);
+  const med = lens.length ? lens[Math.floor(lens.length / 2)] : 0;
+  const n = items.length, out: Record<string, number> = {};
+  items.forEach(([v, p, length], i) => {
+    const set = useRatings ? +(v.diffSet?.[p.key] || 0) : 0, r = useRatings ? v.rate?.[p.key] : null;
+    let sc: number;
+    if (set) sc = set;
+    else if (r === 1 || r === 2 || r === 3) sc = [0, 1.5, 3, 4.5][r];
+    else {
+      const t = PLAIN_PART.test(p.title) ? v.title : p.title;
+      sc = 2.4;
+      if (EASY_RE.test(t)) sc -= 1.1;
+      if (HARD_RE.test(t)) sc += 1.2;
+      if (PRACTICE_RE.test(t)) sc += 0.3;
+      const m = t.match(NUMBERED);
+      if (m) sc += Math.min(0.6, +m[1] * 0.03);
+      if (med && length) sc += Math.max(-0.6, Math.min(0.8, 0.5 * Math.log2(length / med)));
+      sc += n > 1 ? (0.5 * i) / (n - 1) - 0.25 : 0;
+    }
+    out[`${v.id}:${p.key}`] = Math.max(1, Math.min(5, sc));
+  });
+  return out;
+}
+/** How hard a part looks (1 … 5). The Streamlit app also learns from your ratings once you have rated 4 or more;
+ *  until that comes here (🤖 Insights), this is the rules alone, which is what the app uses before that. */
+export const difficulty = (s: Store, v: Video, p: Part) => ruleDifficulty(s, ownerOf(s, v))[`${v.id}:${p.key}`] ?? 2.5;
+
+// ---------------- 🔁 spaced review (the website's intervals) ----------------
+/** Days until each review: hard parts come back after 1, 3, 7, 16 and 35 days, OK ones after 2, 7 and 21. */
+export const REV: Record<string, number[]> = { h: [1, 3, 7, 16, 35], m: [2, 7, 21] };
+export type Review = { k: string; s: number; due: string; last?: string };
+
+/** Which reviews a finished part needs: rated 😵 hard (or starred, or hard-looking and unrated) → 'h', rated 😐 OK
+ *  (or 😀 easy but starred) → 'm', else none. */
+export function reviewKind(v: Video, key: string, diffScore: number): 'h' | 'm' | null {
+  const r = v.rate?.[key], star = !!v.stars?.[key];
+  if (r === 3) return 'h';
+  if (r === 2) return 'm';
+  if (r === 1) return star ? 'm' : null;
+  return star || diffScore >= 3.5 ? 'h' : null;
+}
+
+export function scheduleReview(s: Store, v: Video, key: string, kind: string | null, today: string) {
+  const rev: Record<string, Review> = (v.rev ??= {});
+  if (!kind || !Object.hasOwn(REV, kind) || s.settings?.revise === false) {
+    delete rev[key];
+    return;
+  }
+  rev[key] = { k: kind, s: 0, due: addDays(today, REV[kind][0]) };
+}
+
+/** Finished parts whose review is due today or earlier, the most overdue first. None while spaced review is switched
+ *  off in ⚙️ Settings (the Streamlit app still shows the ones planned before; here they wait until it's on again). */
+export function dueReviews(s: Store, today: string): { v: Video; p: Part; r: Review }[] {
+  const out: { v: Video; p: Part; r: Review }[] = [];
+  if (s.settings?.revise === false) return out;
+  for (const v of s.videos)
+    for (const [key, r] of Object.entries<Review>(v.rev || {})) {
+      if (!r || typeof r !== 'object' || (r.due ?? '9') > today || !v.done?.[key]) continue;
+      const p = parts(s, v).find((x) => x.key === key);
+      if (p) out.push({ v, p, r });
+    }
+  return out.sort((a, b) => (a.r.due < b.r.due ? -1 : a.r.due > b.r.due ? 1 : 0));
+}
+
+/** A review done: remembered → the next one comes later ('done' after the last); not → it comes back tomorrow.
+ *  Returns 'again', 'done' or the days to the next one. */
+export function reviewed(v: Video, key: string, ok: boolean, today: string): string {
+  const r: Review | undefined = v.rev?.[key];
+  if (!r) return 'done';
+  const iv = Object.hasOwn(REV, r.k) ? REV[r.k] : REV.h;
+  r.last = today;
+  if (!ok) {
+    r.s = 0;
+    r.due = addDays(today, 1);
+    return 'again';
+  }
+  r.s = (r.s || 0) + 1;
+  if (r.s >= iv.length) {
+    delete v.rev[key];
+    return 'done';
+  }
+  r.due = addDays(today, iv[r.s]);
+  return String(iv[r.s]);
+}
+
+/** How a part went: 1 😀 easy, 2 😐 OK, 3 😵 hard. It replaces a difficulty set by hand, and a finished part gets the
+ *  reviews it now needs. */
+export function rate(s: Store, v: Video, p: Part, r: number, today: string) {
+  (v.rate ??= {})[p.key] = r;
+  if (v.diffSet) delete v.diffSet[p.key];
+  if (v.done[p.key]) scheduleReview(s, v, p.key, reviewKind(v, p.key, 2.5), today);
+}
+
+/** ⭐ Your revise list. A part you already finished gets its spaced reviews from the star (or loses the ones it only had
+ *  because of it); reviews already under way stay as they are. Returns the days to the first review if one was planned. */
+export function toggleStar(s: Store, v: Video, p: Part, today: string): { on: boolean; days: number | null } {
+  const stars: Record<string, boolean> = (v.stars ??= {});
+  const on = !stars[p.key];
+  if (on) stars[p.key] = true;
+  else delete stars[p.key];
+  let days: number | null = null;
+  if (v.done[p.key] && s.settings?.revise !== false) {
+    const kind = reviewKind(v, p.key, difficulty(s, v, p));
+    if ((v.rev?.[p.key]?.k ?? null) !== kind) {
+      scheduleReview(s, v, p.key, kind, today);
+      if (kind) days = REV[kind][0];
+    }
+  }
+  return { on, days };
 }

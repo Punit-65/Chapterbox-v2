@@ -139,3 +139,23 @@ table.topics.edit input[type=checkbox] { width: auto; }
 .topic { padding: .45rem 0; border-top: 1px solid var(--line); }
 .topic textarea { margin-top: .4rem; }
 .edit { margin-top: .6rem; border-top: 1px solid var(--line); padding-top: .6rem; }
+
+/* 🃏 flashcards and 🔁 reviews */
+button.starred { border-color: var(--warn); color: var(--warn); }
+.part .star { color: var(--warn); }
+.pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.review .q { font-size: 1.35rem; font-weight: 650; white-space: pre-wrap; overflow-wrap: anywhere; margin: .9rem 0 .3rem; }
+.review .a { white-space: pre-wrap; overflow-wrap: anywhere; border-top: 1px solid var(--line); padding-top: .8rem; margin-top: .8rem; font-size: 1.1rem; }
+.review .grades { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin: 1rem 0 .6rem; }
+.review .grades button { justify-content: center; }
+@media (max-width: 640px) { .review .grades { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (hover: none) { .review .keys { display: none; } }
+button.big { width: 100%; justify-content: center; padding: .7rem; margin-top: 1rem; }
+.cardsbox .fc { display: flex; gap: .6rem; align-items: flex-start; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.cardsbox form { margin-top: .6rem; }
+.cardsbox form textarea { min-height: 60px; margin: .4rem 0; }
+details.flash { padding: .7rem 1rem; }
+details.flash[open] summary { margin-bottom: .4rem; }
+.due-link { display: flex; gap: .4rem 1rem; align-items: center; flex-wrap: wrap; text-decoration: none; }
+.due-link:hover { border-color: var(--accent); }
+.due-link .go { margin-left: auto; color: var(--accent); font-weight: 600; }

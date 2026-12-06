@@ -13,14 +13,14 @@ The Streamlit app in the folder above keeps working as before. Nothing here chan
 
 | Page | What it does |
 |---|---|
-| 🏠 Home | Today's study time, your streak, every subject with its progress and ▶ Continue, and this week's study time |
-| ▶️ Watch | Plays one chapter at a time (from its start to its end, then the next one by itself), the course's chapters beside it with ✓ ticks, All / To do, ⏮ ⏭ (Shift+P / Shift+N), notes per chapter, 😀😐😵 ratings, ✂️ split a lecture with no chapters |
+| 🏠 Home | Today's study time, your streak, reviews and flashcards that are due, every subject with its progress and ▶ Continue, and this week's study time |
+| ▶️ Watch | Plays one chapter at a time (from its start to its end, then the next one by itself), the course's chapters beside it with ✓ ticks, All / To do, ⏮ ⏭ (Shift+P / Shift+N), notes per chapter, 😀😐😵 ratings, ☆ Revise (your revise list), 🃏 flashcards per chapter, ✂️ split a lecture with no chapters |
 | 📖 Self study | Study without a video: a ⏱ timer (with a 🌱 *Just 5 minutes* start) that keeps running on your other devices, your own books, notes, question banks and topic lists (one topic per line, with times like `45m`, `1:15` or pages `p. 12-40`), adding time you already studied, and a log. It counts towards your study time and streak, and the timer shows on every page |
+| 🃏 Flashcards and 🔁 reviews | Cards under any chapter or topic: write them, or turn `Q: …` / `A: …` lines and `term :: meaning` in your notes into cards in one click. Practise them (keys: Space, then 1 to 4) on the same schedule as the ChapterBox app, so cards move both ways in a backup, and download them for Anki. Chapters you rate 😵 Hard or star come back for quick reviews after 1, 3, 7, 16 and 35 days (switch it off in ⚙️ Settings) |
 | 📚 Courses | Add a playlist or lecture by its link (needs a YouTube API key, step 5), the 📥 Grab chapters bookmark (no key needed), split lectures into parts, import a backup (adds only, never removes), download a backup |
 | ⚙️ Settings | Your account, where your data is, your time zone, a copy of your data kept in the browser as a safety net |
 
-Coming next (still in the Streamlit app for now): 🃏 flashcards and reviews, 🔎 Search, 👥 Friends, 🧭 Coach and
-🤖 Insights. See [PLAN.md](PLAN.md).
+Coming next (still in the Streamlit app for now): 🔎 Search, 👥 Friends, 🧭 Coach and 🤖 Insights. See [PLAN.md](PLAN.md).
 
 ## Put it online (Cloudflare Pages + Supabase + Google): about 15 minutes
 
