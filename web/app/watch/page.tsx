@@ -1,0 +1,222 @@
+'use client';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import Page from '@/components/Page';
+import Player from '@/components/Player';
+import { useStore } from '@/components/StoreProvider';
+import {
+  autoNext, findOwner, fmt, ownerKey, partName, ownerOf, ownerVideos, parts, progress, resume, setDone, today, watched, ytOwners,
+  type Part, type Video,
+} from '@/lib/model';
+import { splitLectures } from '@/lib/youtube';
+
+export default function WatchPage() {
+  return (
+    <Suspense>
+      <Watch />
+    </Suspense>
+  );
+}
+
+type Sel = { vid: string; idx: number; nonce: number; play: boolean };
+
+function Watch() {
+  const { store, update } = useStore();
+  const q = useSearchParams();
+  const subjects = ytOwners(store);
+
+  const initial = (): Sel | null => {
+    const v = store.videos.find((x) => x.id === q.get('v')) ?? store.videos.find((x) => x.id === store.currentId);
+    if (v) return { vid: v.id, idx: Math.max(0, +(q.get('p') ?? v.lastChapter ?? 0) || 0), nonce: 0, play: !!q.get('v') };
+    const r = subjects[0] && resume(store, subjects[0]);
+    return r ? { vid: r.v.id, idx: r.p.idx, nonce: 0, play: false } : null;
+  };
+  const [sel, setSel] = useState<Sel | null>(initial);
+  const [filter, setFilter] = useState<'all' | 'todo'>('all');
+
+  const v = sel ? store.videos.find((x) => x.id === sel.vid) : undefined;
+  const ps = v ? parts(store, v) : [];
+  const p: Part | undefined = v ? ps[Math.min(sel!.idx, ps.length - 1)] : undefined;
+  const owner = v ? ownerOf(store, v) : null;
+  const vids = owner ? ownerVideos(store, owner) : [];
+
+  // the address follows what's playing, so reloading or sharing the link opens the same chapter
+  useEffect(() => {
+    if (v && p) history.replaceState(null, '', `/watch?v=${encodeURIComponent(v.id)}&p=${p.idx}`);
+  }, [v?.id, p?.idx]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const go = (vid: string, idx: number, play = true) => setSel((s) => ({ vid, idx, nonce: (s?.nonce ?? 0) + 1, play }));
+
+  /** the part after this one: the next chapter, else the first of the next lecture in the course */
+  const next = useMemo(() => {
+    if (!v || !p) return null;
+    if (p.idx + 1 < ps.length) return { vid: v.id, idx: p.idx + 1 };
+    const i = vids.findIndex((x) => x.id === v.id);
+    return i >= 0 && i + 1 < vids.length ? { vid: vids[i + 1].id, idx: 0 } : null;
+  }, [v, p, ps.length, vids]);
+  const prev = useMemo(() => {
+    if (!v || !p) return null;
+    if (p.idx > 0) return { vid: v.id, idx: p.idx - 1 };
+    const i = vids.findIndex((x) => x.id === v.id);
+    return i > 0 ? { vid: vids[i - 1].id, idx: parts(store, vids[i - 1]).length - 1 } : null;
+  }, [v, p, vids, store]);
+
+  // time watched: kept every 10 seconds, saved a little later
+  const lastKept = useRef(0);
+  const onTime = (secs: number) => {
+    if (!v || !p || Math.abs(secs - lastKept.current) < 10) return;
+    lastKept.current = secs;
+    update((s) => void watched(s, v, p, secs, today(s)), { delay: 15000 });
+  };
+  const onEnd = () => {
+    if (!v || !p) return;
+    update((s) => {
+      watched(s, v, p, p.len ?? 0, today(s));
+      setDone(s, v, p, true, today(s));
+    }, { toast: `✓ ${partName(v, p)}` });
+    if (autoNext(store) && next) go(next.vid, next.idx, true);
+  };
+  useEffect(() => {
+    lastKept.current = 0;
+  }, [sel?.vid, sel?.idx, sel?.nonce]);
+
+  // keys: Shift+N / Shift+P for the next / previous chapter
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t?.closest('input, textarea, select') || !e.shiftKey) return;
+      if (e.key === 'N' && next) go(next.vid, next.idx);
+      if (e.key === 'P' && prev) go(prev.vid, prev.idx);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [next, prev]);
+
+  if (!v || !p || !owner)
+    return (
+      <Page>
+        <h1>▶️ Watch</h1>
+        <div className="card">
+          <p>Nothing to watch yet.</p>
+          <Link className="btn primary" href="/courses">📚 Add a course</Link>
+        </div>
+      </Page>
+    );
+
+  const toggle = (vv: Video, pp: Part) => {
+    const on = !vv.done[pp.key];
+    update((s) => setDone(s, vv, pp, on, today(s)), { toast: on ? `✓ ${partName(vv, pp)}` : 'Unticked' });
+  };
+  const pr = progress(store, owner);
+
+  return (
+    <Page wide>
+      <div className="watch">
+        <div>
+          <Player ytId={v.ytId} start={p.start} end={p.end} nonce={sel!.nonce} autoplay={sel!.play} onTime={onTime} onEnd={onEnd} />
+          <h1 style={{ marginTop: '.8rem', fontSize: '1.25rem' }}>{partName(v, p)}</h1>
+          <p className="muted small">
+            {partName(v, p) !== v.title && `${v.title} · `}{fmt(p.start)}{p.end ? ` – ${fmt(p.end)}` : ''}
+          </p>
+          <div className="row" style={{ margin: '.6rem 0' }}>
+            <button disabled={!prev} onClick={() => prev && go(prev.vid, prev.idx)} title="Shift+P">⏮ Previous</button>
+            <button className={v.done[p.key] ? '' : 'primary'} onClick={() => {
+              if (!v.done[p.key]) toggle(v, p);
+              if (next) go(next.vid, next.idx);
+            }}>
+              {v.done[p.key] ? 'Next ⏭' : '✓ Done, next'}
+            </button>
+            <button disabled={!next} onClick={() => next && go(next.vid, next.idx)} title="Shift+N">Skip ⏭</button>
+            <label className="row small" style={{ margin: 0 }}>
+              <input type="checkbox" checked={autoNext(store)} onChange={(e) => update((s) => {
+                s.settings.autoNext = e.target.checked;
+                if (s.py && 'autonext' in s.py) s.py.autonext = e.target.checked;
+              })} />
+              Play the next chapter by itself
+            </label>
+            <a className="btn" href={`https://www.youtube.com/watch?v=${v.ytId}&t=${p.start}s`} target="_blank" rel="noreferrer">YouTube ↗</a>
+          </div>
+          <div className="row small">
+            How did it go?
+            {([[1, '😀 Easy'], [2, '😐 OK'], [3, '😵 Hard']] as const).map(([r, label]) => (
+              <button key={r} className={v.rate?.[p.key] === r ? 'primary' : ''} onClick={() => update((s) => {
+                void s;
+                (v.rate ??= {})[p.key] = r;
+                if (v.diffSet) delete v.diffSet[p.key];
+              })}>{label}</button>
+            ))}
+          </div>
+          {!v.chapters.length && (
+            <div className="card small">
+              This lecture has no chapters.{' '}
+              <button onClick={() => update((s) => { void s; splitLectures([v], 20); }, { toast: '✂️ Split into 20-minute parts' })} disabled={!v.duration}>
+                ✂️ Split into 20-minute parts
+              </button>
+              {!v.duration && <span className="muted"> (its length isn&apos;t known yet: add it again from 📚 Courses)</span>}
+            </div>
+          )}
+          <Notes key={`${v.id}|${p.key}`} v={v} p={p} />
+        </div>
+
+        <aside className="parts">
+          <div className="head">
+            <select value={ownerKey(owner)} onChange={(e) => {
+              const o = findOwner(store, e.target.value);
+              const r = o && resume(store, o);
+              if (r) go(r.v.id, r.p.idx, false);
+            }}>
+              {subjects.map((o) => <option key={ownerKey(o)} value={ownerKey(o)}>{o.title}</option>)}
+            </select>
+            <div className="muted small" style={{ marginTop: '.4rem' }}>{pr.done}/{pr.total} done</div>
+            <div className="bar"><i style={{ width: `${pr.total ? (pr.done / pr.total) * 100 : 0}%` }} /></div>
+            <div className="tabs">
+              <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>All</button>
+              <button className={filter === 'todo' ? 'on' : ''} onClick={() => setFilter('todo')}>To do</button>
+            </div>
+          </div>
+          {vids.map((vv) => {
+            const list = parts(store, vv).filter((pp) => filter === 'all' || !vv.done[pp.key] || (vv.id === v.id && pp.idx === p.idx));
+            if (!list.length) return null;
+            return (
+              <div key={vv.id}>
+                {vids.length > 1 && <div className="lecture-title">{vv.title}</div>}
+                {list.map((pp) => {
+                  const on = vv.id === v.id && pp.idx === p.idx;
+                  const done = !!vv.done[pp.key];
+                  return (
+                    <div key={pp.key} className={`part${on ? ' on' : ''}${done ? ' done' : ''}`} onClick={() => go(vv.id, pp.idx)} ref={on ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}>
+                      <button className={`tick${done ? ' on' : ''}`} aria-label={done ? 'Untick' : 'Tick'} onClick={(e) => { e.stopPropagation(); toggle(vv, pp); }}>
+                        {done ? '✓' : ''}
+                      </button>
+                      <span className="t">{pp.title}</span>
+                      <span className="len">{pp.len ? fmt(pp.len) : ''}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </aside>
+      </div>
+    </Page>
+  );
+}
+
+function Notes({ v, p }: { v: Video; p: Part }) {
+  const { update } = useStore();
+  const [text, setText] = useState(v.notes?.[p.key] || '');
+  return (
+    <div style={{ marginTop: '1rem' }}>
+      <label htmlFor="notes">📝 Notes for this chapter</label>
+      <textarea id="notes" value={text} placeholder="What you want to remember…" onChange={(e) => {
+        const t = e.target.value;
+        setText(t);
+        update(() => {
+          if (t.trim()) v.notes[p.key] = t;
+          else delete v.notes[p.key];
+        }, { delay: 1500 });
+      }} />
+    </div>
+  );
+}

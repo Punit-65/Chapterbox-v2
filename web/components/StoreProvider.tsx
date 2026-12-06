@@ -1,0 +1,218 @@
+'use client';
+// Holds your data for every page: loads it after sign-in, saves a moment after each change, and brings in what you did
+// on another device when you come back to this tab.
+import type { Session } from '@supabase/supabase-js';
+import { usePathname } from 'next/navigation';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { type Store } from '@/lib/model';
+import { cloudOn, supabase } from '@/lib/supabase';
+import { BrowserPlace, CloudPlace, type Place } from '@/lib/sync';
+import SignIn from './SignIn';
+
+type SaveState = 'saved' | 'waiting' | 'saving' | 'error';
+type Ctx = {
+  store: Store;
+  rev: number;
+  /** Change your data: fn changes the store in place. It's saved after `delay` ms (default 800). */
+  update: (fn: (s: Store) => void, opts?: { delay?: number; toast?: string }) => void;
+  toast: (msg: string) => void;
+  place: string;
+  user: { id: string; email?: string; name?: string } | null;
+  saveState: SaveState;
+  saveError: string;
+  signOut: () => Promise<void>;
+  flush: () => Promise<void>;
+};
+const StoreCtx = createContext<Ctx | null>(null);
+export const useStore = () => {
+  const c = useContext(StoreCtx);
+  if (!c) throw new Error('useStore outside StoreProvider');
+  return c;
+};
+
+export default function StoreProvider({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  const [session, setSession] = useState<Session | null | undefined>(cloudOn() ? undefined : null);
+  const [store, setStore] = useState<Store | null>(null);
+  const [rev, setRev] = useState(0);
+  const [loadError, setLoadError] = useState('');
+  const [saveState, setSaveState] = useState<SaveState>('saved');
+  const [saveError, setSaveError] = useState('');
+  const [toastMsg, setToastMsg] = useState('');
+  const place = useRef<Place | null>(null);
+  const storeRef = useRef<Store | null>(null);
+  const dirty = useRef(false);
+  const saving = useRef<Promise<void> | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // ---- who is signed in ----
+  useEffect(() => {
+    const sb = supabase();
+    if (!sb) return;
+    sb.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = sb.auth.onAuthStateChange((_e, s) => setSession((old) => (old?.user.id === s?.user.id && old?.access_token === s?.access_token ? old : s)));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  const uid = session?.user.id;
+
+  // ---- load the data ----
+  useEffect(() => {
+    if (session === undefined) return;
+    const sb = supabase();
+    let p: Place;
+    if (sb && uid) p = new CloudPlace(sb, uid);
+    else if (!cloudOn()) p = new BrowserPlace();
+    else {
+      place.current = null;
+      storeRef.current = null;
+      setStore(null);
+      return;
+    }
+    place.current = p;
+    setLoadError('');
+    p.load().then(
+      (s) => {
+        storeRef.current = s;
+        setStore(s);
+        setRev((r) => r + 1);
+      },
+      (e) => setLoadError(String(e?.message || e)),
+    );
+  }, [uid, session === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- saving ----
+  const doSave = useCallback(async () => {
+    if (saving.current) {
+      await saving.current;
+      if (!dirty.current) return;
+    }
+    const p = place.current, s = storeRef.current;
+    if (!p || !s || !dirty.current) return;
+    dirty.current = false;
+    setSaveState('saving');
+    saving.current = (async () => {
+      try {
+        await p.save(s);
+        setSaveError('');
+        setSaveState(dirty.current ? 'waiting' : 'saved');
+        setRev((r) => r + 1); // a save may have brought in another device's changes
+      } catch (e) {
+        dirty.current = true;
+        setSaveError(String((e as Error)?.message || e));
+        setSaveState('error');
+      } finally {
+        saving.current = null;
+      }
+    })();
+    await saving.current;
+    if (dirty.current && !timer.current) timer.current = setTimeout(() => ((timer.current = null), void doSave()), 5000);
+  }, []);
+
+  const flush = useCallback(async () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    await doSave();
+  }, [doSave]);
+
+  const toast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg((m) => (m === msg ? '' : m)), 3500);
+  }, []);
+
+  const update = useCallback<Ctx['update']>(
+    (fn, opts) => {
+      const s = storeRef.current;
+      if (!s) return;
+      fn(s);
+      dirty.current = true;
+      setSaveState('waiting');
+      setRev((r) => r + 1);
+      if (opts?.toast) toast(opts.toast);
+      const delay = opts?.delay ?? 800;
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => ((timer.current = null), void doSave()), delay);
+    },
+    [doSave, toast],
+  );
+
+  // ---- leaving and coming back ----
+  useEffect(() => {
+    const away = () => {
+      if (document.visibilityState === 'hidden') void flush();
+      else void catchUp();
+    };
+    const catchUp = async () => {
+      const p = place.current, s = storeRef.current;
+      if (!p || !s || dirty.current || saving.current) return;
+      try {
+        if (await p.newer()) {
+          await p.pull(s);
+          setRev((r) => r + 1);
+        }
+      } catch {
+        /* offline: try again later */
+      }
+    };
+    const unload = (e: BeforeUnloadEvent) => {
+      if (dirty.current || saving.current) {
+        void flush();
+        e.preventDefault();
+      }
+    };
+    document.addEventListener('visibilitychange', away);
+    window.addEventListener('beforeunload', unload);
+    const every = setInterval(catchUp, 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', away);
+      window.removeEventListener('beforeunload', unload);
+      clearInterval(every);
+    };
+  }, [flush]);
+
+  const signOut = useCallback(async () => {
+    await flush();
+    await supabase()?.auth.signOut();
+  }, [flush]);
+
+  if (path?.startsWith('/auth/')) return <>{children}</>;
+  if (session === undefined) return <Splash text="Opening ChapterBox…" />;
+  if (cloudOn() && !session) return <SignIn />;
+  if (loadError)
+    return (
+      <Splash text="Your data couldn't be loaded.">
+        <p className="muted">{loadError}</p>
+        <button onClick={() => location.reload()}>Try again</button>
+      </Splash>
+    );
+  if (!store) return <Splash text="Loading your courses…" />;
+
+  const meta = session?.user.user_metadata || {};
+  const value: Ctx = {
+    store,
+    rev,
+    update,
+    toast,
+    place: place.current?.describe || '',
+    user: session ? { id: session.user.id, email: session.user.email, name: meta.full_name || meta.name } : null,
+    saveState,
+    saveError,
+    signOut,
+    flush,
+  };
+  return (
+    <StoreCtx.Provider value={value}>
+      {children}
+      {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
+    </StoreCtx.Provider>
+  );
+}
+
+function Splash({ text, children }: { text: string; children?: ReactNode }) {
+  return (
+    <main className="splash">
+      <div className="logo">🎬 ChapterBox</div>
+      <p>{text}</p>
+      {children}
+    </main>
+  );
+}
