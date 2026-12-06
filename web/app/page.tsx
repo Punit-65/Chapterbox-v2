@@ -2,7 +2,8 @@
 import Link from 'next/link';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
-import { addDays, fmt, fmtDur, isSelf, ownerKey, owners, partName, progress, resume, streak, studied, today, type Course } from '@/lib/model';
+import { dueCards } from '@/lib/cards';
+import { addDays, dueReviews, fmt, fmtDur, isSelf, ownerKey, owners, partName, progress, resume, streak, studied, today, type Course } from '@/lib/model';
 import { nextTopic, running, startSelf } from '@/lib/selfstudy';
 
 export default function Home() {
@@ -13,6 +14,7 @@ export default function Home() {
   const busy = !!running(store);
   const days = Array.from({ length: 7 }, (_, i) => addDays(k, i - 6));
   const most = Math.max(3600, ...days.map((d) => studied(store.stats[d])));
+  const dr = dueReviews(store, k).length, dc = dueCards(store, k).length;
 
   return (
     <Page>
@@ -24,6 +26,16 @@ export default function Home() {
           <div><div className="n">{sd?.c || 0}</div><div className="muted small">chapters done today</div></div>
         </div>
       </div>
+
+      {(dr > 0 || dc > 0) && (
+        <Link className="card due-link" href="/study">
+          <b>🔁 Reviews & flashcards</b>
+          <span className="muted">
+            {[dr ? `${dr} review${dr !== 1 ? 's' : ''} due` : '', dc ? `${dc} card${dc !== 1 ? 's' : ''} due` : ''].filter(Boolean).join(' · ')}
+          </span>
+          <span className="go">Start →</span>
+        </Link>
+      )}
 
       <h2>Your subjects</h2>
       {subjects.length === 0 && (

@@ -3,8 +3,8 @@
 // chapterbox/model.py (material, credit_self) and chapterbox/ui/state.py (start_self, finish_session, log_self).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
-  courseVideos, findOwner, isSelf, ownerKey, ownerOf, owners, partLen, parts, progress, reachOf, statDay,
-  type Course, type Part, type Store, type Video,
+  courseVideos, difficulty, findOwner, isSelf, ownerKey, ownerOf, owners, partLen, parts, progress, rate, reachOf, reviewKind, scheduleReview,
+  statDay, type Course, type Part, type Store, type Video,
 } from './model';
 
 export const MATERIAL_TYPES: Record<string, string> = { book: '📘 Book', notes: '📝 Notes or PDF', questions: '🧩 Question bank', topics: '📋 Topic list' };
@@ -229,13 +229,13 @@ export function finishRun(
     if (!v || !p) continue;
     const uk = `${v.id}:${p.key}`, full = partLen(v, p), reach = reachOf(v, p);
     if (!u.cut || u.to >= full - 5) {
-      v.done[p.key] = true;
+      if (!v.done[p.key]) {
+        v.done[p.key] = true;
+        scheduleReview(s, v, p.key, reviewKind(v, p.key, difficulty(s, v, p)), today);
+      }
       if (!before.has(uk)) chaptersDone++;
     } else (v.reach ??= {})[p.key] = Math.max(reach, u.to);
-    if (opts.rating === 1 || opts.rating === 2 || opts.rating === 3) {
-      (v.rate ??= {})[p.key] = opts.rating;
-      if (v.diffSet) delete v.diffSet[p.key];
-    }
+    if (opts.rating === 1 || opts.rating === 2 || opts.rating === 3) rate(s, v, p, opts.rating, today);
     video += Math.max(0, u.to - Math.max(u.from, startReach[uk] ?? u.from));
   }
   if (!units.length || opts.partial) video = 0;

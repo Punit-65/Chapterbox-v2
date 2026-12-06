@@ -23,7 +23,10 @@ Choices (guesses are marked):
 
 ## Phase 2: the daily tools
 - ✅ 📖 Self study: timer (synced through your data, `py.run`), your own material, adding past time, log
-- 🃏 flashcards and spaced reviews (the website's schedule)
+- ✅ 🃏 flashcards and 🔁 spaced reviews (the website's schedule, checked against the Streamlit app's code in
+  `tests/cards.test.ts`). Two differences, on purpose: how hard an unrated chapter looks comes from its title alone
+  until 🤖 Insights' model comes in phase 3 (the Streamlit app also learns from your ratings once you have 4), and
+  reviews planned before you switch spaced review off wait until it's on again instead of still showing up
 - 🔎 Search, ❓ confusing moments, Home's to-dos and 🎯 D-days, ⛶ focus timer, 📆 study calendar
 - 👥 Friends: groups, invite codes and the board, on the same Supabase tables the Streamlit app uses
   (so friends on either app see each other)

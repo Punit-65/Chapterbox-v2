@@ -128,7 +128,9 @@ export function mergeBackup(store: Store, data: any): { added: number; updated: 
     const reach: Record<string, number> = { ...(v.reach || {}) };
     for (const [k, r] of Object.entries(have.reach || {})) reach[k] = Math.max(+r || 0, +reach[k] || 0);
     const rate = { ...(v.rate || {}), ...(have.rate || {}) };
-    Object.assign(have, v, { id: have.id, done, notes, reach, rate, chapters: v.chapters.length ? v.chapters : have.chapters });
+    const keep: Record<string, any> = { id: have.id, done, notes, reach, rate, chapters: v.chapters.length ? v.chapters : have.chapters };
+    for (const f of ['stars', 'rev']) if (v[f] || have[f]) keep[f] = { ...(v[f] || {}), ...(have[f] || {}) }; // a review under way here keeps its progress
+    Object.assign(have, v, keep);
   }
   for (const c of data.courses || []) {
     if (!isObj(c) || !c.id || !Array.isArray(c.order)) continue;

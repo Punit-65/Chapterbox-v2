@@ -53,10 +53,23 @@ export default function Settings() {
       </div>
 
       <div className="card">
+        <h3 style={{ marginTop: 0 }}>🔁 Spaced review</h3>
+        <p className="small muted">
+          Chapters you rate 😵 Hard (or star ☆ Revise) come back for a quick review after 1, 3, 7, 16 and 35 days; ones you rate
+          😐 OK after 2, 7 and 21. They show up on 📖 Self study and Home when they are due.
+        </p>
+        <label className="row" style={{ color: 'var(--text)' }}>
+          <input type="checkbox" checked={store.settings?.revise !== false}
+            onChange={(e) => update((s) => void (s.settings.revise = e.target.checked), { toast: e.target.checked ? '🔁 Spaced review on' : 'Spaced review off' })} />
+          Plan spaced reviews
+        </label>
+      </div>
+
+      <div className="card">
         <h3 style={{ marginTop: 0 }}>Coming to this site next</h3>
         <p className="small muted">
-          These are still in the ChapterBox Streamlit app for now: 🃏 flashcards and reviews, 🔎 Search, 👥 Friends,
-          🧭 Coach (the study planner) and 🤖 Insights. Your data from here opens there too (📚 Courses → Download backup).
+          These are still in the ChapterBox Streamlit app for now: 🔎 Search, 👥 Friends, 🧭 Coach (the study planner) and
+          🤖 Insights. Your data from here opens there too (📚 Courses → Download backup).
         </p>
       </div>
     </Page>
