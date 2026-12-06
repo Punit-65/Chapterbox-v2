@@ -210,6 +210,23 @@ ok(dl.suggestedFilename() === 'chapterbox-flashcards.csv' && csv.startsWith('#se
   'the cards download for Anki');
 await page.screenshot({ path: `${shots}/study-cards.png`, fullPage: true });
 
+// 🔎 search: a word from the notes and a flashcard, then open the chapter it's in
+await page.goto(BASE + '/search');
+await page.getByLabel('Search').fill('block language');
+await page.getByText('2 found').waitFor(); // in the notes, and the card made from them
+await page.getByText('🃏 Flashcard · scratch').waitFor();
+await page.getByLabel('Search').fill('CS50 teach');
+await page.getByText('📝 Note · 1. Introduction').waitFor();
+ok(await page.getByText('🃏 Flashcard · What does CS50 teach?').count() === 1, 'search finds notes and flashcards');
+await page.screenshot({ path: `${shots}/search.png`, fullPage: true });
+await page.locator('.result', { hasText: '📝 Note' }).getByRole('link', { name: '▶ Open' }).click();
+await page.waitForURL(/\/watch\?v=idv0000000097&p=0/);
+await page.locator('.part.on').waitFor();
+ok((await page.locator('.part.on .t').innerText()).startsWith('Introduction'), 'opening a result goes to its chapter');
+await page.goBack();
+await page.waitForURL(/\/search\?q=CS50/);
+ok(await page.getByLabel('Search').inputValue() === 'CS50 teach', 'back from a result keeps the search');
+
 // phone size
 await page.setViewportSize({ width: 390, height: 800 });
 await page.goto(BASE + '/watch');
@@ -219,6 +236,10 @@ await page.goto(BASE + '/study?tab=cards');
 await page.getByRole('button', { name: /Practise all/ }).click();
 await page.getByRole('button', { name: 'Show the answer' }).click();
 await page.screenshot({ path: `${shots}/phone-review.png`, fullPage: true });
+await page.goto(BASE + '/search?q=week%202');
+await page.locator('.result').first().waitFor();
+await page.screenshot({ path: `${shots}/phone-search.png` });
+ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the menu fits on a phone');
 
 ok(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close();
