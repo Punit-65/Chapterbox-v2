@@ -5,6 +5,8 @@
 import { Fragment, useMemo, useState } from 'react';
 import { MEALS } from '@/lib/coach/schedule';
 import { coachOff } from '@/lib/coach/session';
+import { brainOf } from '@/lib/ml';
+import { useBrain } from './Coach';
 import {
   addRule, begin, BLOCKS, BREAKS, collect, dayTargets, freeByDay, GAP_MIN, hm, LONG_BREAKS, LONG_EVERY, ORDER_LABEL, PACE_LABEL, preview,
   PRESETS, PRIO_LABEL, problems, REVIEWS, saveSetup, SELF_MIN, SLEEP_MODES, sleepLists, STEPS, viewOf, WHEN, WHOLE, type Draft, type SetupSettings,
@@ -350,7 +352,8 @@ function StepStyle({ d, set }: StepProps) {
 function PlanPreview({ x }: { x: SetupSettings }) {
   const { store, rev } = useStore();
   const key = JSON.stringify(x);
-  const p = useMemo(() => preview(store, x, new Date()), [key, rev]); // eslint-disable-line react-hooks/exhaustive-deps
+  const brain = useBrain();
+  const p = useMemo(() => preview(store, x, new Date(), brain), [key, rev, brain]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       {p.first ? (
@@ -392,7 +395,7 @@ export default function CoachSetup({ onDone }: { onDone: () => void }) {
 
   const save = () => {
     let msg = '';
-    update((s) => void (msg = saveSetup(s, collect(s, d))));
+    update((s) => void (msg = saveSetup(s, collect(s, d), new Date(), brainOf(s))));
     toast(msg);
     onDone();
   };

@@ -7,6 +7,7 @@ import Page from '@/components/Page';
 import { DailyBox, IdeasBox, TodayBox } from '@/components/StudyCoach';
 import { coachOn } from '@/lib/coach/schedule';
 import { deleteOwner, replanIfOn } from '@/lib/coach/session';
+import { brainOf } from '@/lib/ml';
 import { useStore } from '@/components/StoreProvider';
 import { allCards, cardsCsv, cardsFor, dueCards, type Card } from '@/lib/cards';
 import {
@@ -278,7 +279,7 @@ function AddMaterial({ open }: { open: boolean }) {
         const subs = ((s.settings.coach ??= {}).subjects ??= {});
         subs[ownerKey(o)] = { ...(subs[ownerKey(o)] || {}), due };
       }
-      replanIfOn(s);
+      replanIfOn(s, new Date(), brainOf(s));
     }, { toast: `📖 Added ${title.trim()}` + (on ? ': the coach plans it from now' : '') });
     setTitle('');
     setText('');
@@ -380,7 +381,7 @@ function TopicRowView({ c, v, busy }: { c: Course; v: Video; busy: boolean }) {
     <div className="topic">
       <div className="row">
         <button className={`tick${done ? ' on' : ''}`} aria-label={done ? 'Not done after all' : 'Mark done'}
-          onClick={() => update((s) => setDone(s, v, p, !done, today(s)), { toast: done ? 'Unticked' : `✓ ${v.title}` })}>
+          onClick={() => update((s) => setDone(s, v, p, !done, today(s), (x, y) => brainOf(s).difficulty(s, x, y)), { toast: done ? 'Unticked' : `✓ ${v.title}` })}>
           {done ? '✓' : ''}
         </button>
         <div className="grow">
@@ -431,7 +432,7 @@ function EditMaterial({ c, vids, onDone }: { c: Course; vids: Video[]; onDone: (
       cc.title = (title.trim() || cc.title).slice(0, 120);
       cc.type = mtype;
       Object.assign(res, updateMaterial(s, cc, rows, Date.now()));
-      replanIfOn(s);
+      replanIfOn(s, new Date(), brainOf(s));
     });
     toast('💾 Saved' + (res.added ? ` · ${res.added} added` : '') + (res.removed ? ` · ${res.removed} removed` : ''));
     onDone();
@@ -474,7 +475,7 @@ function EditMaterial({ c, vids, onDone }: { c: Course; vids: Video[]; onDone: (
         ) : (
           <>
             <span className="small">Delete “{c.title}” and its topics? Your study time stays in your history.</span>
-            <button className="danger" onClick={() => update((s) => deleteOwner(s, c), { toast: '🗑 Deleted' })}>Yes, delete it</button>
+            <button className="danger" onClick={() => update((s) => deleteOwner(s, c, new Date(), brainOf(s)), { toast: '🗑 Deleted' })}>Yes, delete it</button>
             <button onClick={() => setSure(false)}>Keep it</button>
           </>
         )}

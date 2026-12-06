@@ -146,7 +146,10 @@ export const sleepHours = (sl: Sleep, d: number) => (sl.wake[(d + 1) % 7] + 1440
  *  the small hours still belong to the day before, like on the website and in the Python app. */
 export function studyClock(s: Store, now = new Date()): [string, number] {
   const n = localNow(tzOf(s), now);
-  let k = dayKey(n.y, n.m, n.d), m = n.min;
+  return studyClockAt(s, dayKey(n.y, n.m, n.d), n.min);
+}
+/** studyClock for a time already on your own clock: date k, m minutes after its midnight. */
+export function studyClockAt(s: Store, k: string, m: number): [string, number] {
   const sl = sleepOf(s);
   if (sl) {
     const yb = sl.bed[dow(addDays(k, -1))];
@@ -389,10 +392,10 @@ function creditSelfTime(s: Store, k: string, secs: number, key: string) {
 /** Tick or untick a part. Ticking counts what you hadn't watched of it yet as studied today (a topic of your own
  *  material: its time estimate as self study), and plans its 🔁 spaced reviews if it needs them. While the ⏱ timer
  *  runs, the timer counts the time instead. */
-export function setDone(s: Store, v: Video, p: Part, done: boolean, k: string) {
+export function setDone(s: Store, v: Video, p: Part, done: boolean, k: string, diff: (v: Video, p: Part) => number = (x, y) => difficulty(s, x, y)) {
   if (done && !v.done[p.key]) {
     v.done[p.key] = true;
-    scheduleReview(s, v, p.key, reviewKind(v, p.key, difficulty(s, v, p)), k);
+    scheduleReview(s, v, p.key, reviewKind(v, p.key, diff(v, p)), k);
     const run = s.py?.run;
     const inRun = !!run && (run.units || []).some((u: any) => u.vid === v.id && String(u.key) === p.key);
     if (!inRun) {
@@ -457,7 +460,7 @@ const PRACTICE_RE = words(
     'solutions?|pyqs?|tests?|worksheet',
 );
 const NUMBERED = new RegExp(`(?<!${WORD})(?:problem|question|q|exercise|homework|hw|example)\\s*#?\\s*(\\d+)`, 'iu');
-const PLAIN_PART = /^(Whole video|Full video|Part \d+( of \d+)?)$/;
+export const PLAIN_PART = /^(Whole video|Full video|Part \d+( of \d+)?)$/;
 
 /** 1 = very easy … 5 = very hard for each part of a subject (keys "videoId:partKey"): your own rating first, then
  *  words in the title, its length and its place in the course. useRatings false: the title rules alone. */
@@ -524,8 +527,8 @@ export function orderItems(s: Store, o: Owner, items: Item[], mode: string, diff
   for (const g of groups) out.push(...g.items.filter((x) => !prac(x)), ...g.items.filter(prac).sort(byScore));
   return out;
 }
-/** How hard a part looks (1 … 5). The Streamlit app also learns from your ratings once you have rated 4 or more;
- *  until that comes here (🤖 Insights), this is the rules alone, which is what the app uses before that. */
+/** How hard a part looks (1 … 5) by the title rules and your own ratings. Pages pass what the 🤖 models learned
+ *  instead (lib/ml.ts: they also learn from your ratings once you have rated 4 or more). */
 export const difficulty = (s: Store, v: Video, p: Part) => ruleDifficulty(s, ownerOf(s, v))[`${v.id}:${p.key}`] ?? 2.5;
 
 // ---------------- 🔁 spaced review (the website's intervals) ----------------
@@ -597,14 +600,16 @@ export function rate(s: Store, v: Video, p: Part, r: number, today: string) {
 
 /** ⭐ Your revise list. A part you already finished gets its spaced reviews from the star (or loses the ones it only had
  *  because of it); reviews already under way stay as they are. Returns the days to the first review if one was planned. */
-export function toggleStar(s: Store, v: Video, p: Part, today: string): { on: boolean; days: number | null } {
+export function toggleStar(
+  s: Store, v: Video, p: Part, today: string, diff: (v: Video, p: Part) => number = (x, y) => difficulty(s, x, y),
+): { on: boolean; days: number | null } {
   const stars: Record<string, boolean> = (v.stars ??= {});
   const on = !stars[p.key];
   if (on) stars[p.key] = true;
   else delete stars[p.key];
   let days: number | null = null;
   if (v.done[p.key] && s.settings?.revise !== false) {
-    const kind = reviewKind(v, p.key, difficulty(s, v, p));
+    const kind = reviewKind(v, p.key, diff(v, p));
     if ((v.rev?.[p.key]?.k ?? null) !== kind) {
       scheduleReview(s, v, p.key, kind, today);
       if (kind) days = REV[kind][0];
