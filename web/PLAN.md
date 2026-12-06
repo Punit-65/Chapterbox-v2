@@ -28,9 +28,12 @@ Choices (guesses are marked):
   until 🤖 Insights' model comes in phase 3 (the Streamlit app also learns from your ratings once you have 4), and
   reviews planned before you switch spaced review off wait until it's on again instead of still showing up
 - ✅ 🔎 Search (checked against the Streamlit app's search in `tests/search.test.ts`)
+- ✅ 👥 Friends: groups, invite codes and the board, on the same Supabase tables the Streamlit app uses (so friends on
+  either app see each other), checked against the Streamlit app's board in `tests/social.test.ts` and in a browser
+  against a pretend Supabase (`e2e/cloud.mjs`). Sharing starts only when you press 👥 Start. Found on the way and fixed
+  in both apps: your numbers went up as an "insert or update" without your name, which Postgres refuses even when your
+  row is there (it checks required fields first), so they now go up as an update of your row
 - ❓ confusing moments, Home's to-dos and 🎯 D-days, ⛶ focus timer, 📆 study calendar
-- 👥 Friends: groups, invite codes and the board, on the same Supabase tables the Streamlit app uses
-  (so friends on either app see each other)
 
 ## Phase 3: the planner and the models
 - 🧭 Coach: the 5-step setup and the planner (`chapterbox/coach/`, about 1,000 lines of Python to port with its tests)

@@ -162,9 +162,15 @@ class Client:
         return rows[0] if rows else None
 
     def save_profile(self, fields: dict):
-        """Your row (made the first time). Only your own row can be written: the database checks."""
+        """Makes or changes your row. It must have your name: the database checks a row's required fields before it looks
+        for the one you already have. Only your own row can be written: the database checks that too."""
         self._call('POST', 'profiles', {'on_conflict': 'id'}, {**fields, 'id': self.uid, 'updated_at': _iso(self.clock())},
                    prefer='resolution=merge-duplicates,return=minimal', doing='Saving your profile')
+
+    def share_card(self, card: dict):
+        """Your numbers, into the row you already have (nothing happens if you have none)."""
+        self._call('PATCH', 'profiles', {'id': f'eq.{self.uid}'}, {**card, 'updated_at': _iso(self.clock())},
+                   prefer='return=minimal', doing='Saving your profile')
 
     def save_days(self, days: dict[str, float]):
         if days:

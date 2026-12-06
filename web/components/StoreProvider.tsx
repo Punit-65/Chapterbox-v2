@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { type Store } from '@/lib/model';
 import { cloudOn, supabase } from '@/lib/supabase';
 import { BrowserPlace, CloudPlace, forgetCopy, type Place } from '@/lib/sync';
+import FriendsSync from './FriendsSync';
 import SignIn from './SignIn';
 
 type SaveState = 'saved' | 'waiting' | 'saving' | 'error';
@@ -226,6 +227,7 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
   return (
     <StoreCtx.Provider value={value}>
       {children}
+      {session && <FriendsSync />}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </StoreCtx.Provider>
   );

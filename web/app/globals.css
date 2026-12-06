@@ -53,8 +53,8 @@ label.row { color: var(--muted); }
 .nav .links a.on, .nav .links a:hover { color: var(--text); background: var(--panel2); }
 .nav .save { font-size: .8rem; color: var(--muted); white-space: nowrap; }
 .nav .save.error { color: #ff8a80; }
-@media (max-width: 900px) { .nav .brand { display: none; } }
-@media (max-width: 760px) {
+@media (max-width: 1000px) { .nav .brand { display: none; } }
+@media (max-width: 840px) {
   .nav { gap: .5rem; padding: .5rem .6rem; }
   .nav .links .name { display: none; }
   .nav .links a { font-size: 1.2rem; padding: .3rem .6rem; }
@@ -163,3 +163,12 @@ details.flash[open] summary { margin-bottom: .4rem; }
 /* 🔎 search */
 .result .snippet { margin-top: .5rem; color: #c9cdd8; overflow-wrap: anywhere; }
 .result details { margin-top: .4rem; }
+
+/* 👥 friends */
+.board { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .7rem; margin: .4rem 0; }
+.board .tile { margin: 0; }
+.board .tile.me { border-color: #3a5a8a; }
+.big-clock { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; margin: .2rem 0; }
+.code { font: 600 1.2rem ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: .35rem .7rem; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
+@media (max-width: 640px) { .two { grid-template-columns: 1fr; } }

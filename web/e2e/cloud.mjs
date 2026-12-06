@@ -1,0 +1,300 @@
+// The site WITH Supabase settings (Google sign-in, your data in your account, 👥 Friends), checked in a browser against a
+// pretend Supabase that lives in this script: nothing real is needed or touched. It signs in as a test person, imports the
+// test backup into "the account", starts 👥 Friends, makes a group, sees a friend on the board, joins and leaves groups,
+// sees a timer go up at once, and signs out.
+// Run: build with the pretend project's settings, serve out/ the way Cloudflare does, then run this:
+//   NEXT_PUBLIC_SUPABASE_URL=https://fakeproj.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_test npx next build
+//   npx wrangler pages dev out --port 3100     (in another terminal)
+//   node e2e/cloud.mjs
+// (then build again without those two settings before npm run e2e or deploying)
+import { createRequire } from 'node:module';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+
+// playwright: from this folder's node_modules, or a global install (NODE_PATH=$(npm root -g))
+const { chromium } = createRequire(import.meta.url)('playwright');
+const BASE = process.env.BASE || 'http://localhost:3100';
+const SB = 'https://fakeproj.supabase.co';
+const backup = path.resolve(import.meta.dirname, '../../tests/data/website_backup.json');
+const shots = path.resolve(import.meta.dirname, 'shots');
+mkdirSync(shots, { recursive: true });
+const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok -', m); };
+const until = async (fn, what, ms = 8000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (await fn()) return ok(true, what);
+  throw new Error('FAILED (waited ' + ms / 1000 + ' s): ' + what);
+};
+
+// ---------------- the pretend Supabase ----------------
+const ME = '11111111-1111-4111-8111-111111111111', ASHA = '22222222-2222-4222-8222-222222222222';
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const EXP = 4102444800; // 2100: the test sign-in never runs out
+const user = { id: ME, aud: 'authenticated', role: 'authenticated', email: 'punit@example.com', user_metadata: { full_name: 'Punit Test' }, app_metadata: { provider: 'google' } };
+const session = {
+  access_token: `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: ME, exp: EXP, aud: 'authenticated', role: 'authenticated', email: user.email })}.dGVzdA`,
+  token_type: 'bearer', expires_in: 3600, expires_at: EXP, refresh_token: 'refresh-test', user,
+};
+const db = { stores: [], profiles: [], daily: [], groups: [], members: [] };
+const writes = []; // every change: [method, table]
+const KEY = { profiles: ['id'], daily: ['user_id', 'day'], stores: ['user_id'] };
+const myGroups = () => db.members.filter((m) => m.user_id === ME).map((m) => m.group_id);
+const mates = () => new Set([ME, ...db.members.filter((m) => myGroups().includes(m.group_id)).map((m) => m.user_id)]);
+// who sees what: the rules in supabase/web.sql and supabase/setup.sql
+const canSee = {
+  stores: (r) => r.user_id === ME,
+  profiles: (r) => mates().has(r.id),
+  daily: (r) => mates().has(r.user_id),
+  groups: (r) => myGroups().includes(r.id),
+  members: (r) => myGroups().includes(r.group_id),
+};
+const err = (status, code, message) => ({ status, body: { code, message, details: null, hint: null } });
+const NOT_FILTERS = new Set(['select', 'order', 'on_conflict', 'columns', 'limit', 'offset']);
+function filters(params) {
+  const tests = [];
+  for (const [k, v] of params) {
+    if (NOT_FILTERS.has(k)) continue;
+    const m = /^(eq|gte|in)\.(.*)$/s.exec(v);
+    if (!m) throw new Error(`pretend Supabase can't filter ${k}=${v}`);
+    const [, op, x] = m;
+    if (op === 'eq') tests.push((r) => String(r[k]) === x);
+    if (op === 'gte') tests.push((r) => String(r[k]) >= x);
+    if (op === 'in') {
+      const set = new Set(x.slice(1, -1).split(',').map((y) => y.replace(/^"|"$/g, '')));
+      tests.push((r) => set.has(String(r[k])));
+    }
+  }
+  return (r) => tests.every((t) => t(r));
+}
+const pick = (r, sel) => (!sel || sel === '*' ? { ...r } : Object.fromEntries(sel.split(',').map((c) => [c.trim(), r[c.trim()]])));
+
+const rpc = {
+  save_store({ p_data, p_version }) {
+    let row = db.stores.find((r) => r.user_id === ME);
+    if (!row) db.stores.push((row = { user_id: ME, data: {}, version: 0 }));
+    if (row.version !== p_version) return { status: 200, body: -1 };
+    row.data = p_data;
+    row.version += 1;
+    return { status: 200, body: row.version };
+  },
+  create_group({ p_name, p_about, p_goal }) {
+    const g = { id: randomUUID(), name: p_name.trim(), about: (p_about || '').trim(), code: randomUUID().slice(0, 8).toUpperCase(), owner: ME, goal: p_goal || 0, created_at: new Date().toISOString() };
+    db.groups.push(g);
+    db.members.push({ group_id: g.id, user_id: ME, joined_at: g.created_at });
+    return { status: 200, body: g };
+  },
+  join_group({ p_code }) {
+    const g = db.groups.find((x) => x.code === String(p_code).trim().toUpperCase());
+    if (!g) return err(400, 'P0001', 'No group with that code');
+    if (!db.members.some((m) => m.group_id === g.id && m.user_id === ME)) db.members.push({ group_id: g.id, user_id: ME, joined_at: new Date().toISOString() });
+    return { status: 200, body: g };
+  },
+};
+
+function table(method, name, params, body, prefer) {
+  const rows = db[name];
+  if (!rows) return err(404, 'PGRST205', `Could not find the table 'public.${name}' in the schema cache`);
+  const where = filters(params);
+  if (method === 'GET') {
+    const out = rows.filter((r) => canSee[name](r) && where(r));
+    const [col, dir] = (params.get('order') || '').split('.');
+    if (col) out.sort((a, b) => (a[col] < b[col] ? -1 : a[col] > b[col] ? 1 : 0) * (dir === 'desc' ? -1 : 1));
+    return { status: 200, body: out.map((r) => pick(r, params.get('select'))) };
+  }
+  writes.push([method, name]);
+  if (method === 'POST') {
+    if (!KEY[name] || !/resolution=merge-duplicates/.test(prefer || '')) return err(403, '42501', `permission denied for table ${name}`);
+    for (const r of [].concat(body)) {
+      // like Postgres: a row's required fields are checked before it looks for the row you already have
+      if (name === 'profiles' && !r.name) return err(400, '23502', 'null value in column "name" of relation "profiles" violates not-null constraint');
+      if ((name === 'profiles' ? r.id : r.user_id) !== ME) return err(403, '42501', `new row violates row-level security policy for table "${name}"`);
+      const have = rows.find((x) => KEY[name].every((k) => String(x[k]) === String(r[k])));
+      if (have) Object.assign(have, r);
+      else rows.push({ ...(name === 'profiles' ? { status: '', tz: 'Asia/Kolkata', day: null, today: 0, goal: 0, streak: 0, since: null } : {}), ...r });
+    }
+    return { status: 201 };
+  }
+  const mine = {
+    PATCH: { profiles: (r) => r.id === ME, daily: (r) => r.user_id === ME, groups: (r) => r.owner === ME },
+    DELETE: { members: (r) => r.user_id === ME || db.groups.some((g) => g.id === r.group_id && g.owner === ME), groups: (r) => r.owner === ME },
+  }[method]?.[name];
+  if (!mine) return err(403, '42501', `permission denied for table ${name}`);
+  const hit = rows.filter((r) => mine(r) && where(r));
+  if (method === 'PATCH') for (const r of hit) Object.assign(r, body);
+  else {
+    db[name] = rows.filter((r) => !hit.includes(r));
+    if (name === 'groups') db.members = db.members.filter((m) => !hit.some((g) => g.id === m.group_id)); // on delete cascade
+  }
+  return { status: 204 };
+}
+
+async function pretendSupabase(route) {
+  const req = route.request(), url = new URL(req.url()), method = req.method(), h = req.headers();
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS', 'access-control-expose-headers': '*' };
+  if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+  const send = ({ status, body }) =>
+    route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json' }, body: body === undefined ? '' : JSON.stringify(body) });
+  const p = url.pathname;
+  if (p === '/auth/v1/user') return send({ status: 200, body: user });
+  if (p === '/auth/v1/token') return send({ status: 200, body: session });
+  if (p === '/auth/v1/logout') return route.fulfill({ status: 204, headers: cors });
+  if (!p.startsWith('/rest/v1/')) return send(err(404, 'PGRST000', 'not here'));
+  if (h.authorization !== `Bearer ${session.access_token}`) return send(err(401, 'PGRST301', 'JWT expired'));
+  const body = req.postData() ? JSON.parse(req.postData()) : undefined;
+  const name = p.slice('/rest/v1/'.length);
+  if (name.startsWith('rpc/')) {
+    const fn = rpc[name.slice(4)];
+    return send(fn ? fn(body) : err(404, 'PGRST202', `Could not find the function public.${name.slice(4)}`));
+  }
+  return send(table(method, name, url.searchParams, body, h.prefer));
+}
+
+// ---------------- the check ----------------
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+await context.route(SB + '/**', pretendSupabase);
+// signed in already (as after "Continue with Google"): the session supabase-js keeps, put there once per tab
+await context.addInitScript(([k, v]) => {
+  try {
+    if (!sessionStorage.getItem('seeded')) {
+      localStorage.setItem(k, v);
+      sessionStorage.setItem('seeded', '1');
+    }
+  } catch {
+    /* a frame without storage */
+  }
+}, ['sb-fakeproj-auth-token', JSON.stringify(session)]);
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+const me = () => db.profiles.find((p) => p.id === ME);
+const dayIn = (tz, ms = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(ms));
+const addDays = (k, n) => new Date(Date.parse(k + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+
+await page.goto(BASE + '/');
+await page.getByText('No courses yet.').waitFor();
+ok(db.stores.length === 0, 'signed in: a new, empty account');
+
+await page.goto(BASE + '/courses');
+await page.locator('input[type=file]').setInputFiles(backup);
+await page.getByText('website_backup.json has 76 lectures').waitFor();
+await page.getByRole('button', { name: 'Import it' }).click();
+await page.getByText('76 lectures added').waitFor();
+await until(() => db.stores[0]?.version >= 1 && db.stores[0].data.videos?.length === 76, 'the import is saved in the account');
+
+// ---- 👥 Friends: nothing is shared until you press Start ----
+await page.goto(BASE + '/friends');
+await page.getByRole('button', { name: '👥 Start' }).waitFor();
+await page.waitForTimeout(1000);
+ok(!writes.some(([, t]) => t === 'profiles' || t === 'daily'), 'nothing is shared before you press Start');
+ok((await page.locator('#fname').inputValue()) === 'Punit Test', 'your Google name is offered');
+await page.locator('#fname').fill('Punit');
+await page.getByRole('button', { name: '👥 Start' }).click();
+await page.getByText("You aren't in a group yet.").waitFor();
+await until(() => me()?.name === 'Punit' && me().day && writes.some(([m, t]) => m === 'PATCH' && t === 'profiles'), 'your profile is made, then your numbers go up into it');
+ok(db.daily.some((d) => d.user_id === ME && d.day === me().day), 'your days go up too');
+ok(!errors.length, 'no errors so far');
+
+// ---- make a group ----
+await page.getByLabel('Group name').fill('Night owls');
+await page.getByRole('button', { name: 'Make it' }).click();
+await page.getByText('1 member · 🟢 0 studying now').waitFor();
+const g = db.groups[0];
+ok(g?.name === 'Night owls' && g.owner === ME, 'group made');
+ok((await page.locator('.tile.me').innerText()).includes('Punit (you)'), 'you are on its board');
+
+// ---- a friend joins: she studied more today and is studying right now ----
+const k = dayIn('Asia/Kolkata');
+db.profiles.push({ id: ASHA, name: 'Asha', status: 'Boards in 40 days 💪', tz: 'Asia/Kolkata', day: k, today: 5400, goal: 7200, streak: 6,
+  since: new Date(Date.now() - 602_000).toISOString(), updated_at: new Date().toISOString() });
+db.members.push({ group_id: g.id, user_id: ASHA, joined_at: new Date().toISOString() });
+for (let i = 1; i <= 10; i++) db.daily.push({ user_id: ASHA, day: addDays(k, -i), secs: 3600 });
+db.daily.push({ user_id: ASHA, day: k, secs: 5400 });
+await page.getByTitle('Refresh now').click();
+await page.getByText('2 members · 🟢 1 studying now').waitFor();
+const top = page.locator('.tile').first();
+const t1 = await top.innerText();
+ok(t1.includes('🥇') && t1.includes('Asha') && t1.includes('studying now') && t1.includes('Boards in 40 days'), 'Asha is first, studying now, with her status');
+ok(/1:40:\d\d/.test(t1) && t1.includes('of 2h 0m'), 'her time today counts the timer she is running (1:30 + 10 min), against her 2 h goal');
+await page.waitForTimeout(1500);
+ok((await top.locator('.big-clock').innerText()) !== /\d+:\d\d:\d\d/.exec(t1)[0], 'her clock keeps ticking');
+const before = (Date.parse(k + 'T00:00:00Z') / 864e5 + 3) % 7; // days of this week before today (weeks start on Monday)
+await page.getByRole('button', { name: 'This week' }).click();
+await until(async () => (await top.locator('.big-clock').innerText()).startsWith(`${before + 1}:40:`), `this week: ${before} earlier day(s) of hers added`);
+const dom = +k.slice(8) - 1;
+await page.getByRole('button', { name: 'This month' }).click();
+await until(async () => (await top.locator('.big-clock').innerText()).startsWith(`${Math.min(dom, 10) + 1}:40:`), 'this month too');
+await page.getByRole('button', { name: 'Today', exact: true }).click();
+await page.screenshot({ path: `${shots}/friends.png`, fullPage: true });
+
+// ---- the group's settings (you own it) ----
+const box = page.locator('details', { has: page.locator('code.code') });
+await box.locator('summary').click();
+ok((await box.locator('code.code').innerText()) === g.code, 'its invite code is shown');
+await box.getByLabel('Name', { exact: true }).fill('Night owls 2');
+await box.getByRole('button', { name: '💾 Save' }).click();
+await page.getByText('ℹ️ Night owls 2: invite code, settings').waitFor();
+ok(db.groups[0].name === 'Night owls 2', 'renamed');
+
+// ---- join a friend's group with its code, then leave it ----
+db.groups.push({ id: randomUUID(), name: "Asha's group", about: 'Mornings only', code: 'ASHA2026', owner: ASHA, goal: 0, created_at: new Date().toISOString() });
+const g2 = db.groups[1];
+db.members.push({ group_id: g2.id, user_id: ASHA, joined_at: new Date().toISOString() });
+await page.getByText('➕ Make a group or join one').click();
+await page.getByLabel('Invite code').fill('NOPE1234');
+await page.getByRole('button', { name: 'Join', exact: true }).click();
+await page.getByText('No group with that code').waitFor();
+ok(true, 'a wrong code says so');
+await page.getByLabel('Invite code').fill(' asha2026 ');
+await page.getByRole('button', { name: 'Join', exact: true }).click();
+await page.getByText("ℹ️ Asha's group: invite code, leave").waitFor();
+ok(await page.getByRole('button', { name: "Asha's group" }).count() === 1, 'joined: a tab for each group, the new one open');
+await page.getByText("ℹ️ Asha's group: invite code, leave").click();
+await page.getByRole('button', { name: '🚪 Leave this group…' }).click();
+await page.getByRole('button', { name: 'Leave', exact: true }).click();
+await page.getByText('ℹ️ Night owls 2: invite code, settings').waitFor();
+ok(!db.members.some((m) => m.group_id === g2.id && m.user_id === ME) && !(await page.getByRole('button', { name: "Asha's group" }).count()), 'left it');
+
+// ---- phone ----
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(300);
+ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the board fits on a phone');
+await page.screenshot({ path: `${shots}/friends-phone.png`, fullPage: true });
+await page.setViewportSize({ width: 1280, height: 860 });
+
+// ---- take someone out (you own the group) ----
+await page.getByText('ℹ️ Night owls 2: invite code, settings').click();
+await box.locator('select').selectOption({ label: 'Asha' });
+await box.getByRole('button', { name: 'Take out' }).click();
+await page.getByText('1 member · 🟢 0 studying now').waitFor();
+ok(!db.members.some((m) => m.group_id === g.id && m.user_id === ASHA), 'Asha taken out, and off the board at once');
+
+// ---- a timer you start goes up at once, and so does stopping it ----
+await page.goto(BASE + '/study');
+await page.getByRole('button', { name: '▶ Start' }).click();
+await until(() => me()?.since, 'starting a timer goes up at once');
+await page.goto(BASE + '/friends');
+await page.locator('.tile.me', { hasText: 'studying now' }).waitFor();
+ok((await page.locator('.card h3').first().innerText()).startsWith('🟢'), 'you show as studying now');
+await page.getByRole('button', { name: '✕ Cancel' }).click();
+await page.getByRole('button', { name: 'Yes', exact: true }).click();
+await until(() => me()?.since === null, 'stopping it goes up at once too');
+
+// ---- delete the group ----
+await page.getByText('ℹ️ Night owls 2: invite code, settings').click();
+await page.getByRole('button', { name: '🗑 Delete this group…' }).click();
+await page.getByRole('button', { name: 'Yes, delete it' }).click();
+await page.getByText("You aren't in a group yet.").waitFor();
+ok(!db.groups.some((x) => x.id === g.id) && !db.members.some((m) => m.group_id === g.id), 'group deleted');
+
+// ---- your data comes back from the account; signing out leaves nothing behind ----
+await page.goto(BASE + '/');
+await page.getByText('Your subjects').waitFor();
+ok(true, 'after a reload your courses come back from the account');
+await page.goto(BASE + '/settings');
+await page.getByRole('button', { name: 'Sign out' }).click();
+await page.getByText('Continue with Google').waitFor();
+const left = await page.evaluate(() => Object.keys(localStorage));
+ok(!left.some((x) => x.startsWith('chapterbox:') || x.startsWith('sb-')), 'signed out: none of your data is left in this browser');
+ok(!errors.length, 'no errors on the page' + (errors.length ? ': ' + errors.join(' | ') : ''));
+await browser.close();
+console.log('cloud check passed');
