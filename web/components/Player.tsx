@@ -29,6 +29,9 @@ function loadApi(): Promise<any> {
 /** After a new chapter is loaded, the player can report the old one's time for a moment: wait this long first. */
 const SETTLE_MS = 1500;
 
+/** What the page can ask the player: where it is now (null until the chapter is really playing), and to jump. */
+export type PlayerControl = { now: () => number | null; seek: (secs: number) => void };
+
 type Props = {
   ytId: string;
   start: number;
@@ -39,9 +42,10 @@ type Props = {
   /** seconds into the chapter, about every second while it plays */
   onTime: (secs: number) => void;
   onEnd: () => void;
+  control?: { current: PlayerControl | null };
 };
 
-export default function Player({ ytId, start, end, nonce, autoplay, onTime, onEnd }: Props) {
+export default function Player({ ytId, start, end, nonce, autoplay, onTime, onEnd, control }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const player = useRef<any>(null);
   const cur = useRef({ ytId, start, end, at: 0 });
@@ -101,9 +105,26 @@ export default function Player({ ytId, start, end, nonce, autoplay, onTime, onEn
         cb.current.onEnd();
       }
     }, 1000);
+    if (control)
+      control.current = {
+        now: () => {
+          const p = player.current;
+          if (!p?.getCurrentTime) return null;
+          const t = p.getCurrentTime() as number;
+          return settled(p, t) ? t : null;
+        },
+        seek: (secs: number) => {
+          const p = player.current;
+          if (!p?.seekTo) return;
+          ended.current = false; // back inside the chapter: its end counts again
+          p.seekTo(secs, true);
+          p.playVideo?.();
+        },
+      };
     return () => {
       dead = true;
       clearInterval(tick);
+      if (control) control.current = null;
       player.current?.destroy?.();
       player.current = null;
     };

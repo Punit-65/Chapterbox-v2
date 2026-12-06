@@ -53,6 +53,18 @@ export default function Settings() {
       </div>
 
       <div className="card">
+        <h3 style={{ marginTop: 0 }}>🎯 Daily goal</h3>
+        {store.settings?.coach?.on ? (
+          <p className="small muted">The 🧭 coach is on in your data, so it sets each day&apos;s goal (in the ChapterBox Streamlit app for now).</p>
+        ) : (
+          <>
+            <p className="small muted">How long you want to study each day. Home shows how far you are, and ✓ marks the days you made it in the calendar.</p>
+            <GoalBox />
+          </>
+        )}
+      </div>
+
+      <div className="card">
         <h3 style={{ marginTop: 0 }}>🔁 Spaced review</h3>
         <p className="small muted">
           Chapters you rate 😵 Hard (or star ☆ Revise) come back for a quick review after 1, 3, 7, 16 and 35 days; ones you rate
@@ -73,5 +85,24 @@ export default function Settings() {
         </p>
       </div>
     </Page>
+  );
+}
+
+/** Minutes a day: saved as you type once it's a sensible number (10 minutes to 16 hours). */
+function GoalBox() {
+  const { store, update } = useStore();
+  const saved = Math.trunc(+store.settings?.goal || 60);
+  const [text, setText] = useState(String(saved));
+  return (
+    <label className="row" style={{ color: 'var(--text)' }}>
+      <input type="number" min={10} max={960} step={5} value={text} aria-label="Daily goal in minutes"
+        onChange={(e) => {
+          setText(e.target.value);
+          const n = Math.round(+e.target.value);
+          if (e.target.value && n >= 10 && n <= 960) update((s) => void (s.settings.goal = n), { delay: 1500 });
+        }}
+        onBlur={() => setText(String(saved))} />
+      minutes a day
+    </label>
   );
 }

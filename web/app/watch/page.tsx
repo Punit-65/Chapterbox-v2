@@ -4,9 +4,10 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import CardsPanel from '@/components/CardsPanel';
 import Page from '@/components/Page';
-import Player from '@/components/Player';
+import Player, { type PlayerControl } from '@/components/Player';
 import { useStore } from '@/components/StoreProvider';
 import { cardsFor } from '@/lib/cards';
+import { addDoubt, doubtNote, doubtsIn, hasOpenDoubts, sameDoubt, setDoubtNote, type Doubt } from '@/lib/home';
 import {
   autoNext, findOwner, fmt, ownerKey, partName, ownerOf, ownerVideos, parts, progress, rate, resume, setDone, today, toggleStar, watched,
   ytOwners, type Part, type Video,
@@ -36,6 +37,7 @@ function Watch() {
   };
   const [sel, setSel] = useState<Sel | null>(initial);
   const [filter, setFilter] = useState<'all' | 'todo'>('all');
+  const control = useRef<PlayerControl | null>(null);
 
   const v = sel ? store.videos.find((x) => x.id === sel.vid) : undefined;
   const ps = v ? parts(store, v) : [];
@@ -116,6 +118,17 @@ function Watch() {
     toast((res.on ? '⭐ Added to your revise list' : '☆ Removed from your revise list') +
       (res.days ? `. It comes back for a review in ${res.days} day${res.days > 1 ? 's' : ''}` : ''));
   };
+  /** ❓ Confused here: mark this moment, to come back to it. */
+  const confused = () => {
+    const t = control.current?.now();
+    if (t == null) return toast('❓ Play the video first, then press ❓ when something doesn’t click');
+    let d: Doubt | null = null;
+    update((s) => {
+      const vv = s.videos.find((x) => x.id === v.id);
+      if (vv) d = addDoubt(vv, t, Date.now());
+    });
+    toast(d ? `❓ Marked ${fmt(t - p.start)}. Write what confused you under ❓ Confusing moments` : '❓ Already marked here');
+  };
   const reviewsOn = store.settings?.revise !== false;
   const nCards = cardsFor(store, v, p.key).length;
   const pr = progress(store, owner);
@@ -124,7 +137,7 @@ function Watch() {
     <Page wide>
       <div className="watch">
         <div className="main">
-          <Player ytId={v.ytId} start={p.start} end={p.end} nonce={sel!.nonce} autoplay={sel!.play} onTime={onTime} onEnd={onEnd} />
+          <Player ytId={v.ytId} start={p.start} end={p.end} nonce={sel!.nonce} autoplay={sel!.play} onTime={onTime} onEnd={onEnd} control={control} />
           <h1 style={{ marginTop: '.8rem', fontSize: '1.25rem' }}>{partName(v, p)}</h1>
           <p className="muted small">
             {partName(v, p) !== v.title && `${v.title} · `}{fmt(p.start)}{p.end ? ` – ${fmt(p.end)}` : ''}
@@ -138,6 +151,7 @@ function Watch() {
               {v.done[p.key] ? 'Next ⏭' : '✓ Done, next'}
             </button>
             <button disabled={!next} onClick={() => next && go(next.vid, next.idx)} title="Shift+N">Skip ⏭</button>
+            <button onClick={confused} title="Confused here? Mark this moment and come back to it">❓ Confused</button>
             <button className={v.stars?.[p.key] ? 'starred' : ''} onClick={star}
               title="Your revise list: a starred chapter comes back for spaced reviews after you finish it">
               {v.stars?.[p.key] ? '★ Revise' : '☆ Revise'}
@@ -170,6 +184,7 @@ function Watch() {
           )}
         </div>
         <div className="notes">
+          <Doubts key={`d|${v.id}|${p.key}`} v={v} p={p} what={ps.length > 1 ? 'chapter' : 'video'} onJump={(t) => control.current?.seek(t)} />
           <Notes key={`${v.id}|${p.key}`} v={v} p={p} />
           <details className="card flash">
             <summary>🃏 Flashcards for this {ps.length > 1 ? 'chapter' : 'video'}{nCards ? ` (${nCards})` : ''}</summary>
@@ -207,7 +222,11 @@ function Watch() {
                       <button className={`tick${done ? ' on' : ''}`} aria-label={done ? 'Untick' : 'Tick'} onClick={(e) => { e.stopPropagation(); toggle(vv, pp); }}>
                         {done ? '✓' : ''}
                       </button>
-                      <span className="t">{pp.title}{vv.stars?.[pp.key] ? <span className="star" title="On your revise list"> ★</span> : null}</span>
+                      <span className="t">
+                        {pp.title}
+                        {vv.stars?.[pp.key] ? <span className="star" title="On your revise list"> ★</span> : null}
+                        {hasOpenDoubts(vv, pp) ? <span title="Confusing moments to clear up"> ❓</span> : null}
+                      </span>
                       <span className="len">{pp.len ? fmt(pp.len) : ''}</span>
                     </div>
                   );
@@ -218,6 +237,49 @@ function Watch() {
         </aside>
       </div>
     </Page>
+  );
+}
+
+/** ❓ Confusing moments in this chapter: jump back to each one, say what was confusing, clear it or delete it. */
+function Doubts({ v, p, what, onJump }: { v: Video; p: Part; what: string; onJump: (secs: number) => void }) {
+  const { update } = useStore();
+  const ds = doubtsIn(v, p);
+  const open = ds.filter((d) => !d.ok);
+  /** change a mark in the store (found again by its id: the store may hold a newer copy of the video) */
+  const change = (d: Doubt, fn: (dd: Doubt, vv: Video) => void, toast?: string) =>
+    update((s) => {
+      const vv = s.videos.find((x) => x.id === v.id);
+      const dd = vv && (Array.isArray(vv.doubts) ? vv.doubts : []).find((z: Doubt) => sameDoubt(z, d));
+      if (vv && dd) fn(dd, vv);
+    }, { toast });
+  return (
+    <details className="card doubts" open={open.length > 0}>
+      <summary>❓ Confusing moments in this {what}{open.length ? ` (${open.length})` : ''}</summary>
+      {!ds.length && (
+        <p className="muted small">Press ❓ Confused under the video the moment something doesn&apos;t click. It shows up here so you can come back to it.</p>
+      )}
+      {[...open, ...ds.filter((d) => d.ok)].map((d, i) => {
+        const rel = Math.max(0, (d.t || 0) - p.start);
+        return (
+          <div className={`doubt${d.ok ? ' ok' : ''}`} key={d.id || `t${d.t}-${i}`}>
+            <button title="Jump back to this moment" onClick={() => onJump(p.start + Math.max(0, Math.trunc(rel) - 5))}>⏱ {fmt(rel)}</button>
+            <input type="text" defaultValue={doubtNote(d)} disabled={!!d.ok} maxLength={200} aria-label="What was confusing?"
+              placeholder="What was confusing? (Enter to save)"
+              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+              onBlur={(e) => {
+                const t = e.target.value.trim();
+                if (t !== doubtNote(d)) change(d, (dd) => setDoubtNote(dd, t), '📝 Saved');
+              }} />
+            <button title={d.ok ? 'Put it back in the queue' : 'It makes sense now: clear it'}
+              onClick={() => change(d, (dd) => void (dd.ok = dd.ok ? 0 : Date.now()), d.ok ? '↩ Back in the queue' : '✓ Cleared. Nice!')}>
+              {d.ok ? '↩' : '✓'}
+            </button>
+            <button title="Delete this mark" aria-label="Delete this mark"
+              onClick={() => change(d, (dd, vv) => void (vv.doubts = vv.doubts.filter((z: Doubt) => z !== dd)), '🗑 Deleted')}>🗑</button>
+          </div>
+        );
+      })}
+    </details>
   );
 }
 

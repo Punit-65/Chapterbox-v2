@@ -172,3 +172,76 @@ details.flash[open] summary { margin-bottom: .4rem; }
 .code { font: 600 1.2rem ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: .35rem .7rem; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
 @media (max-width: 640px) { .two { grid-template-columns: 1fr; } }
+
+/* ❓ confusing moments */
+details.doubts summary { cursor: pointer; }
+.doubt { display: flex; gap: .4rem; align-items: center; padding: .35rem 0; border-top: 1px solid var(--line); }
+.doubt:first-of-type { border-top: 0; }
+.doubt input { flex: 1; min-width: 0; }
+.doubt button { padding: .35rem .6rem; flex: none; font-variant-numeric: tabular-nums; }
+.doubt.ok input { text-decoration: line-through; opacity: .6; }
+
+/* 🏠 Home: hello, 🎯 D-days, today's clock, tasks */
+.hello { display: flex; gap: .6rem 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: .2rem; }
+.ddays { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.dd { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: .2rem .7rem; font-size: .85rem; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.dd b { color: var(--accent); margin-right: .2rem; font-variant-numeric: tabular-nums; }
+.dd.mine { border-color: #5a2a27; }
+button.icon { border-radius: 999px; padding: .2rem .7rem; font-size: .9rem; }
+.ddrow { display: flex; gap: .7rem; align-items: center; padding: .25rem 0; }
+.ddrow b { color: var(--accent); min-width: 56px; font-variant-numeric: tabular-nums; }
+.ddf form { margin-top: .4rem; }
+.ddf input[type=date] { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: .4rem .5rem; color-scheme: dark; }
+button.x { background: none; border: 0; color: var(--muted); padding: .2rem .45rem; }
+button.x:hover { color: #ff8a80; }
+.todaybox .bar { margin: .5rem 0 .25rem; height: 8px; border-radius: 4px; }
+.todaybox .bar > i { background: var(--accent); }
+.todaybox .bar.ok > i { background: var(--ok); }
+.task { display: flex; gap: .6rem; align-items: center; padding: .45rem 0; border-bottom: 1px solid var(--line); }
+.task .t { overflow-wrap: anywhere; }
+.task.done .t { color: var(--muted); text-decoration: line-through; }
+.tasks form.add { margin-top: .6rem; flex-wrap: nowrap; }
+.tasks form.add input { flex: 1; min-width: 0; }
+.tasks form.add select { width: auto; max-width: 32%; }
+
+/* 📆 the study calendar (the website's colours) */
+.cal .calnav { gap: .35rem; flex-wrap: nowrap; }
+.cal .calnav b { min-width: 7.5rem; text-align: center; font-size: .9rem; white-space: nowrap; }
+.cal .calnav button, .cal > .row > button { padding: .2rem .55rem; font-size: .85rem; }
+.chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin: .8rem 0; }
+.chips > div { background: var(--panel2); border-radius: 10px; padding: .5rem .65rem; min-width: 0; }
+.chips b { display: block; font-size: 1.15rem; font-weight: 800; line-height: 1.25; }
+.chips b small { font-size: .75rem; color: var(--muted); font-weight: 600; }
+.chips span { font-size: .75rem; color: var(--muted); }
+.cal .wk, .cal .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal .wk { font-size: .7rem; color: var(--muted); text-align: center; margin-bottom: 4px; }
+.cal .day { --c: #222; --t: var(--muted); position: relative; height: 58px; min-width: 0; padding: 4px 6px; border-radius: 8px; background: var(--c); color: var(--t);
+  display: flex; flex-direction: column; justify-content: space-between; }
+.cal .lv1 { --c: #184f95; --t: #fff; }
+.cal .lv2 { --c: #256abf; --t: #fff; }
+.cal .lv3 { --c: #5598e7; --t: #0b0b0b; }
+.cal .lv4 { --c: #86b6ef; --t: #0b0b0b; }
+.cal .lv5 { --c: #b7d3f6; --t: #0b0b0b; }
+.cal .day.today { box-shadow: 0 0 0 2px var(--accent); }
+.cal .day.fut { opacity: .35; }
+.cal .dn { font-size: .7rem; opacity: .85; }
+.cal .dh { font-size: .8rem; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; }
+.cal .dk { position: absolute; top: 3px; right: 6px; font-size: .65rem; font-weight: 800; }
+.cal .leg { display: flex; flex-wrap: wrap; gap: .3rem .8rem; align-items: center; font-size: .72rem; color: var(--muted); margin-top: .7rem; }
+.cal .leg span { display: inline-flex; align-items: center; gap: .3rem; }
+.cal .leg i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid #2f2f2f; display: inline-block; background: var(--c, #222); }
+@media (max-width: 640px) {
+  .chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cal .day { height: 46px; padding: 3px 4px; }
+  .cal .dh { font-size: .65rem; }
+  .cal .calnav b { min-width: 0; }
+}
+
+/* ⛶ focus: the full-screen timer */
+.focus { position: fixed; inset: 0; z-index: 1000; background: #000; color: #f1f1f1; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: .5rem; padding: 1.5rem; text-align: center; }
+.focus .fsub { font-size: 1.2rem; font-weight: 600; color: #ddd; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.focus .fwhat { color: #9a9a9a; font-size: .9rem; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.focus .ftime { font-size: clamp(64px, 19vw, 190px); font-weight: 200; font-variant-numeric: tabular-nums; letter-spacing: 3px; line-height: 1; margin: .9rem 0 .2rem; }
+.focus .ftotal { color: #8a8a8a; font-variant-numeric: tabular-nums; }
+.focus .fseed { color: var(--ok); }

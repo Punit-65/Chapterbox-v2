@@ -13,14 +13,14 @@ The Streamlit app in the folder above keeps working as before. Nothing here chan
 
 | Page | What it does |
 |---|---|
-| 🏠 Home | Today's study time, your streak, reviews and flashcards that are due, every subject with its progress and ▶ Continue, and this week's study time |
-| ▶️ Watch | Plays one chapter at a time (from its start to its end, then the next one by itself), the course's chapters beside it with ✓ ticks, All / To do, ⏮ ⏭ (Shift+P / Shift+N), notes per chapter, 😀😐😵 ratings, ☆ Revise (your revise list), 🃏 flashcards per chapter, ✂️ split a lecture with no chapters |
-| 📖 Self study | Study without a video: a ⏱ timer (with a 🌱 *Just 5 minutes* start) that keeps running on your other devices, your own books, notes, question banks and topic lists (one topic per line, with times like `45m`, `1:15` or pages `p. 12-40`), adding time you already studied, and a log. It counts towards your study time and streak, and the timer shows on every page |
+| 🏠 Home | Like YPT: today's study time ticking (a running timer included) against your daily goal, your streak, 🎯 D-days to count down to (exams, goal dates, and the coach's subject deadlines), today's tasks (your own to-dos; ones not done carry over to the next day), reviews and flashcards that are due, every subject with its progress and ▶ Continue, the 📆 study calendar (a month at a time, ✓ on days you reached your goal) and this week's study time |
+| ▶️ Watch | Plays one chapter at a time (from its start to its end, then the next one by itself), the course's chapters beside it with ✓ ticks, All / To do, ⏮ ⏭ (Shift+P / Shift+N), notes per chapter, ❓ Confused (mark the moment something doesn't click, say what it was, jump back to it later, clear it), 😀😐😵 ratings, ☆ Revise (your revise list), 🃏 flashcards per chapter, ✂️ split a lecture with no chapters |
+| 📖 Self study | Study without a video: a ⏱ timer (with a 🌱 *Just 5 minutes* start) that keeps running on your other devices, your own books, notes, question banks and topic lists (one topic per line, with times like `45m`, `1:15` or pages `p. 12-40`), adding time you already studied, and a log. It counts towards your study time and streak, and the timer shows on every page, with ⛶ Focus for a full-screen timer that keeps the screen on |
 | 🃏 Flashcards and 🔁 reviews | Cards under any chapter or topic: write them, or turn `Q: …` / `A: …` lines and `term :: meaning` in your notes into cards in one click. Practise them (keys: Space, then 1 to 4) on the same schedule as the ChapterBox app, so cards move both ways in a backup, and download them for Anki. Chapters you rate 😵 Hard or star come back for quick reviews after 1, 3, 7, 16 and 35 days (switch it off in ⚙️ Settings) |
 | 🔎 Search | One box for your chapter names, your notes and your flashcards (every word has to be there, in any order), with ▶ Open to go straight to the chapter |
 | 👥 Friends | Study groups like YPT: make a group or join one with its invite code, and a live board of everyone's study time (today, this week, this month), who is studying right now, goals and streaks. The same groups as the Streamlit app's 👥 Friends, so friends on either app see each other. Nothing is shared until you press 👥 Start, and then only your name, a status line, your study time per day, your goal, your streak and whether a timer is running |
 | 📚 Courses | Add a playlist or lecture by its link (needs a YouTube API key, step 5), the 📥 Grab chapters bookmark (no key needed), split lectures into parts, import a backup (adds only, never removes), download a backup |
-| ⚙️ Settings | Your account, where your data is, your time zone, a copy of your data kept in the browser as a safety net |
+| ⚙️ Settings | Your account, where your data is, your time zone, your daily goal, spaced review on or off, a copy of your data kept in the browser as a safety net |
 
 Coming next (still in the Streamlit app for now): 🧭 Coach and 🤖 Insights. See [PLAN.md](PLAN.md).
 
@@ -108,7 +108,7 @@ npm test             # the data model, backups, the 📥 bookmark's format, savi
 npx tsc --noEmit     # types
 npm run build        # the static site in out/
 npx wrangler pages dev out --port 3100 &   # serve it like Cloudflare does (needs wrangler)
-npm run e2e          # a real browser: import, tick, reload, play, the bookmark, flashcards, search (needs Playwright)
+npm run e2e          # a real browser: import, tick, reload, play, ❓, the bookmark, self study, ⛶ focus, Home, flashcards, search (needs Playwright)
 ```
 
 The signed-in site (Google sign-in, saving to your account, 👥 Friends) has its own browser check, against a pretend

@@ -130,6 +130,11 @@ export function mergeBackup(store: Store, data: any): { added: number; updated: 
     const rate = { ...(v.rate || {}), ...(have.rate || {}) };
     const keep: Record<string, any> = { id: have.id, done, notes, reach, rate, chapters: v.chapters.length ? v.chapters : have.chapters };
     for (const f of ['stars', 'rev']) if (v[f] || have[f]) keep[f] = { ...(v[f] || {}), ...(have[f] || {}) }; // a review under way here keeps its progress
+    // ❓ confusing moments: yours stay as they are, and the backup's new ones are added (marks without an id: by their time)
+    const doubts: any[] = Array.isArray(have.doubts) ? [...have.doubts] : [];
+    const seen = (d: any) => doubts.some((z) => isObj(z) && (d.id ? z.id === d.id : !z.id && z.t === d.t));
+    for (const d of Array.isArray(v.doubts) ? v.doubts : []) if (isObj(d) && !seen(d)) doubts.push(d);
+    if (doubts.length || 'doubts' in have || 'doubts' in v) keep.doubts = doubts;
     Object.assign(have, v, keep);
   }
   for (const c of data.courses || []) {
