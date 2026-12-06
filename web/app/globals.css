@@ -238,6 +238,27 @@ table.topics.edit input[type=checkbox] { width: auto; }
 .topic textarea { margin-top: .4rem; }
 .edit { margin-top: .6rem; border-top: 1px solid var(--line); padding-top: .6rem; }
 
+/* 📎 files kept with your material */
+.files { margin-top: .6rem; border-top: 1px solid var(--line); padding-top: .6rem; border-radius: 4px; }
+.files.drag { outline: 2px dashed #5b8def; outline-offset: 4px; }
+.files .pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: .6rem; margin-bottom: .4rem; }
+.files figure { margin: 0; min-width: 0; }
+.files figure img, .files figure .ph { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; background: var(--panel2); }
+.files figure .ph { display: grid; place-items: center; color: var(--muted); font-size: .8rem; }
+.files figcaption { display: flex; align-items: center; gap: .2rem; font-size: .8rem; color: var(--muted); }
+.files .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files .frow { display: flex; align-items: center; gap: .6rem; padding: .4rem 0; border-bottom: 1px solid var(--line); }
+.files .frow a.fname { text-decoration: none; }
+.files .frow a.fname:hover { text-decoration: underline; }
+.files .ficon { flex: none; font-size: .62rem; font-weight: 800; letter-spacing: .04em; color: #fff; background: #b3412f; border-radius: 4px; padding: .15rem .3rem; }
+.files .gone { opacity: .55; }
+.files .sure { display: inline-flex; gap: .3rem; flex: none; }
+.files .sure button { padding: .2rem .55rem; font-size: .8rem; }
+.files .fadd { margin-top: .6rem; }
+.files .info { margin-top: .5rem; }
+.chip { display: inline-flex; align-items: center; gap: .35rem; max-width: 100%; background: var(--panel2); border: 1px solid var(--line); border-radius: 999px;
+  padding: .1rem .2rem .1rem .7rem; font-size: .85rem; overflow-wrap: anywhere; }
+
 /* 🃏 flashcards and 🔁 reviews */
 button.starred { border-color: var(--warn); color: var(--warn); }
 .pre { white-space: pre-wrap; overflow-wrap: anywhere; }

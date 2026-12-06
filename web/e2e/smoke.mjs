@@ -187,6 +187,99 @@ await page.getByText('25m').first().waitFor();
 ok(true, 'the log shows it');
 await page.screenshot({ path: `${shots}/study-log.png`, fullPage: true });
 
+// 📎 PDFs and pictures kept with your material (here, without Supabase, they stay in this browser: IndexedDB)
+const PDF = Buffer.from('%PDF-1.4\n1 0 obj <</Type/Catalog>> endobj\ntrailer <</Root 1 0 R>>\n%%EOF\n');
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+const idbFiles = () => page.evaluate(() => new Promise((ok) => {
+  const r = indexedDB.open('chapterbox-files', 1);
+  r.onsuccess = () => {
+    const q = r.result.transaction('files').objectStore('files').getAllKeys();
+    q.onsuccess = () => ok(q.result.map(String));
+  };
+}));
+await page.getByRole('button', { name: '📚 My material (1)' }).click();
+await page.getByRole('button', { name: 'Files', exact: true }).click();
+await page.getByText('or drop them here · 0 KB of 100 MB used').waitFor();
+// a photo from a phone camera: big, so it's made smaller before it's kept
+const photo = await page.evaluate(async () => {
+  const c = document.createElement('canvas');
+  c.width = 3200;
+  c.height = 2400;
+  const g = c.getContext('2d');
+  const img = g.createImageData(3200, 2400); // grain everywhere, like a photo: it doesn't squeeze small
+  for (let i = 0; i < img.data.length; i += 4) {
+    img.data[i] = (i >> 6) & 255;
+    img.data[i + 1] = Math.random() * 255;
+    img.data[i + 2] = Math.random() * 120;
+    img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.95));
+  const f = new File([b], 'board.jpg', { type: 'image/jpeg' });
+  const dt = new DataTransfer();
+  dt.items.add(new File([new Uint8Array([37, 80, 68, 70, 45])], 'formulas.pdf', { type: 'application/pdf' }));
+  dt.items.add(f);
+  const input = document.querySelector('.files input[type=file]');
+  input.files = dt.files;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  return f.size;
+});
+await page.getByText('📎 Added 2 files.').waitFor();
+await page.locator('.files input[type=file]').setInputFiles([{ name: 'dot.png', mimeType: 'image/png', buffer: PNG }]);
+await page.getByText('📎 Added 1 file.').waitFor();
+await page.waitForTimeout(1000);
+s = await saved();
+const book = s.courses.find((c) => c.title === 'Physics book');
+ok(book.files.map((f) => f.name).join() === 'formulas.pdf,board.jpg,dot.png' && book.files.every((f) => f.path.startsWith(`local/${book.id}/`)),
+  '📎 a PDF and two pictures added to the material, in its own folder');
+const board = book.files.find((f) => f.name === 'board.jpg');
+ok(board.type === 'image/jpeg' && board.size < photo / 2, `the big photo was made smaller before it was kept (${Math.round(photo / 1024)} KB → ${Math.round(board.size / 1024)} KB)`);
+ok(JSON.stringify(await idbFiles()) === JSON.stringify(book.files.map((f) => f.path).sort()), 'the files themselves are in this browser, not in your data');
+ok(!JSON.stringify(s).includes('%PDF'), '…and never in your data or its backups');
+const side = await page.evaluate(async (p) => new Promise((ok) => {
+  const r = indexedDB.open('chapterbox-files', 1);
+  r.onsuccess = () => {
+    const q = r.result.transaction('files').objectStore('files').get(p);
+    q.onsuccess = async () => { const b = await createImageBitmap(q.result); ok(Math.max(b.width, b.height)); };
+  };
+}), board.path);
+ok(side === 2400, 'at most 2400 pixels on its long side');
+await page.waitForFunction(() => [...document.querySelectorAll('.files .pics img')].length === 2 && [...document.querySelectorAll('.files .pics img')].every((i) => i.complete && i.naturalWidth > 0));
+ok((await page.locator('.files .frow a.fname').getAttribute('href')).startsWith('blob:') && (await page.locator('.files .frow a.fname').innerText()) === 'formulas.pdf',
+  'pictures show as small pictures, the PDF as a link that opens it');
+ok((await page.locator('.card', { hasText: 'Physics book' }).first().innerText()).includes('· 3 files'), 'the material says it has 3 files');
+await page.locator('.files input[type=file]').setInputFiles([{ name: 'essay.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: PDF }]);
+await page.getByText('essay.docx: only PDFs and pictures (PNG, JPEG, WebP, GIF) can be added.').waitFor();
+ok(true, 'a Word file is turned away, saying why');
+await page.screenshot({ path: `${shots}/study-files.png`, fullPage: true });
+await page.getByRole('button', { name: 'Delete dot.png' }).click();
+await page.locator('.files .sure').getByRole('button', { name: 'Delete', exact: true }).click();
+await page.getByText('🗑 Deleted dot.png').waitFor();
+await page.waitForTimeout(1000);
+ok((await saved()).courses.find((c) => c.title === 'Physics book').files.length === 2 && (await idbFiles()).length === 2, 'deleting a file takes it off the list and out of the browser');
+
+// material that is only a file: one topic to study, named after it; deleting it deletes its file too
+await page.getByText('➕ Add your own material').click();
+await page.getByPlaceholder('e.g. NCERT Physics Part 1').fill('Formula sheet');
+await page.getByLabel('＋ PDFs or pictures (optional)').setInputFiles([{ name: 'sheet.pdf', mimeType: 'application/pdf', buffer: PDF }]);
+await page.getByText('No topics: it will be one topic to study, “Formula sheet”.').waitFor();
+await page.getByRole('button', { name: '➕ Add it' }).click();
+const sheetBox = page.locator('.card', { hasText: 'Formula sheet' }).last();
+await sheetBox.getByText('0/1 topics').waitFor();
+await sheetBox.getByText('· 1 file').waitFor();
+await page.waitForTimeout(1000);
+s = await saved();
+const sheet = s.courses.find((c) => c.title === 'Formula sheet');
+ok(sheet.files.length === 1 && s.videos.filter((v) => v.course === sheet.id).map((v) => v.title).join() === 'Formula sheet' && (await idbFiles()).length === 3,
+  'a material from just a file: one topic named after it, and the file with it');
+await sheetBox.getByRole('button', { name: '✏️ Edit' }).click();
+await sheetBox.getByRole('button', { name: 'Delete this material…' }).click();
+await sheetBox.getByText('Delete “Formula sheet”, its topics and its 1 file?').waitFor();
+await sheetBox.getByRole('button', { name: 'Yes, delete it' }).click();
+await page.getByText('🗑 Deleted', { exact: true }).waitFor();
+await page.waitForTimeout(1000);
+ok(!(await saved()).courses.some((c) => c.title === 'Formula sheet') && (await idbFiles()).length === 2, 'deleting the material deleted its file too');
+
 // 🏠 Home: 🎯 a D-day, today's tasks, the daily goal and the 📆 study calendar
 const plusDays = (k, n) => new Date(Date.parse(k + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 await page.goto(BASE + '/');

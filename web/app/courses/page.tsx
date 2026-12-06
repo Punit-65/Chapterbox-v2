@@ -188,7 +188,8 @@ function Courses() {
       <div className="card">
         <p className="small">
           Bring your data from the ChapterBox app or website: there, <b>📚 Courses → Download backup</b> (website: <b>⋯ → Export</b>), then pick the file here.
-          Importing only adds: lectures you already have here keep every tick and note.
+          Importing only adds: lectures you already have here keep every tick and note. The PDFs and pictures kept with your
+          own material stay in your account: a backup lists them but doesn&apos;t hold them.
         </p>
         <div className="row">
           <label className="btn" style={{ margin: 0, color: 'var(--text)' }}>

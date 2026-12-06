@@ -12,7 +12,7 @@ type Rule = string[];
 const COUNTERS: Rule[] = [['stats', '*', 's'], ['stats', '*', 'c'], ['stats', '*', 'x'], ['stats', '*', 'o', '*'], ['stats', '*', 'p', '*'], ['stats', '*', 'ss'], ['stats', '*', 'sk', '*']];
 const FARTHEST: Rule[] = [['videos', '*', 'reach', '*'], ['videos', '*', 'wt', '*']];
 const WHOLE: Rule[] = [['py', 'today'], ['py', 'run'], ['py', 'energy'], ['py', 'plans', '*'], ['py', 'account']];
-const BY_ID: Rule[] = [['videos'], ['courses'], ['cards'], ['py', 'sessions'], ['py', 'todos'], ['py', 'ddays']];
+const BY_ID: Rule[] = [['videos'], ['courses'], ['courses', '*', 'files'], ['cards'], ['py', 'sessions'], ['py', 'todos'], ['py', 'ddays']];
 const is = (path: string[], rules: Rule[]) => rules.some((r) => r.length === path.length && r.every((a, i) => a === '*' || a === path[i]));
 /** Equal in content. Key order doesn't count: Postgres (jsonb) hands objects back with their keys in another order. */
 export function deepEqual(a: any, b: any): boolean {
