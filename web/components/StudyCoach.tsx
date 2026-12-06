@@ -27,7 +27,7 @@ export function TodayBox() {
   let first = true; // only the next one gets the big button
   return (
     <div className="card">
-      <b>🧭 Today&apos;s plan for this page</b>
+      <div className="bh">The coach&apos;s plan for today</div>
       {mine.map((x) => {
         const state = sessionState(store, x, t, now);
         const soon = state === 'now' || state === 'next';
@@ -85,7 +85,7 @@ export function IdeasBox({ onReview }: { onReview: (ids: string[]) => void }) {
   };
   return (
     <div className="card ideas">
-      <b>💡 Ideas for your self-study time</b>
+      <div className="bh">Ideas for your self-study time</div>
       {ideas.map((it, i) => {
         const w = String(it.what[0]);
         return (
@@ -118,7 +118,7 @@ export function DailyBox() {
   };
   return (
     <details className="card">
-      <summary>⚙️ Daily self-study time · {cfg.self ? `${fmtMin(cfg.self)} a day` : 'off'}</summary>
+      <summary>Daily self-study time · {cfg.self ? `${fmtMin(cfg.self)} a day` : 'off'}</summary>
       <p className="muted small">
         The coach keeps this much of each study day for your own study and tells you what to do with it. It comes out of your daily study time.
       </p>
@@ -148,7 +148,7 @@ export function DailyBox() {
             );
           })}
         </div>
-        <button className="primary" type="submit">💾 Save</button>
+        <button className="primary" type="submit">Save</button>
       </form>
     </details>
   );

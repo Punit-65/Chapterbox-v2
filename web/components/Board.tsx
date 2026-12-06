@@ -176,8 +176,8 @@ export function CoachBox() {
     return (
       <div className="card row coachbox">
         <p className="grow">
-          🧭 <b>Let the coach plan your days.</b> It fits all your subjects into your real free time, learns your pace and best
-          hours, and fills <b>Today&apos;s tasks</b> for you.
+          <b>Let the coach plan your days.</b> It fits all your subjects into your real free time, learns your pace and best
+          hours, and fills today&apos;s tasks for you.
         </p>
         <Link className="btn primary" href="/coach?setup=1">Set up my coach</Link>
       </div>

@@ -19,12 +19,12 @@ export default function FriendsPage() {
   const { user } = useStore();
   return (
     <Page>
-      <h1>👥 Friends</h1>
+      <h1>Friends</h1>
       {user && supabase() ? (
         <FriendsMain key={user.id} uid={user.id} />
       ) : (
         <div className="card">
-          <p><b>Study with friends, like YPT:</b> groups you join with a code, and a live board of everyone&apos;s study time.</p>
+          <p style={{ marginTop: 0 }}>Study with friends, like YPT: groups you join with a code, and a live board of everyone&apos;s study time.</p>
           <p className="muted small">
             It needs this site&apos;s Supabase settings and Google sign-in (web/README.md, steps 1 to 4). Then everyone signs in with
             Google, and friends on the ChapterBox Streamlit app can be in the same groups.
@@ -101,7 +101,7 @@ function FriendsMain({ uid }: { uid: string }) {
       ) : (
         <>
           {groups.length > 1 && (
-            <div className="tabs big">
+            <div className="tabs">
               {groups.map((x) => <button key={x.id} className={x.id === g?.id ? 'on' : ''} onClick={() => setPick(x.id)}>{x.name}</button>)}
             </div>
           )}
@@ -136,7 +136,8 @@ function Start({ fr, name, onDone }: { fr: Friends; name: string; onDone: (p: Pr
   };
   return (
     <form className="card" onSubmit={go}>
-      <p>Study with your friends: groups, a live board of everyone&apos;s study time, streaks.</p>
+      <div className="bh">Study with your friends</div>
+      <p style={{ marginTop: 0 }}>Groups, a live board of everyone&apos;s study time, streaks.</p>
       <p className="muted small">
         Shared with people in your groups: your name, a status line, your study time per day, your daily goal, your streak and
         whether a timer is running. Never your courses or notes.
@@ -144,7 +145,7 @@ function Start({ fr, name, onDone }: { fr: Friends; name: string; onDone: (p: Pr
       <label htmlFor="fname">Your name (what friends see)</label>
       <input id="fname" type="text" value={n} maxLength={30} onChange={(e) => setN(e.target.value)} />
       {err && <p className="error small">{err}</p>}
-      <button className="primary" style={{ marginTop: '.8rem' }} disabled={busy}>👥 Start</button>
+      <button className="primary" style={{ marginTop: '.8rem' }} disabled={busy}>Start</button>
     </form>
   );
 }
@@ -161,9 +162,9 @@ function You({ me }: { me: Profile }) {
   }, [run]);
   const secs = studied(store.stats[today(store)]) + (run?.start ? Math.max(0, Date.now() / 1000 - run.start) : 0);
   return (
-    <div className="card row">
+    <div className="card row you">
       <div className="grow">
-        <h3 style={{ margin: 0 }}>{run ? '🟢' : '⚪'} {me.name || 'You'}</h3>
+        <h3 style={{ margin: 0 }}><i className={`live${run ? ' on' : ''}`} title={run ? 'Studying now' : 'Not studying'} />{me.name || 'You'}</h3>
         {me.status && <div className="muted small">{me.status}</div>}
       </div>
       <div style={{ textAlign: 'right' }}>
@@ -207,14 +208,14 @@ function GroupView({ fr, g, uid, onChanged }: { fr: Friends; g: Group; uid: stri
         <div className="tabs grow" style={{ marginTop: 0 }}>
           {(Object.keys(PERIODS) as Period[]).map((p) => <button key={p} className={period === p ? 'on' : ''} onClick={() => setPeriod(p)}>{PERIODS[p]}</button>)}
         </div>
-        <button title="Refresh now" onClick={() => void read()}>🔄</button>
+        <button className="x" title="Refresh now" aria-label="Refresh now" onClick={() => void read()}>↻</button>
       </div>
       {err && <p className="error">Couldn&apos;t read the group: {err}</p>}
-      {data && <p className="muted small">{rows.length} member{rows.length !== 1 ? 's' : ''} · 🟢 {on} studying now</p>}
+      {data && <p className="muted small">{rows.length} member{rows.length !== 1 ? 's' : ''} · {on} studying now</p>}
       <div className="board">
         {rows.map((r, i) => (
           <div className={`card tile${r.me ? ' me' : ''}`} key={r.id}>
-            <div>{['🥇', '🥈', '🥉'][i] ?? `${i + 1}.`} {r.studying ? '🟢' : '⚪'} <b>{r.name}</b>{r.me ? ' (you)' : ''}</div>
+            <div>{['🥇', '🥈', '🥉'][i] ?? `${i + 1}.`} <i className={`live${r.studying ? ' on' : ''}`} /><b>{r.name}</b>{r.me ? ' (you)' : ''}</div>
             <div className="big-clock">{clock(r.total)}</div>
             {period === 'today' && r.goal > 0 && (
               <>
@@ -257,12 +258,12 @@ function GroupBox({ fr, g, uid, people, onChanged }: { fr: Friends; g: Group; ui
   const others = people.filter((p) => p.id !== uid);
   return (
     <details className="card">
-      <summary>ℹ️ {g.name}: invite code, {mine ? 'settings' : 'leave'}</summary>
+      <summary>{g.name}: invite code, {mine ? 'settings' : 'leave'}</summary>
       {g.about && <p className="pre">{g.about}</p>}
-      <p className="small"><b>Invite code</b> · friends join with it (👥 Friends → Make a group or join one)</p>
+      <p className="small"><b>Invite code</b> · friends join with it (Friends → Make a group or join one)</p>
       <div className="row">
         <code className="code">{g.code}</code>
-        <button onClick={() => navigator.clipboard?.writeText(g.code).then(() => toast('📋 Code copied'), () => toast('Select the code and copy it'))}>📋 Copy</button>
+        <button onClick={() => navigator.clipboard?.writeText(g.code).then(() => toast('📋 Code copied'), () => toast('Select the code and copy it'))}>Copy</button>
       </div>
       {err && <p className="error small">{err}</p>}
       {mine ? (
@@ -273,7 +274,7 @@ function GroupBox({ fr, g, uid, people, onChanged }: { fr: Friends; g: Group; ui
           }}>
             <label>Name<input type="text" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
             <label>About<textarea value={about} maxLength={200} rows={2} onChange={(e) => setAbout(e.target.value)} /></label>
-            <button>💾 Save</button>
+            <button>Save</button>
           </form>
           {others.length > 0 && (
             <div className="row" style={{ marginTop: '.8rem' }}>
@@ -286,7 +287,7 @@ function GroupBox({ fr, g, uid, people, onChanged }: { fr: Friends; g: Group; ui
           )}
           <div className="row" style={{ marginTop: '.8rem' }}>
             {sure !== 'delete' ? (
-              <button className="link" onClick={() => setSure('delete')} title="For everyone in it. Their own study time stays.">🗑 Delete this group…</button>
+              <button className="link" onClick={() => setSure('delete')} title="For everyone in it. Their own study time stays.">Delete this group…</button>
             ) : (
               <>
                 <span className="small">Delete “{g.name}” for everyone? Their own study time stays.</span>
@@ -299,7 +300,7 @@ function GroupBox({ fr, g, uid, people, onChanged }: { fr: Friends; g: Group; ui
       ) : (
         <div className="row" style={{ marginTop: '.8rem' }}>
           {sure !== 'leave' ? (
-            <button onClick={() => setSure('leave')}>🚪 Leave this group…</button>
+            <button onClick={() => setSure('leave')}>Leave this group…</button>
           ) : (
             <>
               <span className="small">Leave “{g.name}”? You can join again with its code.</span>
@@ -336,7 +337,7 @@ function NewOrJoin({ fr, open, onDone }: { fr: Friends; open: boolean; onDone: (
   };
   return (
     <details className="card" open={open}>
-      <summary>➕ Make a group or join one</summary>
+      <summary>Make a group or join one</summary>
       {err && <p className="error small">{err}</p>}
       <div className="two">
         <form onSubmit={(e) => {
@@ -373,7 +374,7 @@ function MyProfile({ fr, me, onSaved }: { fr: Friends; me: Profile; onSaved: (p:
   const [err, setErr] = useState('');
   return (
     <details className="card">
-      <summary>🙂 Your profile</summary>
+      <summary>Your profile</summary>
       <form onSubmit={async (e) => {
         e.preventDefault();
         setErr('');
@@ -389,7 +390,7 @@ function MyProfile({ fr, me, onSaved }: { fr: Friends; me: Profile; onSaved: (p:
         <label>Name<input type="text" value={name} maxLength={30} onChange={(e) => setName(e.target.value)} /></label>
         <label>Status (a short line friends see)<input type="text" value={status} maxLength={80} placeholder="e.g. Boards in 40 days 💪" onChange={(e) => setStatus(e.target.value)} /></label>
         {err && <p className="error small">{err}</p>}
-        <button style={{ marginTop: '.6rem' }}>💾 Save</button>
+        <button style={{ marginTop: '.6rem' }}>Save</button>
       </form>
       <p className="muted small">
         Signed in as {user?.email || 'you'}. Only people in your groups see your numbers; leave a group and they no longer do.

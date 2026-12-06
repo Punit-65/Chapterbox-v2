@@ -143,10 +143,10 @@ function Watch() {
   if (!v || !p || !owner)
     return (
       <Page>
-        <h1>▶️ Watch</h1>
+        <h1>Watch</h1>
         <div className="card">
-          <p>Nothing to watch yet.</p>
-          <Link className="btn primary" href="/courses">📚 Add a course</Link>
+          <p style={{ marginTop: 0 }}>Nothing to watch yet.</p>
+          <Link className="btn primary" href="/courses">Add a course</Link>
         </div>
       </Page>
     );

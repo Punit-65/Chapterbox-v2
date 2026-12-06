@@ -1,7 +1,7 @@
 'use client';
 // ⚙ Setting up the coach: five easy steps the first time, the same steps as tabs when you change something later.
 // Ported from chapterbox/ui/coach_setup.py; the logic (the draft, what it adds up to, the preview) is lib/coach/setup.ts.
-// Nothing is saved until 💾 Save (or ✅ Make my plan).
+// Nothing is saved until Save (or Make my plan).
 import { Fragment, useMemo, useState } from 'react';
 import { MEALS } from '@/lib/coach/schedule';
 import { coachOff } from '@/lib/coach/session';
@@ -105,7 +105,7 @@ function StepSleep({ d, set }: StepProps) {
   const lo = Math.min(...hrs), hi = Math.max(...hrs);
   return (
     <>
-      <h3>😴 When do you sleep?</h3>
+      <h3>When do you sleep?</h3>
       <p className="muted small">I never plan study while you sleep, and I keep some time free after you wake up and before bed.</p>
       <Seg label="Sleep times" options={Object.entries(SLEEP_MODES) as [Draft['slMode'], string][]} value={d.slMode} onChange={(v) => set({ slMode: v })} />
       {d.slMode === 'same' && (
@@ -160,7 +160,7 @@ function StepWeek({ d, set }: StepProps) {
   const setMeal = (t: string, p: Partial<Draft['meals'][number]>) => set((o) => ({ ...o, meals: o.meals.map((m) => (m.t === t ? { ...m, ...p } : m)) }));
   return (
     <>
-      <h3>📅 What&apos;s fixed in your week?</h3>
+      <h3>What&apos;s fixed in your week?</h3>
       <p className="muted small">College, classes, coaching, work, gym… I plan around these, with 10 minutes to get there and back. Nothing fixed? Skip this.</p>
       {d.rules.map((r) => (
         <div className="card inner" key={r.id}>
@@ -183,7 +183,7 @@ function StepWeek({ d, set }: StepProps) {
         ))}
       </div>
       <details className="more">
-        <summary>🍽 Meal times (no study during meals)</summary>
+        <summary>Meal times (no study during meals)</summary>
         {MEALS.map((m) => {
           const x = d.meals.find((y) => y.t === m.t) ?? m;
           return (
@@ -204,7 +204,7 @@ function StepWeek({ d, set }: StepProps) {
 function SelfTime({ d, set }: Pick<StepProps, 'd' | 'set'>) {
   return (
     <div className="field-block">
-      <b>📖 Self study</b>
+      <b>Self study</b>
       <p className="muted small">
         Time of your own each day for revising, solving questions, flashcards or your books. It comes out of the hours above, and the 📖 Self
         study page suggests what to do with it.
@@ -229,7 +229,7 @@ function StepHours({ d, set, s, k }: StepProps) {
   const want = dayTargets(d);
   return (
     <>
-      <h3>⏱ How much do you want to study?</h3>
+      <h3>How much do you want to study?</h3>
       <p className="muted small">Hours a day, including pausing and taking notes. 0 = rest day.</p>
       <Seg label="Study hours" options={[['weekend', 'Weekdays + weekend'], ['each', 'Each day different']]} value={d.hrMode} onChange={(v) => set({ hrMode: v })} />
       {d.hrMode === 'weekend' ? (
@@ -271,7 +271,7 @@ function StepSubjects({ d, set, s }: StepProps) {
   const setSub = (i: number, p: Partial<SubDraft>) => set((o) => ({ ...o, subs: o.subs.map((x, j) => (j === i ? { ...x, ...p } : x)) }));
   return (
     <>
-      <h3>📚 What are you studying?</h3>
+      <h3>What are you studying?</h3>
       {!d.subs.length ? (
         <p className="info">All your courses are finished. Add a new one in 📚 Courses.</p>
       ) : (
@@ -326,7 +326,7 @@ function StepSubjects({ d, set, s }: StepProps) {
 function StepStyle({ d, set }: StepProps) {
   return (
     <>
-      <h3>⚙️ Session style</h3>
+      <h3>Session style</h3>
       <div className="four">
         <Choose label="Focus block" options={BLOCKS} value={d.block} fmt={(x) => `${x} min`} onChange={(v) => set({ block: v })} />
         <Choose label="Short break" options={BREAKS} value={d.brk} fmt={(x) => `${x} min`} onChange={(v) => set({ brk: v })} />
@@ -378,7 +378,7 @@ function PlanPreview({ x }: { x: SetupSettings }) {
 }
 
 const STEP_VIEWS = [StepSleep, StepWeek, StepHours, StepSubjects];
-const TABS = [...STEPS.slice(0, 4), '⚙️ Sessions'];
+const TABS = [...STEPS.slice(0, 4), 'Sessions'];
 
 /** The coach's setup: the wizard when it is off, the settings (as tabs) when it is on. onDone: closed (saved or not). */
 export default function CoachSetup({ onDone }: { onDone: () => void }) {
@@ -408,20 +408,20 @@ export default function CoachSetup({ onDone }: { onDone: () => void }) {
     const View = step < 4 ? STEP_VIEWS[step] : StepStyle;
     return (
       <div className="setup">
-        <h2>⚙ Coach settings</h2>
+        <h2>Coach settings</h2>
         <div className="tabs">
           {TABS.map((t, i) => <button key={t} className={i === step ? 'on' : ''} onClick={() => setStep(i)}>{t}</button>)}
         </div>
         <div className="card"><View {...props} /></div>
         <details className="card" open={showPreview} onToggle={(e) => setShowPreview((e.target as HTMLDetailsElement).open)}>
-          <summary>👀 Preview with these settings</summary>
+          <summary>Preview with these settings</summary>
           {showPreview && <PlanPreview x={x} />}
         </details>
         {bad.map((b) => <p key={b} className="error">{b}</p>)}
         <div className="row">
-          <button className="primary" onClick={save} disabled={bad.length > 0}>💾 Save</button>
+          <button className="primary" onClick={save} disabled={bad.length > 0}>Save</button>
           <button onClick={onDone}>Cancel</button>
-          <button onClick={off}>⏸ Turn the coach off</button>
+          <button onClick={off}>Turn the coach off</button>
         </div>
       </div>
     );
@@ -440,10 +440,10 @@ export default function CoachSetup({ onDone }: { onDone: () => void }) {
       <div className="card">
         {last ? (
           <>
-            <h3>✅ Here is your plan</h3>
+            <h3>Here is your plan</h3>
             <PlanPreview x={x} />
             <details className="more">
-              <summary>⚙️ Fine-tune sessions (optional)</summary>
+              <summary>Fine-tune sessions (optional)</summary>
               <StepStyle {...props} />
             </details>
           </>
@@ -457,7 +457,7 @@ export default function CoachSetup({ onDone }: { onDone: () => void }) {
         {!last ? (
           <button className="primary" onClick={() => setStep(step + 1)}>Next →</button>
         ) : (
-          <button className="primary" onClick={save} disabled={bad.length > 0}>✅ Make my plan</button>
+          <button className="primary" onClick={save} disabled={bad.length > 0}>Make my plan</button>
         )}
       </div>
     </div>

@@ -145,8 +145,8 @@ export function ClaudeCard() {
   const ai = useAi();
   return (
     <div className="card claude">
-      <h3 style={{ marginTop: 0 }}>🧠 Help from Claude</h3>
-      <p className="small muted">Optional: quiz questions under each chapter on ▶ Watch, and topic names for lectures split into equal parts.</p>
+      <div className="bh">Help from Claude</div>
+      <p className="small muted" style={{ marginTop: 0 }}>Optional: quiz questions under each chapter on Watch, and topic names for lectures split into equal parts.</p>
       {ai.state === 'checking' && <p className="small muted">Checking…</p>}
       {ai.state === 'on' && <p className="small">✅ On. Topic names need the lecture&apos;s subtitles, which come with the 📥 bookmark on 📚 Courses.</p>}
       {ai.state === 'no-key' && (

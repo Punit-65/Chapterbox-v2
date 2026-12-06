@@ -133,70 +133,71 @@ function Courses() {
 
   return (
     <Page>
-      <h1>📚 Courses</h1>
-      {msg && <div className="card okc">{msg}</div>}
-      {err && <div className="card error">{err}</div>}
+      <h1>Courses</h1>
+      {msg && <div className="info ok">{msg}</div>}
+      {err && <div className="info bad">{err}</div>}
 
       <div className="card">
-        <h3 style={{ marginTop: 0 }}>Add a YouTube playlist or lecture</h3>
+        <div className="bh">Add a YouTube playlist or lecture</div>
         <div className="row">
           <input type="url" placeholder="https://www.youtube.com/playlist?list=…" value={link} onChange={(e) => setLink(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && link && fromLink()} />
           <button className="primary" onClick={fromLink} disabled={!link || busy}>{busy ? 'Reading YouTube…' : 'Add'}</button>
         </div>
-        <label className="row small">
+        <label className="row small" style={{ marginTop: '.6rem' }}>
           <input type="checkbox" checked={autoSplit} onChange={(e) => setAutoSplit(e.target.checked)} />
           Split lectures with no chapters into parts of
           <input type="number" min={5} max={120} value={splitMin} onChange={(e) => setSplitMin(Math.max(5, +e.target.value || 20))} style={{ width: 70 }} /> minutes
         </label>
-      </div>
-
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>📥 Grab chapters bookmark</h3>
-        <p className="small muted">
-          Gets every chapter, even the ones YouTube makes by itself. On a computer: drag this button to your bookmarks bar once.
-          Then open a YouTube playlist or lecture and click the bookmark: it opens this page with the chapters.
-        </p>
-        <a ref={bm} className="bookmark" onClick={(e) => { e.preventDefault(); toast('Drag it to your bookmarks bar, then click it on YouTube'); }}>
-          📥 Grab chapters
-        </a>
-        <details style={{ marginTop: '.6rem' }}>
-          <summary>Big playlist? Paste what the bookmark copied</summary>
+        <div className="li" style={{ marginTop: '.7rem' }}>
+          <div className="grow">
+            <div className="t">Grab chapters bookmark</div>
+            <div className="s">Every chapter, even YouTube&apos;s automatic ones. Drag it to your bookmarks bar, then click it on a YouTube playlist or lecture.</div>
+          </div>
+          <a ref={bm} className="bookmark" onClick={(e) => { e.preventDefault(); toast('Drag it to your bookmarks bar, then click it on YouTube'); }}>
+            Grab chapters
+          </a>
+        </div>
+        <details>
+          <summary className="small">Big playlist? Paste what the bookmark copied</summary>
           <textarea value={paste} placeholder="chapterbox:…" onChange={(e) => setPaste(e.target.value)} />
           <button onClick={fromPaste} disabled={!paste.trim()}>Add</button>
         </details>
       </div>
 
-      <h2>Your courses</h2>
-      {subjects.length === 0 && <p className="muted">None yet. Add one above, or import a backup below.</p>}
-      {subjects.map((o) => <OwnerRow key={ownerKey(o)} o={o} />)}
-
-      {noChapters.length > 0 && (
-        <div className="card small">
-          {noChapters.length} {noChapters.length === 1 ? 'lecture has' : 'lectures have'} no chapters, so {noChapters.length === 1 ? 'it plays' : 'they play'} whole.{' '}
-          <button onClick={() => {
-            const vs = noChapters;
-            update((s) => { void s; splitLectures(vs, splitMin); }, { toast: `✂️ Split into ${splitMin}-minute parts` });
-            void nameSplit(vs, (note) => toast(note.trim()));
-          }}>
-            ✂️ Split them into {splitMin}-minute parts
-          </button>
-        </div>
-      )}
-
-      <h2>Backups</h2>
       <div className="card">
-        <p className="small">
-          Bring your data from the ChapterBox app or website: there, <b>📚 Courses → Download backup</b> (website: <b>⋯ → Export</b>), then pick the file here.
-          Importing only adds: lectures you already have here keep every tick and note. The PDFs and pictures kept with your
-          own material stay in your account: a backup lists them but doesn&apos;t hold them.
+        <div className="bh"><span>Your courses</span>{subjects.length > 0 && <span className="hint">{subjects.length}</span>}</div>
+        {subjects.length === 0 && <p className="muted small" style={{ margin: 0 }}>None yet. Add one above, or import a backup below.</p>}
+        {subjects.map((o) => <OwnerRow key={ownerKey(o)} o={o} />)}
+        {noChapters.length > 0 && (
+          <div className="li small">
+            <span className="grow muted">
+              {noChapters.length} {noChapters.length === 1 ? 'lecture has' : 'lectures have'} no chapters, so {noChapters.length === 1 ? 'it plays' : 'they play'} whole.
+            </span>
+            <button onClick={() => {
+              const vs = noChapters;
+              update((s) => { void s; splitLectures(vs, splitMin); }, { toast: `✂️ Split into ${splitMin}-minute parts` });
+              void nameSplit(vs, (note) => toast(note.trim()));
+            }}>
+              ✂️ Split them into {splitMin}-minute parts
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="bh">Backups</div>
+        <p className="small muted" style={{ marginTop: 0 }}>
+          From the ChapterBox app: <b>Courses → Download backup</b> (old website: <b>⋯ → Export</b>), then import the file here. Importing
+          only adds: lectures you already have keep every tick and note. Your material&apos;s PDFs and pictures stay in your account:
+          a backup lists them but doesn&apos;t hold them.
         </p>
         <div className="row">
           <label className="btn" style={{ margin: 0, color: 'var(--text)' }}>
             Import a backup…
             <input type="file" accept=".json,application/json" hidden onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} />
           </label>
-          <button onClick={download}>⬇ Download backup</button>
+          <button onClick={download}>Download backup</button>
         </div>
         {pending && <ImportCheck name={pending.name} data={pending.data} onYes={doImport} onNo={() => setPending(null)} />}
       </div>
@@ -208,8 +209,8 @@ function ImportCheck({ name, data, onYes, onNo }: { name: string; data: unknown;
   const { store } = useStore();
   const a = summary(data), b = summary(store);
   return (
-    <div className="card" style={{ background: 'var(--panel2)' }}>
-      <p><b>{name}</b> has {a.lectures} lectures, {a.done} chapters done, {a.notes} notes and {a.days} study days{a.last ? ` (last: ${a.last})` : ''}.</p>
+    <div className="card inner">
+      <p style={{ marginTop: 0 }}><b>{name}</b> has {a.lectures} lectures, {a.done} chapters done, {a.notes} notes and {a.days} study days{a.last ? ` (last: ${a.last})` : ''}.</p>
       <p className="muted small">Here now: {b.lectures} lectures, {b.done} done, {b.notes} notes, {b.days} study days.</p>
       <div className="row">
         <button className="primary" onClick={onYes}>Import it</button>
@@ -226,26 +227,25 @@ function OwnerRow({ o }: { o: Owner }) {
   const vids = ownerVideos(store, o);
   const r = resume(store, o);
   return (
-    <div className="card course">
+    <div className="li course">
       {vids[0] && <img src={`https://i.ytimg.com/vi/${vids[0].ytId}/mqdefault.jpg`} alt="" loading="lazy" />}
       <div className="grow">
-        <div style={{ fontWeight: 600 }}>{o.title}</div>
-        <div className="muted small">
+        <div className="t">{o.title}</div>
+        <div className="s">
           {isCourse(o) ? `${vids.length} lectures · ` : ''}{pr.done}/{pr.total} done · {fmtDur(pr.secsTotal - pr.secsDone)} left
         </div>
-        <div className="bar" style={{ margin: '.4rem 0' }}><i style={{ width: `${pr.total ? (pr.done / pr.total) * 100 : 0}%` }} /></div>
-        <div className="row small">
-          {r && <Link className="btn primary" href={`/watch?v=${encodeURIComponent(r.v.id)}&p=${r.p.idx}`}>▶ Watch</Link>}
-          {!sure ? (
-            <button className="link" onClick={() => setSure(true)}>Remove…</button>
-          ) : (
-            <>
-              <span>Remove “{o.title}” and its progress?</span>
-              <button className="danger" onClick={() => update((s) => deleteOwner(s, o, new Date(), brainOf(s)), { toast: 'Removed' })}>Yes, remove</button>
-              <button onClick={() => setSure(false)}>Keep it</button>
-            </>
-          )}
-        </div>
+        <div className="bar thin"><i style={{ width: `${pr.total ? (pr.done / pr.total) * 100 : 0}%` }} /></div>
+        {sure && (
+          <div className="row small" style={{ marginTop: '.4rem' }}>
+            <span>Remove “{o.title}” and its progress?</span>
+            <button className="danger" onClick={() => update((s) => deleteOwner(s, o, new Date(), brainOf(s)), { toast: 'Removed' })}>Yes, remove</button>
+            <button onClick={() => setSure(false)}>Keep it</button>
+          </div>
+        )}
+      </div>
+      <div className="acts">
+        {r && <Link className="btn primary" href={`/watch?v=${encodeURIComponent(r.v.id)}&p=${r.p.idx}`}>▶ Watch</Link>}
+        {!sure && <button className="link small" onClick={() => setSure(true)}>Remove…</button>}
       </div>
     </div>
   );

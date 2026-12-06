@@ -7,7 +7,7 @@ import Files, { PickFiles, removeAll, useAddFiles, useShelf } from '@/components
 import Page from '@/components/Page';
 import { DailyBox, IdeasBox, TodayBox } from '@/components/StudyCoach';
 import { coachOn } from '@/lib/coach/schedule';
-import { deleteOwner, replanIfOn } from '@/lib/coach/session';
+import { colorOf, deleteOwner, replanIfOn } from '@/lib/coach/session';
 import { brainOf } from '@/lib/ml';
 import { useStore } from '@/components/StoreProvider';
 import { allCards, cardsCsv, cardsFor, dueCards, type Card } from '@/lib/cards';
@@ -27,6 +27,8 @@ Ch 3 · Motion in a plane p. 52-80
 Exercise 3.1 questions, 1:15`;
 
 type Tab = 'now' | 'material' | 'cards' | 'log';
+/** "📖 Reading" → "Reading": the words without the picture in front. */
+const plain = (label: string) => label.replace(/^[^\p{L}\p{N}]+/u, '');
 const TABS: Tab[] = ['now', 'material', 'cards', 'log'];
 type Review = (ids: string[]) => void;
 
@@ -39,20 +41,21 @@ export default function StudyPage() {
   const [deck, setDeck] = useState<string[] | null>(null); // flashcards being reviewed
   return (
     <Page>
-      <h1>📖 Self study</h1>
-      <p className="muted small">
-        Everything you study without a video: your books and notes, solving questions, revising, flashcards. It all counts
-        towards your study time and streak.
-      </p>
+      <h1>Self study</h1>
+      <p className="lead">Books, notes, questions and flashcards: it all counts towards your study time and streak.</p>
       {deck ? (
         <CardReview ids={deck} onClose={() => setDeck(null)} />
       ) : (
         <>
-          <div className="tabs big">
-            <button className={tab === 'now' ? 'on' : ''} onClick={() => setTab('now')}>⏱ Study now</button>
-            <button className={tab === 'material' ? 'on' : ''} onClick={() => setTab('material')}>📚 My material ({materials(store).length})</button>
-            <button className={tab === 'cards' ? 'on' : ''} onClick={() => setTab('cards')}>🃏 Flashcards ({dueCards(store, today(store)).length} due)</button>
-            <button className={tab === 'log' ? 'on' : ''} onClick={() => setTab('log')}>🗒 Log</button>
+          <div className="tabs">
+            <button className={tab === 'now' ? 'on' : ''} onClick={() => setTab('now')}>Study now</button>
+            <button className={tab === 'material' ? 'on' : ''} onClick={() => setTab('material')}>
+              My material{' '}<span className="n">{materials(store).length}</span>
+            </button>
+            <button className={tab === 'cards' ? 'on' : ''} onClick={() => setTab('cards')}>
+              Flashcards{' '}<span className="n">{dueCards(store, today(store)).length} due</span>
+            </button>
+            <button className={tab === 'log' ? 'on' : ''} onClick={() => setTab('log')}>Log</button>
           </div>
           {tab === 'now' && <NowTab onReview={setDeck} />}
           {tab === 'material' && <MaterialTab />}
@@ -72,10 +75,12 @@ function NowTab({ onReview }: { onReview: Review }) {
   const week = Array.from({ length: 7 }, (_, i) => store.stats[addDays(k, -i)]?.ss || 0).reduce((a, b) => a + b, 0);
   return (
     <>
-      <div className="stats card">
-        <div><div className="n">{fmtDur(sd.ss || 0)}</div><div className="muted small">self study today</div></div>
-        <div><div className="n">{fmtDur(week)}</div><div className="muted small">last 7 days</div></div>
-        <div><div className="n">{dueCards(store, k).length}</div><div className="muted small">flashcards due</div></div>
+      <div className="card">
+        <div className="stats">
+          <div><div className="n">{fmtDur(sd.ss || 0)}</div><div className="muted small">self study today</div></div>
+          <div><div className="n">{fmtDur(week)}</div><div className="muted small">last 7 days</div></div>
+          <div><div className="n">{dueCards(store, k).length}</div><div className="muted small">flashcards due</div></div>
+        </div>
       </div>
       {!running(store) && <TimerBox />}
       <AddTime />
@@ -104,16 +109,17 @@ function DueBox({ onReview }: { onReview: Review }) {
   };
   return (
     <div className="card" id="due">
+      <div className="bh">Due today</div>
       {cards.length > 0 && (
-        <div className="row">
-          <span className="grow"><b>🃏 {cards.length} flashcard{cards.length > 1 ? 's' : ''} due</b></span>
+        <div className="li">
+          <span className="grow t">{cards.length} flashcard{cards.length > 1 ? 's' : ''}</span>
           <button className="primary" onClick={() => onReview(cards.map((x) => x.id))}>▶ Review them</button>
         </div>
       )}
       {due.length > 0 && (
         <>
-          <p style={cards.length ? { marginTop: '1rem' } : undefined}>
-            <b>🔁 {due.length} review{due.length > 1 ? 's' : ''} due</b>: read your notes on it, or skim it at 2×. Did you remember it?
+          <p className="li" style={{ display: 'block' }}>
+            <b>{due.length} review{due.length > 1 ? 's' : ''}</b> <span className="muted">· read your notes on it, or skim it at 2×. Did you remember it?</span>
           </p>
           {due.slice(0, 15).map(({ v, p }) => {
             const o = ownerOf(store, v);
@@ -168,7 +174,7 @@ function TimerBox() {
     });
   return (
     <div className="card">
-      <h3 style={{ marginTop: 0 }}>⏱ Study on my own</h3>
+      <div className="bh">Study on my own</div>
       <div className="row">
         <label className="grow">
           Subject
@@ -188,14 +194,14 @@ function TimerBox() {
         )}
       </div>
       <label>What</label>
-      <div className="row small">
+      <div className="pills" role="group" aria-label="What">
         {Object.entries(KINDS).map(([kk, label]) => (
-          <button key={kk} className={k === kk ? 'primary' : ''} onClick={() => setKind(kk)}>{label}</button>
+          <button key={kk} aria-pressed={k === kk} className={k === kk ? 'on' : ''} onClick={() => setKind(kk)}>{plain(label)}</button>
         ))}
       </div>
       <div className="row" style={{ marginTop: '.8rem' }}>
         <button className="primary" onClick={() => start()}>▶ Start</button>
-        <button onClick={() => start(300)} title="Can't get going? Promise yourself only 5 minutes. Most of the time you'll keep going.">🌱 Just 5 minutes</button>
+        <button onClick={() => start(300)} title="Can't get going? Promise yourself only 5 minutes. Most of the time you'll keep going.">Just 5 minutes</button>
       </div>
     </div>
   );
@@ -212,7 +218,7 @@ function AddTime() {
   const days = Array.from({ length: 7 }, (_, i) => addDays(k, -i));
   return (
     <details className="card">
-      <summary>➕ Add time you already studied (forgot the timer?)</summary>
+      <summary>Add time you already studied</summary>
       <div className="row">
         <label className="grow">
           Day
@@ -236,7 +242,7 @@ function AddTime() {
         <label className="grow">
           What you did
           <select value={kind} onChange={(e) => setKind(e.target.value)}>
-            {Object.entries(KINDS).map(([kk, label]) => <option key={kk} value={kk}>{label}</option>)}
+            {Object.entries(KINDS).map(([kk, label]) => <option key={kk} value={kk}>{plain(label)}</option>)}
           </select>
         </label>
       </div>
@@ -247,7 +253,7 @@ function AddTime() {
       <button className="primary" style={{ marginTop: '.6rem' }} onClick={() => {
         update((s) => void logSelf(s, day, mins, key || null, kind, note), { toast: `✓ Added ${fmtDur(mins * 60)} of self study` });
         setNote('');
-      }}>➕ Add it</button>
+      }}>Add it</button>
     </details>
   );
 }
@@ -258,8 +264,13 @@ function MaterialTab() {
   const mats = materials(store);
   return (
     <>
+      {mats.length > 0 && (
+        <div className="card hboard mats">
+          <div className="bh"><span>My material</span><span className="hint">{running(store) ? 'studying…' : 'tap ▶ to study the next topic'}</span></div>
+          {mats.map((c) => <MaterialBox key={c.id} c={c} />)}
+        </div>
+      )}
       <AddMaterial open={!mats.length} />
-      {mats.map((c) => <MaterialBox key={c.id} c={c} />)}
     </>
   );
 }
@@ -307,7 +318,7 @@ function AddMaterial({ open }: { open: boolean }) {
   return (
     <>
       <details className="card" open={open}>
-        <summary>➕ Add your own material: a book, notes, a question bank or a list of topics</summary>
+        <summary>Add material: a book, notes, a question bank or a list of topics</summary>
         <p className="muted small">
           One topic per line. Add how long it takes you if you know (45m, 1h 30m, 1:15), or the pages (p. 12-40).
         </p>
@@ -319,7 +330,7 @@ function AddMaterial({ open }: { open: boolean }) {
           <label>
             Type
             <select value={mtype} onChange={(e) => { setMtype(e.target.value); setPerPage(e.target.value === 'book' ? 4 : 0); }}>
-              {Object.entries(MATERIAL_TYPES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              {Object.entries(MATERIAL_TYPES).map(([k, label]) => <option key={k} value={k}>{plain(label)}</option>)}
             </select>
           </label>
         </div>
@@ -327,7 +338,7 @@ function AddMaterial({ open }: { open: boolean }) {
           Topics, one per line
           <textarea value={text} placeholder={EXAMPLE} rows={6} onChange={(e) => setText(e.target.value)} />
         </label>
-        <div className="row">
+        <div className="row fields">
           <label className="grow">
             Minutes for a topic without a time
             <input type="number" min={5} max={600} step={5} value={dflt} onChange={(e) => setDflt(Math.max(5, Math.min(600, +e.target.value || 45)))} />
@@ -361,7 +372,7 @@ function AddMaterial({ open }: { open: boolean }) {
           </div>
         )}
         {!topics.length && picked.length > 0 && <p className="muted small">No topics: it will be one topic to study, “{title.trim() || 'its name'}”.</p>}
-        <button className="primary" disabled={!title.trim() || (!topics.length && !picked.length) || !!busy} onClick={add}>➕ Add it</button>
+        <button className="primary" disabled={!title.trim() || (!topics.length && !picked.length) || !!busy} onClick={add}>Add it</button>
       </details>
       {busy && <div className="info small">{busy}</div>}
       {note && <div className="info bad small">{note}</div>}
@@ -376,32 +387,32 @@ function MaterialBox({ c }: { c: Course }) {
   const left = vids.reduce((a, v) => a + (v.done['0'] ? 0 : Math.max(0, partLen(v, parts(store, v)[0]) - reachOf(v, parts(store, v)[0]))), 0);
   const nxt = nextTopic(store, c);
   const busy = !!running(store);
-  const [showTopics, setShowTopics] = useState(false);
-  const [showFiles, setShowFiles] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState<'' | 'topics' | 'files' | 'edit'>('');
   const nFiles = filesOf(c).length;
+  const show = (what: typeof open) => setOpen(open === what ? '' : what);
   return (
-    <div className="card">
-      <div className="row">
-        <div className="grow">
-          <b>{(MATERIAL_TYPES[c.type] || '📖').slice(0, 2)} {c.title}</b>
-          <div className="muted small">{pr.done}/{pr.total} topics · {fmtDur(left)} left{nFiles ? ` · ${nFiles} file${nFiles > 1 ? 's' : ''}` : ''}</div>
+    <div className="mat">
+      <div className="sub" style={{ ['--c' as string]: colorOf(store, ownerKey(c)) }}>
+        <button className="play" disabled={!nxt || busy} title={nxt ? `Study next: ${nxt.title}` : 'Every topic is done'} aria-label={`Study next: ${nxt?.title || 'nothing left'}`}
+          onClick={() => nxt && update((s) => void startSelf(s, ownerKey(c), 'read', today(s), { vid: nxt.id }), { toast: '⏱ Timer on. Good luck!' })}>
+          <i className="tri" />
+        </button>
+        <div className="sb">
+          <div className="st">{c.title}</div>
+          <div className="ss">
+            {plain(MATERIAL_TYPES[c.type] || 'Material')} · {pr.done}/{pr.total} topics · {fmtDur(left)} left{nFiles ? ` · ${nFiles} file${nFiles > 1 ? 's' : ''}` : ''}
+          </div>
+          <div className="bar thin"><i style={{ width: `${pr.total ? (pr.done / pr.total) * 100 : 0}%` }} /></div>
         </div>
-        {nxt && !busy && (
-          <button className="primary" title={nxt.title} onClick={() => update((s) => void startSelf(s, ownerKey(c), 'read', today(s), { vid: nxt.id }), { toast: '⏱ Timer on. Good luck!' })}>
-            ⏱ Study next
-          </button>
-        )}
       </div>
-      <div className="bar" style={{ margin: '.5rem 0' }}><i style={{ width: `${pr.total ? (pr.done / pr.total) * 100 : 0}%` }} /></div>
-      <div className="row small">
-        <button className="link" onClick={() => setShowTopics(!showTopics)}>{showTopics ? 'Hide topics' : 'Topics'}</button>
-        <button className="link" onClick={() => setShowFiles(!showFiles)}>{showFiles ? 'Hide files' : `Files${nFiles ? ` (${nFiles})` : ''}`}</button>
-        <button className="link" onClick={() => setEditing(!editing)}>{editing ? 'Close editing' : '✏️ Edit'}</button>
+      <div className="mlinks small">
+        <button className={`link${open === 'topics' ? ' on' : ''}`} onClick={() => show('topics')}>Topics</button>
+        <button className={`link${open === 'files' ? ' on' : ''}`} onClick={() => show('files')}>Files{nFiles ? ` (${nFiles})` : ''}</button>
+        <button className={`link${open === 'edit' ? ' on' : ''}`} onClick={() => show('edit')}>Edit</button>
       </div>
-      {showFiles && <Files c={c} />}
-      {showTopics && vids.map((v) => <TopicRowView key={v.id} c={c} v={v} busy={busy} />)}
-      {editing && <EditMaterial c={c} vids={vids} onDone={() => setEditing(false)} />}
+      {open === 'files' && <Files c={c} />}
+      {open === 'topics' && <div className="topics">{vids.map((v) => <TopicRowView key={v.id} c={c} v={v} busy={busy} />)}</div>}
+      {open === 'edit' && <EditMaterial c={c} vids={vids} onDone={() => setOpen('')} />}
     </div>
   );
 }
@@ -497,7 +508,7 @@ function EditMaterial({ c, vids, onDone }: { c: Course; vids: Video[]; onDone: (
         <label>
           Type
           <select value={mtype} onChange={(e) => setMtype(e.target.value)}>
-            {Object.entries(MATERIAL_TYPES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            {Object.entries(MATERIAL_TYPES).map(([k, label]) => <option key={k} value={k}>{plain(label)}</option>)}
           </select>
         </label>
       </div>
@@ -516,8 +527,8 @@ function EditMaterial({ c, vids, onDone }: { c: Course; vids: Video[]; onDone: (
         </tbody>
       </table>
       <div className="row" style={{ marginTop: '.5rem' }}>
-        <button onClick={() => setRows([...rows, { id: null, title: '', min: 45, pages: '', done: false }])}>➕ Add a topic</button>
-        <button className="primary" onClick={save}>💾 Save changes</button>
+        <button onClick={() => setRows([...rows, { id: null, title: '', min: 45, pages: '', done: false }])}>Add a topic</button>
+        <button className="primary" onClick={save}>Save changes</button>
         <button onClick={onDone}>Cancel</button>
         <span className="grow" />
         {!sure ? (
@@ -548,7 +559,7 @@ function CardsTab({ onReview }: { onReview: Review }) {
   for (const x of all) {
     const v = store.videos.find((y) => y.id === x.v)!;
     const o = ownerOf(store, v);
-    const g = by.get(ownerKey(o)) ?? { title: (isSelf(o) ? '📖 ' : '📚 ') + o.title, cards: [] };
+    const g = by.get(ownerKey(o)) ?? { title: o.title, cards: [] };
     g.cards.push(x);
     by.set(ownerKey(o), g);
   }
@@ -559,21 +570,21 @@ function CardsTab({ onReview }: { onReview: Review }) {
     a.click();
   };
   return (
-    <>
-      <p className="muted small">
-        Questions you answer from memory: the best way to make something stick. Good answers come back later and later, missed
-        ones tomorrow (the same schedule as the ChapterBox app and the old website, so your cards work in all of them).
+    <div className="card">
+      <div className="bh"><span>Flashcards</span><span className="hint">{all.length} in all</span></div>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Answer from memory: good answers come back later and later, missed ones tomorrow (the same schedule as the ChapterBox app).
       </p>
       <div className="row">
         <button className="primary" disabled={!due.length} onClick={() => onReview(due.map((x) => x.id))}>▶ Review {due.length} due</button>
         <button disabled={!all.length} onClick={() => onReview(all.map((x) => x.id))}>Practise all ({all.length})</button>
-        <button disabled={!all.length} onClick={download} title="Anki: File → Import">⬇️ For Anki (CSV)</button>
+        <button disabled={!all.length} onClick={download} title="Anki: File → Import">For Anki (CSV)</button>
       </div>
       {!all.length ? (
-        <div className="card muted">
-          No flashcards yet. Make them under any chapter on ▶ Watch (🃏 under your notes) or any topic in 📚 My material (📝).
-          Write &quot;Q: …&quot; and &quot;A: …&quot; lines, or &quot;term :: meaning&quot;, in your notes and turn them into cards in one click.
-        </div>
+        <p className="muted small">
+          No flashcards yet. Make them under any chapter on Watch or any topic of your material (📝): write &quot;Q: …&quot; and
+          &quot;A: …&quot; lines, or &quot;term :: meaning&quot;, in your notes and turn them into cards in one click.
+        </p>
       ) : (
         <table className="topics" style={{ marginTop: '1rem' }}>
           <thead><tr><th>Subject</th><th>Cards</th><th>Due</th><th>Next due</th></tr></thead>
@@ -589,7 +600,7 @@ function CardsTab({ onReview }: { onReview: Review }) {
           </tbody>
         </table>
       )}
-    </>
+    </div>
   );
 }
 
@@ -604,24 +615,24 @@ function LogTab() {
   const [sure, setSure] = useState('');
   const tz = store.py?.tz || 'Asia/Kolkata';
   return (
-    <>
+    <div className="card">
+      <div className="bh"><span>Last 14 days</span></div>
       {week.length > 0 && (
-        <p className="small"><b>Last 7 days:</b> {week.map(([kk, secs]) => `${KINDS[kk] || kk} ${fmtDur(secs)}`).join(' · ')}</p>
+        <p className="small muted" style={{ marginTop: 0 }}>Last 7 days: {week.map(([kk, secs]) => `${plain(KINDS[kk] || kk)} ${fmtDur(secs)}`).join(' · ')}</p>
       )}
-      {!recs.length && <div className="card muted">Nothing here yet. Start the ⏱ timer when you study on your own, or add time you already studied.</div>}
+      {!recs.length && <p className="muted small">Nothing here yet. Start the timer when you study on your own, or add time you already studied.</p>}
       {recs.map((x) => (
-        <div className="card row" key={x.id}>
+        <div className="li" key={x.id}>
           <div className="grow">
-            <b>{fmtDur(x.elapsed || 0)}</b> · {x.rev ? '🔁 Reviews' : x.prac ? '✍️ Practice' : KINDS[x.kind] || '📖 Self study'}
-            {x.s ? ` · ${subjectName(store, x.s)}` : ''}
-            <div className="muted small">
+            <div><b>{fmtDur(x.elapsed || 0)}</b> · {x.rev ? 'Reviews' : x.prac ? 'Practice' : plain(KINDS[x.kind] || 'Self study')}{x.s ? ` · ${subjectName(store, x.s).replace(/^\S+ /, '')}` : ''}</div>
+            <div className="s">
               {x.day}
               {x.start ? ` · ${new Date(x.start * 1000).toLocaleTimeString('en', { timeZone: tz, hour: 'numeric', minute: '2-digit' })}` : ' · added later'}
               {x.note ? ` · ${x.note}` : ''}
             </div>
           </div>
           {sure !== x.id ? (
-            <button className="link" title="Remove this entry (its time leaves that day)" onClick={() => setSure(x.id)}>🗑</button>
+            <button className="x" title="Remove this entry (its time leaves that day)" aria-label="Remove this entry" onClick={() => setSure(x.id)}>✕</button>
           ) : (
             <>
               <button className="danger" onClick={() => { update((s) => void deleteLog(s, x.id), { toast: '🗑 Removed' }); setSure(''); }}>Remove</button>
@@ -630,6 +641,6 @@ function LogTab() {
           )}
         </div>
       ))}
-    </>
+    </div>
   );
 }

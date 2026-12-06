@@ -142,7 +142,7 @@ export function CoachMessages({ msgs, n = 6 }: { msgs: Msg[]; n?: number }) {
   if (!msgs.length) return null;
   return (
     <div className="card says">
-      <b>🧭 Coach says</b>
+      <div className="bh">Coach says</div>
       {msgs.slice(0, n).map((m, i) => (
         <div className="msg" key={i}>
           <span className="mi" aria-hidden="true">{m.icon}</span>
