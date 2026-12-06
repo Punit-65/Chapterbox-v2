@@ -59,7 +59,7 @@ export function WeekReview({ r }: { r: Review }) {
       </div>
       <div className="two">
         <div>
-          <b>✅ What you studied</b>
+          <b>What you studied</b>
           {r.subjects.length ? (
             <ul>{r.subjects.slice(0, 8).map((x) => <li key={x.key}>{x.title}: {fmtDur(x.secs)}</li>)}</ul>
           ) : (
@@ -68,15 +68,15 @@ export function WeekReview({ r }: { r: Review }) {
           {r.best && <p className="muted small">Best day: {DAYS[dow(r.best.k)]} with {fmtDur(r.best.secs)}</p>}
         </div>
         <div>
-          <b>⚠️ What slipped</b>
+          <b>What slipped</b>
           {slipped.length ? <ul>{slipped.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p>Nothing. You kept to the plan 🎉</p>}
         </div>
       </div>
-      <b>📆 Coming next week</b> <span className="muted small">({fmtDay(n.from)} – {fmtDay(n.to)})</span>
+      <b>Coming next week</b> <span className="muted small">({fmtDay(n.from)} – {fmtDay(n.to)})</span>
       {coming.length ? (
         <ul>{coming.map((x, i) => <li key={i}>{x}</li>)}</ul>
       ) : (
-        <p className="muted small">{coachOn(store) ? 'Nothing planned.' : 'Nothing planned yet. Set up the 🧭 Coach and it plans your week.'}</p>
+        <p className="muted small">{coachOn(store) ? 'Nothing planned.' : 'Nothing planned yet. Set up the Coach and it plans your week.'}</p>
       )}
     </div>
   );
@@ -91,7 +91,7 @@ export function WeekReviewSunday() {
   if (dow(k) !== 0 || !store.videos.length) return null;
   return (
     <details className="card" open>
-      <summary><b>🗓 Your week in review</b></summary>
+      <summary className="bh">Your week in review</summary>
       <WeekReview r={r} />
     </details>
   );

@@ -231,12 +231,12 @@ await until(() => db.stores[0]?.version >= 1 && db.stores[0].data.videos?.length
 
 // ---- 👥 Friends: nothing is shared until you press Start ----
 await page.goto(BASE + '/friends');
-await page.getByRole('button', { name: '👥 Start' }).waitFor();
+await page.getByRole('button', { name: 'Start', exact: true }).waitFor();
 await page.waitForTimeout(1000);
 ok(!writes.some(([, t]) => t === 'profiles' || t === 'daily'), 'nothing is shared before you press Start');
 ok((await page.locator('#fname').inputValue()) === 'Punit Test', 'your Google name is offered');
 await page.locator('#fname').fill('Punit');
-await page.getByRole('button', { name: '👥 Start' }).click();
+await page.getByRole('button', { name: 'Start', exact: true }).click();
 await page.getByText("You aren't in a group yet.").waitFor();
 await until(() => me()?.name === 'Punit' && me().day && writes.some(([m, t]) => m === 'PATCH' && t === 'profiles'), 'your profile is made, then your numbers go up into it');
 ok(db.daily.some((d) => d.user_id === ME && d.day === me().day), 'your days go up too');
@@ -245,7 +245,7 @@ ok(!errors.length, 'no errors so far');
 // ---- make a group ----
 await page.getByLabel('Group name').fill('Night owls');
 await page.getByRole('button', { name: 'Make it' }).click();
-await page.getByText('1 member · 🟢 0 studying now').waitFor();
+await page.getByText('1 member · 0 studying now').waitFor();
 const g = db.groups[0];
 ok(g?.name === 'Night owls' && g.owner === ME, 'group made');
 ok((await page.locator('.tile.me').innerText()).includes('Punit (you)'), 'you are on its board');
@@ -258,7 +258,7 @@ db.members.push({ group_id: g.id, user_id: ASHA, joined_at: new Date().toISOStri
 for (let i = 1; i <= 10; i++) db.daily.push({ user_id: ASHA, day: addDays(k, -i), secs: 3600 });
 db.daily.push({ user_id: ASHA, day: k, secs: 5400 });
 await page.getByTitle('Refresh now').click();
-await page.getByText('2 members · 🟢 1 studying now').waitFor();
+await page.getByText('2 members · 1 studying now').waitFor();
 const top = page.locator('.tile').first();
 const t1 = await top.innerText();
 ok(t1.includes('🥇') && t1.includes('Asha') && t1.includes('studying now') && t1.includes('Boards in 40 days'), 'Asha is first, studying now, with her status');
@@ -279,27 +279,27 @@ const box = page.locator('details', { has: page.locator('code.code') });
 await box.locator('summary').click();
 ok((await box.locator('code.code').innerText()) === g.code, 'its invite code is shown');
 await box.getByLabel('Name', { exact: true }).fill('Night owls 2');
-await box.getByRole('button', { name: '💾 Save' }).click();
-await page.getByText('ℹ️ Night owls 2: invite code, settings').waitFor();
+await box.getByRole('button', { name: 'Save', exact: true }).click();
+await page.getByText('Night owls 2: invite code, settings').waitFor();
 ok(db.groups[0].name === 'Night owls 2', 'renamed');
 
 // ---- join a friend's group with its code, then leave it ----
 db.groups.push({ id: randomUUID(), name: "Asha's group", about: 'Mornings only', code: 'ASHA2026', owner: ASHA, goal: 0, created_at: new Date().toISOString() });
 const g2 = db.groups[1];
 db.members.push({ group_id: g2.id, user_id: ASHA, joined_at: new Date().toISOString() });
-await page.getByText('➕ Make a group or join one').click();
+await page.getByText('Make a group or join one', { exact: true }).click();
 await page.getByLabel('Invite code').fill('NOPE1234');
 await page.getByRole('button', { name: 'Join', exact: true }).click();
 await page.getByText('No group with that code').waitFor();
 ok(true, 'a wrong code says so');
 await page.getByLabel('Invite code').fill(' asha2026 ');
 await page.getByRole('button', { name: 'Join', exact: true }).click();
-await page.getByText("ℹ️ Asha's group: invite code, leave").waitFor();
+await page.getByText("Asha's group: invite code, leave").waitFor();
 ok(await page.getByRole('button', { name: "Asha's group" }).count() === 1, 'joined: a tab for each group, the new one open');
-await page.getByText("ℹ️ Asha's group: invite code, leave").click();
-await page.getByRole('button', { name: '🚪 Leave this group…' }).click();
+await page.getByText("Asha's group: invite code, leave").click();
+await page.getByRole('button', { name: 'Leave this group…' }).click();
 await page.getByRole('button', { name: 'Leave', exact: true }).click();
-await page.getByText('ℹ️ Night owls 2: invite code, settings').waitFor();
+await page.getByText('Night owls 2: invite code, settings').waitFor();
 ok(!db.members.some((m) => m.group_id === g2.id && m.user_id === ME) && !(await page.getByRole('button', { name: "Asha's group" }).count()), 'left it');
 
 // ---- phone ----
@@ -310,10 +310,10 @@ await page.screenshot({ path: `${shots}/friends-phone.png`, fullPage: true });
 await page.setViewportSize({ width: 1280, height: 860 });
 
 // ---- take someone out (you own the group) ----
-await page.getByText('ℹ️ Night owls 2: invite code, settings').click();
+await page.getByText('Night owls 2: invite code, settings').click();
 await box.locator('select').selectOption({ label: 'Asha' });
 await box.getByRole('button', { name: 'Take out' }).click();
-await page.getByText('1 member · 🟢 0 studying now').waitFor();
+await page.getByText('1 member · 0 studying now').waitFor();
 ok(!db.members.some((m) => m.group_id === g.id && m.user_id === ASHA), 'Asha taken out, and off the board at once');
 
 // ---- a timer you start goes up at once, and so does stopping it ----
@@ -322,14 +322,14 @@ await page.getByRole('button', { name: '▶ Start' }).click();
 await until(() => me()?.since, 'starting a timer goes up at once');
 await page.goto(BASE + '/friends');
 await page.locator('.tile.me', { hasText: 'studying now' }).waitFor();
-ok((await page.locator('.card h3').first().innerText()).startsWith('🟢'), 'you show as studying now');
+ok(await page.locator('.card.you i.live.on').count() === 1, 'you show as studying now');
 await page.getByRole('button', { name: '✕ Cancel' }).click();
 await page.getByRole('button', { name: 'Yes', exact: true }).click();
 await until(() => me()?.since === null, 'stopping it goes up at once too');
 
 // ---- delete the group ----
-await page.getByText('ℹ️ Night owls 2: invite code, settings').click();
-await page.getByRole('button', { name: '🗑 Delete this group…' }).click();
+await page.getByText('Night owls 2: invite code, settings').click();
+await page.getByRole('button', { name: 'Delete this group…' }).click();
 await page.getByRole('button', { name: 'Yes, delete it' }).click();
 await page.getByText("You aren't in a group yet.").waitFor();
 ok(!db.groups.some((x) => x.id === g.id) && !db.members.some((m) => m.group_id === g.id), 'group deleted');
@@ -410,11 +410,11 @@ await page.goto(BASE + '/study?tab=material');
 await page.getByPlaceholder('e.g. NCERT Physics Part 1').fill('Biology');
 await page.locator('textarea').first().fill('Cells — 45m\nGenetics 1h');
 await page.getByLabel('＋ PDFs or pictures (optional)').setInputFiles([{ name: 'cells.pdf', mimeType: 'application/pdf', buffer: PDF }]);
-await page.getByRole('button', { name: '➕ Add it' }).click();
+await page.getByRole('button', { name: 'Add it', exact: true }).click();
 await page.getByText("“Biology” was added. Adding files isn't switched on for this site yet.").waitFor();
 ok(storage.objects.size === 0, "📎 before the site's storage is set up (supabase/storage.sql), adding a file says so, and the material is still added");
 storage.on = true; // the SQL is run
-const bio = page.locator('.card', { hasText: 'Biology' }).last();
+const bio = page.locator('.mat', { hasText: 'Biology' });
 await bio.getByRole('button', { name: 'Files', exact: true }).click();
 await bio.locator('.files input[type=file]').setInputFiles([
   { name: 'cells.pdf', mimeType: 'application/pdf', buffer: PDF },
@@ -440,7 +440,7 @@ await bio.getByRole('button', { name: 'Delete diagram.png' }).click();
 await bio.locator('.files .sure').getByRole('button', { name: 'Delete', exact: true }).click();
 await page.getByText('🗑 Deleted diagram.png').waitFor();
 ok(storage.objects.size === 1 && storageCalls.some(([m, x]) => m === 'DELETE' && x === 'object/materials'), 'deleting a file deletes it from your folder');
-await bio.getByRole('button', { name: '✏️ Edit' }).click();
+await bio.getByRole('button', { name: 'Edit', exact: true }).click();
 await bio.getByRole('button', { name: 'Delete this material…' }).click();
 await bio.getByRole('button', { name: 'Yes, delete it' }).click();
 await page.getByText('🗑 Deleted', { exact: true }).waitFor();

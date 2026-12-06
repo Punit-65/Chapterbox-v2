@@ -30,11 +30,12 @@ export default function Home() {
 
       {subjects.length === 0 ? (
         <div className="card">
-          <p>No courses yet.</p>
+          <div className="bh">Subjects</div>
+          <p style={{ marginTop: 0 }}>No courses yet.</p>
           <p className="muted">Add a YouTube playlist or lecture, your own book or topic list, or bring your data from the ChapterBox app with a backup file.</p>
           <div className="row">
-            <Link className="btn primary" href="/courses">📚 Add a course</Link>
-            <Link className="btn" href="/study?tab=material">📖 Add your own material</Link>
+            <Link className="btn primary" href="/courses">Add a course</Link>
+            <Link className="btn" href="/study?tab=material">Add your own material</Link>
           </div>
         </div>
       ) : (
@@ -43,8 +44,8 @@ export default function Home() {
 
       <Calendar />
 
-      <h2>This week</h2>
       <div className="card">
+        <div className="bh">This week</div>
         <div className="week">
           {days.map((d) => (
             <div className="d" key={d} title={`${d}: ${fmtDur(studied(store.stats[d]))}`}>
@@ -173,7 +174,7 @@ function Calendar() {
   return (
     <div className="card cal">
       <div className="row">
-        <h3 className="grow" style={{ margin: 0 }}>📆 Study calendar</h3>
+        <div className="bh grow" style={{ margin: 0 }}>Study calendar</div>
         {c.open ? (
           <span className="row calnav">
             <button onClick={() => move(-1)} disabled={!m.canBack} title="Month before" aria-label="Month before">◀</button>
@@ -184,7 +185,7 @@ function Calendar() {
         ) : (
           <span className="muted small">{name}: {short(m.total)}</span>
         )}
-        <button onClick={() => update((s) => void (s.settings.hmOpen = !c.open))}>{c.open ? '▾ Hide' : '▸ Show'}</button>
+        <button className="link" onClick={() => update((s) => void (s.settings.hmOpen = !c.open))}>{c.open ? 'Hide' : 'Show'}</button>
       </div>
       {c.open && (
         <>

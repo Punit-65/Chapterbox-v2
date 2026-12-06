@@ -27,7 +27,7 @@ export const PRESETS: [string, string, number[], number, number][] = [
   ['🏫 College', 'College', [1, 2, 3, 4, 5], 540, 1020], ['💻 Online class', 'Online class', [1, 2, 3, 4, 5], 1080, 1200],
   ['📚 Coaching', 'Coaching', [1, 3, 5], 960, 1080], ['🏋️ Gym', 'Gym', [1, 3, 5], 390, 450], ['➕ Something else', '', [6], 600, 660],
 ];
-export const STEPS = ['😴 Sleep', '📅 Your week', '⏱ Study time', '📚 Subjects', '✅ Check & save'];
+export const STEPS = ['Sleep', 'Your week', 'Study time', 'Subjects', 'Check & save'];
 export const SELF_MIN = [0, 15, 20, 30, 45, 60, 90, 120];
 export const GAP_MIN = [0, 15, 30, 45, 60, 90]; // free time after waking up, and before bed
 export const BLOCKS = [25, 30, 40, 45, 50, 60, 75, 90];

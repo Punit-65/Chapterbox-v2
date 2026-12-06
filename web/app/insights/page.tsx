@@ -19,7 +19,7 @@ import { roundHalfEven } from '@/lib/py';
 import { KINDS } from '@/lib/selfstudy';
 
 type Tab = 'pace' | 'times' | 'forecast' | 'hard' | 'self';
-const TABS: [Tab, string][] = [['pace', '⏱ Real pace'], ['times', '🕐 Best times'], ['forecast', '📈 Finish forecast'], ['hard', '🔴 Hard chapters'], ['self', '📖 Self study']];
+const TABS: [Tab, string][] = [['pace', 'Real pace'], ['times', 'Best times'], ['forecast', 'Finish forecast'], ['hard', 'Hard chapters'], ['self', 'Self study']];
 const LEVEL = (sc: number) => (sc < 2.3 ? '🟢 Easy' : sc < 3.5 ? '🟡 Medium' : '🔴 Hard');
 const hourName = (h: number) => `${((h + 11) % 12) + 1} ${h % 24 < 12 ? 'AM' : 'PM'}`;
 
@@ -39,15 +39,15 @@ function Insights() {
   const f = useFuture(tab === 'forecast' || tab === 'hard' ? t : null);
   return (
     <>
-      <h1>🤖 Insights</h1>
-      <p className="muted">
-        <Md text="Four small models trained on **your** study history only. The more you use ChapterBox (start ▶ and finish ✓ sessions, rate chapters), the better they get." />
+      <h1>Insights</h1>
+      <p className="lead">
+        Four small models trained on your own study history. The more you use ChapterBox (start ▶ and finish ✓ sessions, rate chapters), the better they get.
       </p>
       {!store.videos.length ? (
-        <p className="card">Add a course in <Link href="/courses">📚 Courses</Link> first.</p>
+        <p className="card">Add a course in <Link href="/courses">Courses</Link> first.</p>
       ) : (
         <>
-          <div className="tabs big" role="tablist">
+          <div className="tabs" role="tablist">
             {TABS.map(([id, label]) => (
               <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label}</button>
             ))}
@@ -69,17 +69,19 @@ function MlSwitch({ name, label, help }: { name: 'pace' | 'times'; label: string
   const on = store.settings?.coach?.ml?.[name] !== false;
   return (
     <div className="card">
-      <label className="row" style={{ color: 'var(--text)', margin: 0 }}>
-        <input type="checkbox" checked={on} onChange={(e) => {
+      <label className="li" style={{ borderTop: 0, padding: 0 }}>
+        <span className="grow">
+          <span className="t">{label}</span><br />
+          <span className="s">{help}.</span>
+        </span>
+        <input type="checkbox" className="switch" aria-label={label} checked={on} onChange={(e) => {
           const v = e.target.checked;
           update((s) => {
             ((s.settings.coach ??= {}).ml ??= {})[name] = v;
             if (coachOn(s)) todayPlan(s, new Date(), brainOf(s));
           }, { toast: '🤖 Saved. Your plan follows it now' });
         }} />
-        {label}
       </label>
-      <p className="small muted" style={{ margin: '.2rem 0 0' }}>{help}.</p>
     </div>
   );
 }

@@ -18,7 +18,7 @@ import { DAYS, dayDiff, dow, findOwner, fmt, fmtClock, fmtDay, fmtDur, fmtMin } 
 import { pySum, roundHalfEven } from '@/lib/py';
 
 type Tab = 'today' | 'days' | 'dead' | 'week';
-const TABS: [Tab, string][] = [['today', '📍 Today'], ['days', '📆 Next days'], ['dead', '🎯 Deadlines'], ['week', '🗓 Week review']];
+const TABS: [Tab, string][] = [['today', 'Today'], ['days', 'Next days'], ['dead', 'Deadlines'], ['week', 'Week review']];
 
 function download(name: string, text: string, type: string) {
   const a = document.createElement('a');
@@ -53,13 +53,13 @@ function Coach() {
   return (
     <>
       <div className="row spread">
-        <h1>🧭 Coach</h1>
+        <h1>Coach</h1>
         {on && !setup && store.videos.length > 0 && (
-          <button onClick={() => setSettings(true)} title="Sleep, your week, study time, subjects">⚙ Settings</button>
+          <button onClick={() => setSettings(true)} title="Sleep, your week, study time, subjects">Settings</button>
         )}
       </div>
       {!store.videos.length ? (
-        <p className="card">Add a course in 📚 Courses first. Then the coach can plan it.</p>
+        <p className="card">Add a course in Courses first. Then the coach can plan it.</p>
       ) : !on || setup ? (
         <CoachSetup onDone={close} />
       ) : (
@@ -80,7 +80,7 @@ function Planned({ fix, onFix }: { fix: string | null; onFix: (key: string | nul
     <>
       {fix && <FixPanel key={fix} subject={fix} onClose={() => onFix(null)} />}
       <CoachMessages msgs={messages(store, t, f, now, fc)} n={4} />
-      <div className="tabs big" role="tablist">
+      <div className="tabs" role="tablist">
         {TABS.map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label}</button>
         ))}
@@ -170,25 +170,25 @@ function Tools({ k }: { k: string }) {
   };
   return (
     <div className="card tools">
-      <b>Change today</b>
-      <div className="row" style={{ marginTop: '.5rem' }}>
+      <div className="bh">Change today</div>
+      <div className="row">
         <button title="The plan moves ahead and your streak stays safe"
           onClick={() => update((s) => { toggleDayOff(s, k); todayPlan(s, new Date(), brainOf(s)); }, { toast: off ? '↩ Today is planned again' : '🏖 Day off! Your plan moved ahead' })}>
-          {off ? '↩ Undo day off' : '🏖 Take today off'}
+          {off ? 'Undo day off' : 'Take today off'}
         </button>
         <button title="Plan from now again, e.g. after missing a session"
           onClick={() => update((s) => void todayPlan(s, new Date(), brainOf(s), true), { toast: '↻ Re-planned from now' })}>
-          ↻ Re-plan the rest of today
+          Re-plan the rest of today
         </button>
       </div>
       <details className="more">
-        <summary>📅 Something else happening today?{busy.length ? ` (${busy.length})` : ''}</summary>
+        <summary>Something else happening today?{busy.length ? ` (${busy.length})` : ''}</summary>
         <p className="muted small">A class, an errand, going out… I plan today around it (today only).</p>
         {busy.map((b, i) => (
           <div className="row" key={`${i}-${b.a}`}>
             <span className="grow">📌 <b>{b.t || 'Busy'}</b> · {fmtClock(b.a)} – {fmtClock(b.b)}{b.b <= b.a ? ' (past midnight)' : ''}</span>
-            <button title="Remove" aria-label={`Remove ${b.t || 'Busy'}`}
-              onClick={() => update((s) => { delBusy(s, k, i); todayPlan(s, new Date(), brainOf(s)); }, { toast: '📅 Removed. Today is planned again' })}>🗑</button>
+            <button className="x" title="Remove" aria-label={`Remove ${b.t || 'Busy'}`}
+              onClick={() => update((s) => { delBusy(s, k, i); todayPlan(s, new Date(), brainOf(s)); }, { toast: '📅 Removed. Today is planned again' })}>✕</button>
           </div>
         ))}
         <form onSubmit={add} className="busyform">
@@ -197,7 +197,7 @@ function Tools({ k }: { k: string }) {
             <label>From <input type="time" step={900} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
             <label>To <input type="time" step={900} value={to} onChange={(e) => setTo(e.target.value)} /></label>
           </div>
-          <button className="primary" type="submit">➕ Add to today</button>
+          <button className="primary" type="submit">Add to today</button>
         </form>
       </details>
     </div>
@@ -231,7 +231,7 @@ function Next7({ days }: { days: PlanDay[] }) {
   const cell = (v: number) => (v ? fmtMin(v / 60) : '–');
   return (
     <>
-      <h2>📆 Next 7 days</h2>
+      <h2>Next 7 days</h2>
       <div className="scroll">
         <table className="grid">
           <thead>
@@ -271,8 +271,8 @@ function WeekTable({ days28, now, k }: { days28: PlanDay[]; now: number; k: stri
   const total = pySum(subs.map(([, x]) => x[1]));
   return (
     <>
-      <h2>📋 Week timetable</h2>
-      <button onClick={calendar} disabled={!n}>📲 Add the next 4 weeks to my phone calendar (.ics)</button>
+      <h2>Week timetable</h2>
+      <button onClick={calendar} disabled={!n}>Add the next 4 weeks to my phone calendar (.ics)</button>
       <div className="seg" role="radiogroup" aria-label="Week" style={{ margin: '.8rem 0' }}>
         {WEEKS.map((x, i) => <button key={x} type="button" role="radio" aria-checked={i === w} className={i === w ? 'on' : ''} onClick={() => setW(i)}>{x}</button>)}
       </div>
@@ -312,7 +312,7 @@ function WeekTable({ days28, now, k }: { days28: PlanDay[]; now: number; k: stri
             Week total: <b>{fmt(pySum(rows.map((r) => r._video_s)))}</b> of video · <b>{fmt(pySum(rows.map((r) => r._study_s)))}</b> of study.
             Study time = video × your pace (pausing, notes), plus practice.
           </p>
-          <button onClick={() => download('chapterbox-week.csv', weekCsv(rows), 'text/csv')}>⬇️ CSV (opens in Excel and Google Sheets)</button>
+          <button onClick={() => download('chapterbox-week.csv', weekCsv(rows), 'text/csv')}>Download CSV (opens in Excel and Google Sheets)</button>
         </>
       )}
     </>
@@ -328,7 +328,7 @@ function Deadlines({ t, f, fc, onFix }: { t: Today; f: Sim; fc: FResult | null; 
   const late = rows.filter((x) => x.late || (!x.done && x.due && (chance(x.key) ?? 1) < 0.6));
   return (
     <>
-      <h2>🎯 Subjects & deadlines</h2>
+      <h2>Subjects & deadlines</h2>
       <div className="scroll">
         <table className="grid">
           <thead>
@@ -367,7 +367,7 @@ function Deadlines({ t, f, fc, onFix }: { t: Today; f: Sim; fc: FResult | null; 
       )}
       {late.length > 0 && (
         <div className="row" style={{ marginTop: '.6rem' }}>
-          {late.map((x) => <button key={x.key} onClick={() => onFix(x.key)}>🛠 Fix {Array.from(x.title).slice(0, 28).join('')}</button>)}
+          {late.map((x) => <button key={x.key} onClick={() => onFix(x.key)}>Fix {Array.from(x.title).slice(0, 28).join('')}</button>)}
         </div>
       )}
     </>
@@ -407,7 +407,7 @@ function FixPanel({ subject, onClose }: { subject: string; onClose: () => void }
           </div>
         );
       })}
-      {!res.options.length && <p className="muted">Nothing simple fixes it. Try a later deadline or more study time in ⚙ Coach settings.</p>}
+      {!res.options.length && <p className="muted">Nothing simple fixes it. Try a later deadline or more study time in Coach settings.</p>}
       <button onClick={onClose}>Close</button>
     </div>
   );
