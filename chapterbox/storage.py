@@ -11,6 +11,8 @@ brings those changes in first (merge_into). Nothing done on either side is lost.
 from __future__ import annotations
 
 import copy
+import datetime as dt
+import glob
 import json
 import os
 import tempfile
@@ -104,10 +106,52 @@ def _merge_list(mine: list, base: list, theirs: list, path: tuple):
 
 
 class LocalStorage:
+    KEEP = 30                                # earlier copies kept (one a day)
+
     def __init__(self, path: str):
         self.path = os.path.abspath(path)
         self.base: str | None = None        # the file as this copy of the app last read or wrote it
         self.merged = 0                      # how many times another tab's changes were brought in
+
+    # ---- ⏪ earlier copies: before the first save of a day, the file as it was at the end of its last day is kept ----
+    @property
+    def folder(self) -> str:
+        return self.path + '.history'
+
+    def _keep_copy(self, today: str | None = None):
+        if not os.path.exists(self.path):
+            return
+        day = dt.date.fromtimestamp(os.path.getmtime(self.path)).isoformat()
+        if day == (today or dt.date.today().isoformat()):
+            return                           # already kept today's first copy (this file was written today)
+        self.snapshot(day)
+
+    def snapshot(self, name: str):
+        """Keep a copy of the file as it is now, as <name>.json (only the newest KEEP copies stay)."""
+        text = self._read()
+        if not text:
+            return
+        os.makedirs(self.folder, exist_ok=True)
+        with open(os.path.join(self.folder, name + '.json'), 'w', encoding='utf-8') as f:
+            f.write(text)
+        for old in sorted(glob.glob(os.path.join(self.folder, '*.json')), key=os.path.getmtime)[:-self.KEEP]:
+            os.unlink(old)
+
+    def history(self) -> list[dict]:
+        """Earlier copies, newest first: {'ref', 'when' (when it was kept, ISO time), 'day' (the day it is the end of)}."""
+        out = []
+        for f in glob.glob(os.path.join(self.folder, '*.json')):
+            name = os.path.basename(f)[:-5]
+            when = dt.datetime.fromtimestamp(os.path.getmtime(f), dt.timezone.utc)
+            out.append({'ref': name, 'when': when.isoformat(), 'day': name[:10], 'time': '' if len(name) == 10 else name[11:]})
+        return sorted(out, key=lambda x: (x['day'], x['when']), reverse=True)
+
+    def load_version(self, ref: str) -> dict:
+        path = os.path.join(self.folder, os.path.basename(str(ref)) + '.json')
+        if not os.path.exists(path):
+            raise StorageError('That copy is gone')
+        with open(path, encoding='utf-8') as f:
+            return M.ensure(json.loads(f.read() or '{}') or M.empty_store())
 
     def describe(self) -> str:
         return f'a file on this computer ({self.path})'
@@ -129,6 +173,10 @@ class LocalStorage:
             if text and text != self.base:                    # another tab saved since: bring its changes in
                 merge_into(store, json.loads(self.base), json.loads(text))
                 self.merged += 1
+        try:
+            self._keep_copy()
+        except OSError:
+            pass                             # an earlier copy that can't be kept never stops a save
         folder = os.path.dirname(self.path) or '.'
         os.makedirs(folder, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=folder, prefix='.chapterbox-', suffix='.tmp')
@@ -222,6 +270,34 @@ class GistStorage:
             return True
         return (g.get('updated_at') or '') > (self.updated or '')
 
+    # ---- ⏪ earlier copies: GitHub keeps every revision of a gist ----
+    def history(self, pages: int = 10) -> list[dict]:
+        """Earlier revisions, newest first: {'ref' (the revision), 'when' (ISO time, UTC)}. Every save is a revision, so
+        this reads up to 'pages' × 100 of them (a few weeks for most people)."""
+        out = []
+        for page in range(1, pages + 1):
+            r = self.http.get(f'{self.API}/gists/{self.gist_id}/commits?per_page=100&page={page}', headers=self.headers, timeout=20)
+            if r.status_code >= 300:
+                raise StorageError(f'GitHub said {r.status_code} when listing earlier copies')
+            got = r.json() or []
+            out += [{'ref': c['version'], 'when': c.get('committed_at') or ''} for c in got if isinstance(c, dict) and c.get('version')]
+            if len(got) < 100:
+                break
+        return out
+
+    def load_version(self, ref: str) -> dict:
+        r = self.http.get(f'{self.API}/gists/{self.gist_id}/{ref}', headers=self.headers, timeout=20)
+        if r.status_code >= 300:
+            raise StorageError(f'GitHub said {r.status_code} when reading that copy')
+        f = ((r.json() or {}).get('files') or {}).get(GIST_FILE) or {}
+        text = f.get('content') or ''
+        if f.get('truncated') and f.get('raw_url'):
+            raw = self.http.get(f['raw_url'], headers=self.headers, timeout=30)
+            if raw.status_code >= 300:
+                raise StorageError(f'GitHub said {raw.status_code} when reading that copy')
+            text = raw.text
+        return M.ensure(json.loads(text or '{}') or M.empty_store())
+
     def save(self, store: dict) -> None:
         if self.base is not None and (self.version is None or self._latest() != self.version):
             text, g = self._get()                                     # someone saved since we last looked
@@ -245,6 +321,40 @@ def from_settings(secrets: dict | None, default_path: str = 'chapterbox_data.jso
     if token and gist:
         return GistStorage(token, gist)
     return LocalStorage(os.environ.get('CHAPTERBOX_DATA', default_path))
+
+
+# ---------------- ⏪ restoring an earlier copy ----------------
+def day_copies(items: list[dict], tz, today: str, recent: int = 5) -> list[dict]:
+    """From a list of revisions (newest first, 'when' in UTC), the ones worth offering: the last few of today (the
+    newest is what you have now, so it is skipped), then the last copy of each earlier day, i.e. how your data stood
+    at the end of that day. Each gets 'day' and 'time' in your time zone."""
+    out, seen, n_today = [], set(), 0
+    for i, x in enumerate(items):
+        try:
+            when = dt.datetime.fromisoformat(str(x['when']).replace('Z', '+00:00')).astimezone(tz)
+        except (ValueError, KeyError):
+            continue
+        day = when.date().isoformat()
+        if day >= today:
+            if i == 0 or n_today >= recent:
+                continue
+            n_today += 1
+        elif day in seen:
+            continue
+        seen.add(day)
+        out.append({**x, 'day': day, 'time': when.strftime('%H:%M')})
+    return out
+
+
+def summary(store: dict) -> dict:
+    """What a copy of your data holds, to compare before restoring it."""
+    vids = [v for v in store.get('videos') or [] if isinstance(v, dict)]
+    days = [k for k, x in (store.get('stats') or {}).items() if M.studied(x) >= 60]
+    return {'lectures': sum(1 for v in vids if not M.is_self(v)), 'topics': sum(1 for v in vids if M.is_self(v)),
+            'done': sum(len([d for d in (v.get('done') or {}).values() if d]) for v in vids),
+            'notes': sum(len([n for n in (v.get('notes') or {}).values() if str(n or '').strip()]) for v in vids),
+            'cards': len([c for c in store.get('cards') or [] if isinstance(c, dict)]),
+            'days': len(days), 'last': max(days) if days else None}
 
 
 # ---------------- backups (the website's format, both ways) ----------------

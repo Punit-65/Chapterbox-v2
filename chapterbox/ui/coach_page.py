@@ -9,8 +9,10 @@ import streamlit as st
 
 from .. import coach as C
 from .. import model as M
+from .. import weekly as WK
 from . import coach_setup as CS
 from . import state as S
+from . import week_review as WR
 from . import widgets as W
 
 PRIO_LABEL = {3: 'High', 2: 'Normal', 1: 'Low'}
@@ -40,7 +42,7 @@ def page():
     if st.session_state.get('fix'):
         fix_panel(s, st.session_state.fix)
     W.messages(C.messages(s, t, f, now, fc), 4, key='coach')
-    tab_today, tab_days, tab_dead = st.tabs(['📍 Today', '📆 Next days', '🎯 Deadlines'])
+    tab_today, tab_days, tab_dead, tab_week = st.tabs(['📍 Today', '📆 Next days', '🎯 Deadlines', '🗓 Week review'])
     with tab_today:
         today(s, t, k, now)
     with tab_days:
@@ -48,6 +50,8 @@ def page():
         week(s, days28, now)
     with tab_dead:
         subjects_table(s, t, f, fc)
+    with tab_week:
+        WR.show(s, WK.review(s, k, C.days_from(s, t, f, 14), C.status(s, t, f)))
 
 
 def today(s, t, k, now):

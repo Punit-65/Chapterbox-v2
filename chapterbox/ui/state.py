@@ -1,6 +1,7 @@
 """The app's state: your data, saving it, the clock, the ML brain, and the actions every page uses."""
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import hashlib
 import json
@@ -53,6 +54,29 @@ def save(msg: str | None = None):
             st.toast('🔄 Also kept what you did in your other tab or device')
     except Exception as e:
         st.error(f'Could not save: {e}')
+
+
+def restore(data: dict, msg: str = '⏪ Restored') -> bool:
+    """Put an earlier copy of your data back. What you have now stays available as an earlier copy (the gist keeps every
+    revision; on your laptop it is kept as "<today> before restore"), so a restore can be undone the same way.
+    A session that is running right now keeps running."""
+    if st.session_state.get('load_error'):
+        st.error("Not restored: your data couldn't be loaded, so saving now could overwrite it. Check Settings → Storage.")
+        return False
+    cur = store()
+    if isinstance(storage(), S.LocalStorage):
+        try:
+            storage().snapshot(f'{clock().date().isoformat()} before restore')
+        except OSError as e:
+            st.error(f'Not restored: could not keep a copy of what you have now ({e})')
+            return False
+    new = M.ensure(copy.deepcopy(data))
+    new['py']['run'] = (cur.get('py') or {}).get('run')
+    st.session_state.store = new
+    for k in ('brain', 'brain_sig', 'fc_cache', 'future_cache'):
+        st.session_state.pop(k, None)
+    save(msg)
+    return True
 
 
 # ---------------- time ----------------

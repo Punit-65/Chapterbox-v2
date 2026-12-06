@@ -13,7 +13,7 @@ from tests.fixtures import at, build
 from tests.test_storage import website_backup
 
 HARNESS = os.path.join(os.path.dirname(__file__), 'app_harness.py')
-PAGES = ['home', 'watch', 'self', 'coach', 'insights', 'courses', 'settings']
+PAGES = ['home', 'watch', 'self', 'coach', 'insights', 'courses', 'search', 'settings']
 THURSDAY_4PM = at(2026, 12, 3, 16, 0)
 
 

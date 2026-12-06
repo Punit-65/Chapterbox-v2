@@ -1,8 +1,11 @@
 """⚙️ Settings: where your data lives, your time zone, and the learning switches."""
 from __future__ import annotations
 
+import re
+
 import streamlit as st
 
+from .. import model as M
 from .. import storage as ST
 from . import state as S
 
@@ -38,6 +41,7 @@ def page():
             for k in ('store', 'brain', 'brain_sig', 'fc_cache', 'future_cache'):
                 st.session_state.pop(k, None)
             st.rerun()
+    restore_box(s)
     with st.container(border=True):
         st.markdown('**🕐 Time zone** (the app may run on a server in another country)')
         cur = (s.get('py') or {}).get('tz') or 'Asia/Kolkata'
@@ -60,3 +64,74 @@ def page():
                 st.session_state.pop(k, None)
             S.brain()
             st.toast('🤖 Retrained')
+
+
+# ---------------- ⏪ restore an earlier copy ----------------
+SUMMARY = [('lectures', '🎬 Lectures'), ('topics', '📖 Topics of your own material'), ('done', '✅ Chapters done'), ('notes', '📝 Notes'),
+           ('cards', '🃏 Flashcards'), ('days', '📅 Days studied'), ('last', '🕐 Last day studied')]
+
+
+def copy_label(x: dict, today: str) -> str:
+    """'Yesterday (5 Dec), end of the day', 'Today at 14:32', 'Thu 3 Dec, end of the day'."""
+    day = x['day']
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day or ''):
+        return x['ref']
+    when = f"{M.DAYS[M.dow(day)]} {M.fmt_day(day)}"
+    if day >= today:
+        return f"Today at {x['time']}" if x.get('time') else 'Today'
+    if x.get('time') and not x['time'][:1].isdigit():                    # kept by hand ("before restore")
+        return f"{'Yesterday' if day == M.add_days(today, -1) else when}, {x['time']}"
+    return f"{'Yesterday (' + M.fmt_day(day) + ')' if day == M.add_days(today, -1) else when}, end of the day"
+
+
+def copies(s: dict) -> list[dict]:
+    """The earlier copies worth offering (kept for this visit: on GitHub listing them takes a few requests)."""
+    if 'restore_list' not in st.session_state:
+        store = S.storage()
+        today = S.clock().date().isoformat()
+        items = store.history()
+        st.session_state.restore_list = items if isinstance(store, ST.LocalStorage) else ST.day_copies(items, M.tz(s), today)
+    return st.session_state.restore_list
+
+
+def restore_box(s: dict):
+    store = S.storage()
+    if not hasattr(store, 'history'):
+        return
+    with st.container(border=True):
+        st.markdown('**⏪ Restore an earlier copy**')
+        st.caption('Deleted something by mistake? Put your data back as it was at the end of an earlier day '
+                   + ('(GitHub keeps every version of your gist).' if isinstance(store, ST.GistStorage) else '(one copy a day is kept for 30 days, next to your data file).'))
+        if 'restore_list' not in st.session_state:
+            if st.button('⏪ Show earlier copies'):
+                try:
+                    copies(s)
+                except Exception as e:
+                    st.error(f'Could not list earlier copies: {e}')
+                    return
+                st.rerun()
+            return
+        lst = copies(s)
+        if not lst:
+            st.info('No earlier copies yet. One is kept each day you use the app, starting tomorrow.')
+            return
+        today = S.clock().date().isoformat()
+        i = st.selectbox('Which copy?', range(len(lst)), format_func=lambda n: copy_label(lst[n], today), key='restore_pick')
+        x = lst[i]
+        cache = st.session_state.setdefault('restore_cache', {})
+        if x['ref'] not in cache:
+            try:
+                cache[x['ref']] = store.load_version(x['ref'])
+            except Exception as e:
+                st.error(f'Could not read that copy: {e}')
+                return
+        old, now = ST.summary(cache[x['ref']]), ST.summary(s)
+        fmt = lambda k, v: (M.fmt_day(v) if v else '–') if k == 'last' else str(v)
+        rows = [f'| {name} | {fmt(k, now[k])} | {fmt(k, old[k])} |' for k, name in SUMMARY]
+        st.markdown('| | Now | That copy |\n|---|---|---|\n' + '\n'.join(rows))
+        ok = st.checkbox('Replace what I have now with this copy. (What I have now stays in this list, so I can come back to it.)', key='restore_ok')
+        if st.button('⏪ Restore this copy', type='primary', disabled=not ok):
+            if S.restore(cache[x['ref']], f'⏪ Restored: {copy_label(x, today)}'):
+                for k in ('restore_list', 'restore_cache', 'restore_ok', 'restore_pick'):
+                    st.session_state.pop(k, None)
+                st.rerun()

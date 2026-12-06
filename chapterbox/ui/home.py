@@ -12,6 +12,7 @@ from .. import coach as C
 from .. import model as M
 from . import player as P
 from . import state as S
+from . import week_review as WR
 from . import widgets as W
 
 OTHER = '__other'        # time with no subject ("Other" on the board)
@@ -39,6 +40,7 @@ def page():
         if dest in st.session_state.pages:
             st.switch_page(st.session_state.pages[dest])
         st.rerun()
+    WR.home_box(s)                      # 🗓 Sundays: the week in review
     coach_box(s, now)
 
 
