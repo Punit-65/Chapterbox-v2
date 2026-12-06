@@ -1,7 +1,7 @@
 // A quick check of the real app in a browser (the site with no Supabase settings, so data stays in the browser):
 // import the test backup, open a lecture, tick a chapter, reload, and see it's still ticked.
 // Run: npm run build, then serve out/ the way Cloudflare does: npx wrangler pages dev out --port 3100 (in another
-// terminal), then npm run e2e
+// terminal), then npm run e2e. The signed-in site (Google, your account, 👥 Friends) is checked by e2e/cloud.mjs.
 import { createRequire } from 'node:module';
 import { deflateRawSync } from 'node:zlib';
 import { mkdirSync } from 'node:fs';
@@ -226,6 +226,11 @@ ok((await page.locator('.part.on .t').innerText()).startsWith('Introduction'), '
 await page.goBack();
 await page.waitForURL(/\/search\?q=CS50/);
 ok(await page.getByLabel('Search').inputValue() === 'CS50 teach', 'back from a result keeps the search');
+
+// 👥 Friends needs the site's Supabase settings (e2e/cloud.mjs checks it with them): without, it says what to set up
+await page.goto(BASE + '/friends');
+await page.getByText('Study with friends, like YPT').waitFor();
+ok(await page.getByText("It needs this site's Supabase settings").count() === 1, 'Friends says what it needs');
 
 // phone size
 await page.setViewportSize({ width: 390, height: 800 });

@@ -18,10 +18,15 @@ The Streamlit app in the folder above keeps working as before. Nothing here chan
 | 📖 Self study | Study without a video: a ⏱ timer (with a 🌱 *Just 5 minutes* start) that keeps running on your other devices, your own books, notes, question banks and topic lists (one topic per line, with times like `45m`, `1:15` or pages `p. 12-40`), adding time you already studied, and a log. It counts towards your study time and streak, and the timer shows on every page |
 | 🃏 Flashcards and 🔁 reviews | Cards under any chapter or topic: write them, or turn `Q: …` / `A: …` lines and `term :: meaning` in your notes into cards in one click. Practise them (keys: Space, then 1 to 4) on the same schedule as the ChapterBox app, so cards move both ways in a backup, and download them for Anki. Chapters you rate 😵 Hard or star come back for quick reviews after 1, 3, 7, 16 and 35 days (switch it off in ⚙️ Settings) |
 | 🔎 Search | One box for your chapter names, your notes and your flashcards (every word has to be there, in any order), with ▶ Open to go straight to the chapter |
+| 👥 Friends | Study groups like YPT: make a group or join one with its invite code, and a live board of everyone's study time (today, this week, this month), who is studying right now, goals and streaks. The same groups as the Streamlit app's 👥 Friends, so friends on either app see each other. Nothing is shared until you press 👥 Start, and then only your name, a status line, your study time per day, your goal, your streak and whether a timer is running |
 | 📚 Courses | Add a playlist or lecture by its link (needs a YouTube API key, step 5), the 📥 Grab chapters bookmark (no key needed), split lectures into parts, import a backup (adds only, never removes), download a backup |
 | ⚙️ Settings | Your account, where your data is, your time zone, a copy of your data kept in the browser as a safety net |
 
-Coming next (still in the Streamlit app for now): 👥 Friends, 🧭 Coach and 🤖 Insights. See [PLAN.md](PLAN.md).
+Coming next (still in the Streamlit app for now): 🧭 Coach and 🤖 Insights. See [PLAN.md](PLAN.md).
+
+If you use both this site and the Streamlit app with the same Google account, your tile on the 👥 Friends board shows
+the numbers of whichever one sent them last: each app counts from its own copy of your data until you move it across
+with a backup.
 
 ## Put it online (Cloudflare Pages + Supabase + Google): about 15 minutes
 
@@ -103,7 +108,16 @@ npm test             # the data model, backups, the 📥 bookmark's format, savi
 npx tsc --noEmit     # types
 npm run build        # the static site in out/
 npx wrangler pages dev out --port 3100 &   # serve it like Cloudflare does (needs wrangler)
-npm run e2e          # a real browser: import, tick, reload, play, the bookmark (needs Playwright)
+npm run e2e          # a real browser: import, tick, reload, play, the bookmark, flashcards, search (needs Playwright)
+```
+
+The signed-in site (Google sign-in, saving to your account, 👥 Friends) has its own browser check, against a pretend
+Supabase inside the script, so nothing real is touched:
+
+```bash
+NEXT_PUBLIC_SUPABASE_URL=https://fakeproj.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_test npm run build
+npx wrangler pages dev out --port 3100 &
+npm run e2e:cloud    # then build again without those two values before npm run e2e
 ```
 
 GitHub runs the first three on every push.

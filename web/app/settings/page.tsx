@@ -68,7 +68,7 @@ export default function Settings() {
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Coming to this site next</h3>
         <p className="small muted">
-          These are still in the ChapterBox Streamlit app for now: 👥 Friends, 🧭 Coach (the study planner) and 🤖 Insights.
+          These are still in the ChapterBox Streamlit app for now: 🧭 Coach (the study planner) and 🤖 Insights.
           Your data from here opens there too (📚 Courses → Download backup).
         </p>
       </div>

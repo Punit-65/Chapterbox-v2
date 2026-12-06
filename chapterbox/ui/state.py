@@ -207,7 +207,7 @@ def share_card(force: bool = False) -> bool:
             return False
     st.session_state._syncing = True
     try:
-        cl.save_profile(c)
+        cl.share_card(c)
         back = not st.session_state.get('social_backfilled')
         cl.save_days(SO.my_days(s, k, SO.BACKFILL if back else 2))
         st.session_state.social_backfilled = True

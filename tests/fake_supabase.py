@@ -122,13 +122,17 @@ class FakeSupabase:
         if path == 'profiles' and method == 'POST':
             if json['id'] != uid:
                 return R(403, {'message': 'new row violates row-level security policy for table "profiles"'})
+            if not json.get('name'):   # like Postgres: required fields are checked before it looks for the row you have
+                return R(400, {'code': '23502', 'message': 'null value in column "name" of relation "profiles" violates not-null constraint'})
             row = self.profiles.get(uid)
             if row is None:
-                if not json.get('name'):
-                    return R(400, {'message': 'null value in column "name" violates not-null constraint'})
                 row = self.profiles[uid] = {'status': '', 'tz': 'Asia/Kolkata', 'day': None, 'today': 0, 'goal': 0, 'streak': 0, 'since': None}
             row.update(json)
             return R(201)
+        if path == 'profiles' and method == 'PATCH':
+            if eq('id') == uid and uid in self.profiles:     # only your own row (the rule "change mine")
+                self.profiles[uid].update(json)
+            return R(204)
         if path == 'daily' and method == 'POST':
             for d in json:
                 if d['user_id'] != uid:
