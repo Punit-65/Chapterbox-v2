@@ -8,6 +8,7 @@ const PAGES = [
   ['/watch', '▶️', 'Watch'],
   ['/study', '📖', 'Self study'],
   ['/coach', '🧭', 'Coach'],
+  ['/insights', '🤖', 'Insights'],
   ['/search', '🔎', 'Search'],
   ['/courses', '📚', 'Courses'],
   ['/friends', '👥', 'Friends'],

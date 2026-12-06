@@ -8,18 +8,20 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import CardsPanel from '@/components/CardsPanel';
 import Page from '@/components/Page';
 import Player, { type PlayerControl } from '@/components/Player';
+import { useBrain } from '@/components/Coach';
 import { useStore } from '@/components/StoreProvider';
 import { ChapterList, LectureList } from '@/components/WatchLists';
 import { cardsFor } from '@/lib/cards';
 import { runRange, startFree } from '@/lib/coach/session';
 import { addDoubt, doubtNote, doubtsIn, sameDoubt, setDoubtNote, type Doubt } from '@/lib/home';
 import {
-  autoNext, difficulty, findPart, fmt, fmtDur, isCourse, lectureNum, ownerKey, ownerOf, ownerVideos, partLen, partName, parts, rate, setDone,
+  autoNext, findPart, findVideo, fmt, fmtDur, isCourse, lectureNum, ownerKey, ownerOf, ownerVideos, partLen, partName, parts, rate, setDone,
   today, toggleStar, watched, ytOwners, type Part, type Video,
 } from '@/lib/model';
 import {
   chapterItems, firstOpen, lectureGroups, lectureProgress, lectureToOpen, level, neighbours, nextLecture, playable, resumeAt, thumb, type Spot,
 } from '@/lib/watch';
+import { brainOf } from '@/lib/ml';
 import { running } from '@/lib/selfstudy';
 import { splitLectures } from '@/lib/youtube';
 
@@ -38,6 +40,7 @@ const FACES = [[1, '😀 Easy'], [2, '😐 OK'], [3, '😵 Hard']] as const;
 
 function Watch() {
   const { store, rev, update, toast } = useStore();
+  const brain = useBrain();
   const q = useSearchParams();
   const groups = useMemo(() => lectureGroups(store), [rev]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -120,7 +123,7 @@ function Watch() {
     }
     update((s) => {
       watched(s, v, p, partLen(v, p), today(s));
-      if (!v.done[p.key]) setDone(s, v, p, true, today(s));
+      if (!v.done[p.key]) setDone(s, v, p, true, today(s), (x, y) => brainOf(s).difficulty(s, x, y));
     }, { toast: `✓ ${partName(v, p)}` });
     if (autoNext(store) && next) goTo(next, true);
   };
@@ -149,12 +152,12 @@ function Watch() {
   const done = !!v.done[p.key];
   const toggleDone = (vv: Video, pp: Part) => {
     const on = !vv.done[pp.key];
-    update((s) => setDone(s, vv, pp, on, today(s)), { toast: on ? `✓ ${partName(vv, pp)}` : 'Unticked' });
+    update((s) => setDone(s, vv, pp, on, today(s), (x, y) => brainOf(s).difficulty(s, x, y)), { toast: on ? `✓ ${partName(vv, pp)}` : 'Unticked' });
     return on;
   };
   const star = (vv: Video, pp: Part) => {
     let res = { on: false, days: null as number | null };
-    update((s) => void (res = toggleStar(s, vv, pp, today(s))));
+    update((s) => void (res = toggleStar(s, vv, pp, today(s), (x, y) => brainOf(s).difficulty(s, x, y))));
     toast((res.on ? '⭐ Added to your revise list' : '☆ Removed from your revise list') +
       (res.days ? `. It comes back for a review in ${res.days} day${res.days > 1 ? 's' : ''}` : ''));
   };
@@ -222,7 +225,7 @@ function Watch() {
             </div>
             <p className="muted small">
               Part {p.idx + 1} of {ps.length}{len ? ` · ${fmt(len)} long` : ''}{to != null ? ` · playing ${fmt(from)}–${fmt(to)} of it` : ''} ·{' '}
-              {level(difficulty(store, v, p))} ·{' '}
+              {level(brain.difficulty(store, v, p))}{v.rate?.[p.key] ? '' : brain.diffModel.ready ? ' (predicted)' : ''} ·{' '}
               <a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.ytId)}&t=${Math.trunc(p.start + (to != null ? from : resumeAt(v, p)))}s`} target="_blank" rel="noreferrer">
                 Open on YouTube ↗
               </a>
@@ -244,6 +247,7 @@ function Watch() {
                 ))}
               </span>
             </div>
+            {!v.rate?.[p.key] && brain.diffModel.ready && <Similar v={v} p={p} />}
             <p className="muted small keys">
               Keys: <kbd>Space</kbd> play/pause · <kbd>←</kbd> <kbd>→</kbd> 5 s · <kbd>Shift</kbd>+<kbd>N</kbd> / <kbd>Shift</kbd>+<kbd>P</kbd> next/prev ·{' '}
               <kbd>F</kbd> full screen
@@ -335,6 +339,21 @@ function Doubts({ v, p, what, onJump }: { v: Video; p: Part; what: string; onJum
       })}
     </details>
   );
+}
+
+/** 🤖 Why this chapter's difficulty is predicted the way it is: the chapters you rated that look most like it. */
+function Similar({ v, p }: { v: Video; p: Part }) {
+  const { store } = useStore();
+  const brain = useBrain();
+  const names: string[] = [];
+  for (const [kk] of brain.diffModel.similarRated(`${v.id}:${p.key}`)) {
+    const i = kk.indexOf(':');
+    const vv = findVideo(store, kk.slice(0, i));
+    const cc = vv ? findPart(store, vv, kk.slice(i + 1)) : null;
+    if (vv && cc) names.push(`${cc.title} (${['', '😀', '😐', '😵'][vv.rate?.[cc.key] || 2] || '😐'})`);
+  }
+  if (!names.length) return null;
+  return <p className="muted small">🤖 Difficulty predicted from chapters you rated that look similar: {names.join(', ')}</p>;
 }
 
 function Notes({ v, p }: { v: Video; p: Part }) {

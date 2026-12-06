@@ -1,14 +1,16 @@
 'use client';
+import Link from 'next/link';
 import { useState } from 'react';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
+import { brainOf, forgetBrain } from '@/lib/ml';
 import { tzOf } from '@/lib/model';
 import { lastCopy } from '@/lib/sync';
 
 const ZONES: string[] = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['Asia/Kolkata', 'UTC'];
 
 export default function Settings() {
-  const { store, update, user, place, signOut, saveError } = useStore();
+  const { store, update, user, place, signOut, saveError, toast } = useStore();
   const [copyMsg, setCopyMsg] = useState('');
   const tz = tzOf(store);
 
@@ -55,7 +57,9 @@ export default function Settings() {
       <div className="card">
         <h3 style={{ marginTop: 0 }}>🎯 Daily goal</h3>
         {store.settings?.coach?.on ? (
-          <p className="small muted">The 🧭 coach is on in your data, so it sets each day&apos;s goal (in the ChapterBox Streamlit app for now).</p>
+          <p className="small muted">
+            The 🧭 coach is on, so it sets each day&apos;s goal: change your study time in <Link href="/coach?setup=1">🧭 Coach → ⚙ Settings</Link>.
+          </p>
         ) : (
           <>
             <p className="small muted">How long you want to study each day. Home shows how far you are, and ✓ marks the days you made it in the calendar.</p>
@@ -78,10 +82,22 @@ export default function Settings() {
       </div>
 
       <div className="card">
+        <h3 style={{ marginTop: 0 }}>🤖 Learning</h3>
+        <p className="small muted">
+          The four models retrain by themselves whenever your data changes. Switch what the plan uses on the <Link href="/insights">🤖 Insights</Link> page.
+        </p>
+        <button onClick={() => {
+          forgetBrain();
+          brainOf(store);
+          toast('🤖 Retrained');
+        }}>Retrain now</button>
+      </div>
+
+      <div className="card">
         <h3 style={{ marginTop: 0 }}>Coming to this site next</h3>
         <p className="small muted">
-          These are still in the ChapterBox Streamlit app for now: 🧭 Coach (the study planner) and 🤖 Insights.
-          Your data from here opens there too (📚 Courses → Download backup).
+          Still only in the ChapterBox Streamlit app for now: 🧠 quiz questions about a chapter, and 🏷 topic names for long videos split into
+          parts. Your data from here opens there too (📚 Courses → Download backup).
         </p>
       </div>
     </Page>

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { runHref, runWhat, runWho } from '@/lib/coach/session';
+import { brainOf } from '@/lib/ml';
 import { hms } from '@/lib/home';
 import { fmt, fmtMin, studied, today } from '@/lib/model';
 import { finishRun, cancelRun, KINDS, running, type Run } from '@/lib/selfstudy';
@@ -133,7 +134,7 @@ function Focus({ run, onStop, onExit }: { run: Run; onStop: () => void; onExit: 
 function RatingBox({ onClose }: { onClose: () => void }) {
   const { update } = useStore();
   const done = (rating: number | null) => {
-    update((s) => void finishRun(s, today(s), { rating }), { toast: '✓ Session saved. Nice work!' });
+    update((s) => void finishRun(s, today(s), { rating, brain: brainOf(s) }), { toast: '✓ Session saved. Nice work!' });
     onClose();
   };
   return (
@@ -160,7 +161,7 @@ function FinishBox({ mins, onClose }: { mins: number; onClose: () => void }) {
   const [rating, setRating] = useState<number | null>(null);
   const topic = !!run.units?.length;
   const save = () => {
-    update((s) => void finishRun(s, today(s), { minutes, note, kind, partial, rating }), { toast: '✓ Session saved. Nice work!' });
+    update((s) => void finishRun(s, today(s), { minutes, note, kind, partial, rating, brain: brainOf(s) }), { toast: '✓ Session saved. Nice work!' });
     onClose();
   };
   return (

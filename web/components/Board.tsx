@@ -14,7 +14,7 @@ import { finished, OTHER, SHOWN, subjectRows, taskRows } from '@/lib/board';
 import { addTodo, delTodo, hms, tickTodo } from '@/lib/home';
 import { findOwner, isSelf, nextUp, ownerKey, owners, today } from '@/lib/model';
 import { running, startSelf } from '@/lib/selfstudy';
-import { CoachMessages, useFuture, useStartSession, useTodayPlan } from './Coach';
+import { CoachMessages, useForecast, useFuture, useStartSession, useTodayPlan } from './Coach';
 import { useStore } from './StoreProvider';
 
 /** Ask the ⏱ bar at the top to finish the running session (it asks how it went). */
@@ -170,6 +170,7 @@ export function CoachBox() {
   const { store } = useStore();
   const { t, now } = useTodayPlan();
   const f = useFuture(t);
+  const fc = useForecast(t, f);
   if (!store.videos.length) return null;
   if (!coachOn(store))
     return (
@@ -182,6 +183,6 @@ export function CoachBox() {
       </div>
     );
   if (!t || !f) return null;
-  const msgs = messages(store, t, f, now).filter((m) => !m.acts.some(([, a]) => a.startsWith('go:')));
+  const msgs = messages(store, t, f, now, fc).filter((m) => !m.acts.some(([, a]) => a.startsWith('go:')));
   return <CoachMessages msgs={msgs} n={3} />;
 }

@@ -9,8 +9,11 @@ import { sessionName, sessionState, sessionWhat, type Msg } from '@/lib/coach/ad
 import { future, todayPlan, type Session, type Sim, type Today } from '@/lib/coach/planner';
 import { busyOn, cfgOf, coachOn, dayHours, type Busy } from '@/lib/coach/schedule';
 import { colorOf, moreTargets, pageFor, planIsCurrent, runHref, scaleTargets, startSession } from '@/lib/coach/session';
+import { brainFor, brainOf, forecastCached, lastBrain, mlSignature, type Brain, type FResult } from '@/lib/ml';
 import { dow, fmt, fmtClock, fmtDur, fmtMin, sleepOf, studyClock } from '@/lib/model';
 import { running, type Run } from '@/lib/selfstudy';
+import { roundHalfEven } from '@/lib/py';
+import { chanceColor, Meter } from './Charts';
 import { useStore } from './StoreProvider';
 
 /** The clock, moving on by itself every 30 seconds (so "now", "next" and "missed" stay right). */
@@ -32,15 +35,42 @@ export function useTodayPlan(): { t: Today | null; k: string; now: number; clock
   const on = coachOn(store);
   const current = on && planIsCurrent(store, clock);
   useEffect(() => {
-    if (on && !current) update((s) => void todayPlan(s, new Date()));
+    if (on && !current) update((s) => void todayPlan(s, new Date(), brainOf(s)));
   });
   return { t: current ? (store.py!.today as Today) : null, k, now, clock };
+}
+
+/** What the 🤖 models learned from your data. The first time they learn at once; after your data changes they learn
+ *  again a moment later (until then the page uses what they knew before). */
+export function useBrain(): Brain {
+  const { store } = useStore();
+  const k = studyClock(store)[0];
+  const sig = mlSignature(store) + k;
+  const [, bump] = useState(0);
+  const last = lastBrain();
+  const fresh = !!last && last.sig === sig;
+  useEffect(() => {
+    if (fresh) return;
+    const id = setTimeout(() => {
+      brainFor(store, studyClock(store)[0]);
+      bump((x) => x + 1);
+    }, 300);
+    return () => clearTimeout(id);
+  }, [sig, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  return last ? last.brain : brainFor(store, k);
 }
 
 /** The days after today (planning a year ahead takes a moment, so it is kept until your data changes). */
 export function useFuture(t: Today | null): Sim | null {
   const { store, rev } = useStore();
-  return useMemo(() => (t ? future(store, t) : null), [t, rev]); // eslint-disable-line react-hooks/exhaustive-deps
+  const brain = useBrain();
+  return useMemo(() => (t ? future(store, t, brain) : null), [t, rev, brain]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** 🤖 The chances to finish each subject on time, from your real habits (kept until your data or today's plan changes). */
+export function useForecast(t: Today | null, f: Sim | null): FResult | null {
+  const { store } = useStore();
+  return t && f ? forecastCached(store, t, f) : null;
 }
 
 /** Text with **bold** and _italic_ parts (the coach writes its messages that way, as Markdown). */
@@ -59,6 +89,12 @@ export function Md({ text }: { text: string }) {
 
 export const Dot = ({ color }: { color: string }) => <span className="dot" style={{ background: color }} aria-hidden="true" />;
 
+/** 🤖 A chance as a short bar and a percentage (blue when it's likely, amber for a toss-up, red when it's unlikely). */
+export function Chance({ p }: { p: number }) {
+  const pc = roundHalfEven(p * 100);
+  return <Meter value={p} text={`${pc}%`} color={chanceColor(p)} title={`${pc}% chance to finish on time`} />;
+}
+
 /** ▶ Start a planned session. Lectures open in the player, the rest on 📖 Self study ('stay': on the page you're on;
  *  'home': practice, self study and your own material are just the timer on Home, reviews open on 📖 Self study). */
 export function useStartSession() {
@@ -67,7 +103,7 @@ export function useStartSession() {
   return (sid: string, where: 'go' | 'home' | 'stay' = 'go') => {
     if (running(store)) return toast('A timer is already running: press ✓ Done or ✕ Cancel on it first');
     const got: { run: Run | null } = { run: null };
-    update((s) => void (got.run = startSession(s, sid)));
+    update((s) => void (got.run = startSession(s, sid, new Date(), brainOf(s))));
     const run = got.run;
     if (!run) return toast('That session changed. Here is the new plan');
     toast('⏱ Session started. Good luck!');
@@ -87,7 +123,7 @@ export function useCoachAction() {
     const i = a.indexOf(':');
     const cmd = i < 0 ? a : a.slice(0, i), arg = i < 0 ? '' : a.slice(i + 1);
     if (cmd === 'go') start(arg);
-    else if (cmd === 'replan') update((s) => void todayPlan(s, new Date(), null, true), { toast: '↻ The rest of today is planned again from now' });
+    else if (cmd === 'replan') update((s) => void todayPlan(s, new Date(), brainOf(s), true), { toast: '↻ The rest of today is planned again from now' });
     else if (cmd === 'setup') router.push('/coach?setup=1');
     else if (cmd === 'fix') router.push('/coach?fix=' + encodeURIComponent(arg));
     else if (cmd === 'scale') {

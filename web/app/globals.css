@@ -460,3 +460,83 @@ input[type=date], input[type=time] { font: inherit; color: var(--text); backgrou
   .nav .links { gap: 0; justify-content: space-between; }
   .nav .links a { font-size: 1.1rem; padding: .3rem .38rem; }
 }
+
+/* 🤖 charts (components/Charts.tsx): thin marks with a rounded data end, hairline gridlines, a 2px gap in the card's
+   colour between marks that touch. Series colours are set in Charts.tsx. */
+.chart { --surface: var(--panel); --axis: #3d4350; margin: .8rem 0; }
+.chart-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1rem; margin-bottom: .8rem; }
+.chart-head .legend { display: flex; flex-wrap: wrap; gap: .2rem .9rem; font-size: .82rem; color: var(--muted); }
+.chart-head .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: .35rem; background: var(--c); vertical-align: -1px; }
+.chart-head .key.dash { width: 14px; height: 0; border-top: 2px dashed var(--c); border-radius: 0; background: none; vertical-align: 3px; }
+.chart-head .link { margin-left: auto; font-size: .8rem; }
+.chart-body { position: relative; border-radius: 6px; }
+.chart-body:focus { outline: none; }
+.chart-body:focus-visible { outline: 2px solid #5b8def; outline-offset: 6px; }
+.tip { position: absolute; z-index: 5; pointer-events: none; transform: translate(-50%, calc(-100% - 8px)); background: #232833; border: 1px solid #3a4150;
+  border-radius: 8px; padding: .35rem .6rem; font-size: .8rem; line-height: 1.35; white-space: nowrap; box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
+.tip .t { color: var(--muted); font-size: .75rem; }
+.tip .r { display: flex; align-items: center; gap: .45rem; }
+.tip .r i { width: 12px; height: 2px; border-radius: 1px; flex: none; }
+.tip .r b { font-variant-numeric: tabular-nums; }
+.tip .r span { color: var(--muted); }
+
+.hbars .hrow { display: grid; grid-template-columns: minmax(80px, 28%) minmax(0, 1fr); column-gap: .7rem; align-items: center; }
+.hbars .name { font-size: .85rem; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hbars .plot { position: relative; margin-right: 4.2rem; padding: 4px 0; }
+.hbars .gl { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.hbars .gl.zero { background: var(--axis); }
+.hbars .bl { position: relative; display: flex; align-items: center; gap: 6px; height: 12px; }
+.hbars.pairs .bl { height: 10px; }
+.hbars .bl + .bl { margin-top: 2px; }
+.hbars .bar { height: 100%; border-radius: 0 4px 4px 0; flex: none; }
+.hbars .val { font-size: .75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hbars .hrow.on .bar { filter: brightness(1.2); }
+.hbars .axis .plot { height: 1.4rem; padding: 0; }
+.hbars .axis span { position: absolute; top: .3rem; transform: translateX(-50%); font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.cols { display: grid; grid-template-columns: 2.8rem minmax(0, 1fr); column-gap: .4rem; margin-top: 1rem; }
+.cols .yax { position: relative; }
+.cols .yax span { position: absolute; right: 0; transform: translateY(50%); font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cols .cplot { position: relative; }
+.cols .gl { position: absolute; left: 0; right: 0; height: 1px; background: var(--line); }
+.cols .gl.zero { background: var(--axis); }
+.cols .slots { position: absolute; inset: 0; display: flex; }
+.cols .slot { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px; }
+.cols .slot.on { background: rgba(255, 255, 255, .05); }
+.cols .stack { width: 100%; max-width: 22px; display: flex; flex-direction: column-reverse; }
+.cols .stack i { flex: 1 1 0; min-height: 0; border-top: 2px solid var(--surface); }
+.cols .stack i.top { border-top: 0; border-radius: 4px 4px 0 0; }
+.cols .slot.on .stack { filter: brightness(1.2); }
+.cols .xax { grid-column: 2; position: relative; height: 1.5rem; }
+.cols .xax span { position: absolute; top: .35rem; transform: translateX(-50%); font-size: .72rem; color: var(--muted); white-space: nowrap; }
+.cols .mark { position: absolute; top: -.9rem; bottom: 0; margin-left: -1px; border-left: 2px dashed var(--text); pointer-events: none; }
+.cols .mark span { position: absolute; top: -.25rem; left: 6px; font-size: .72rem; line-height: 1.2; white-space: nowrap; background: var(--surface); padding: 0 .25rem; border-radius: 4px; }
+.cols .mark.flip span { left: auto; right: 6px; }
+
+.heat { display: grid; gap: 2px; align-items: center; }
+.heat i { height: 20px; border-radius: 3px; }
+.heat i.on { outline: 2px solid var(--text); outline-offset: -2px; }
+.heat .rl { font-size: .75rem; color: var(--muted); padding-right: .35rem; text-align: right; }
+.heat .cl { font-size: .7rem; color: var(--muted); white-space: nowrap; height: 1.3rem; padding-top: .25rem; }
+.scale { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .4rem; }
+.scale i { width: 140px; height: 8px; border-radius: 4px; }
+
+.meter { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; }
+.meter .track { flex: none; width: 64px; height: 6px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--c) 24%, var(--bg)); }
+.meter .track > span { display: block; height: 100%; border-radius: 3px; background: var(--c); }
+.meter .mv { font-variant-numeric: tabular-nums; }
+table.grid.nums td { font-variant-numeric: tabular-nums; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .8rem; margin: .8rem 0; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: .7rem .9rem; }
+.tile .l { font-size: .85rem; color: var(--muted); }
+.tile .v { font-size: 1.6rem; font-weight: 650; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 .8rem; }
+.info.ok { border-left-color: var(--ok); }
+table.grid td.nw { white-space: nowrap; }
+@media (max-width: 600px) {
+  .hbars .hrow { grid-template-columns: minmax(0, 1fr); }
+  .hbars .name { text-align: left; font-size: .8rem; margin-top: .35rem; }
+  .hbars .axis > div:first-child { display: none; }
+  .heat .cl.odd { visibility: hidden; }
+}

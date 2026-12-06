@@ -24,9 +24,9 @@ Choices (guesses are marked):
 ## Phase 2: the daily tools
 - ✅ 📖 Self study: timer (synced through your data, `py.run`), your own material, adding past time, log
 - ✅ 🃏 flashcards and 🔁 spaced reviews (the website's schedule, checked against the Streamlit app's code in
-  `tests/cards.test.ts`). Two differences, on purpose: how hard an unrated chapter looks comes from its title alone
-  until 🤖 Insights' model comes in phase 3 (the Streamlit app also learns from your ratings once you have 4), and
-  reviews planned before you switch spaced review off wait until it's on again instead of still showing up
+  `tests/cards.test.ts`). One difference, on purpose: reviews planned before you switch spaced review off wait until
+  it's on again instead of still showing up. (Until phase 3c, how hard an unrated chapter looks came from its title
+  alone; now 🤖 Insights' model learns it from your ratings once you have 4, as in the Streamlit app)
 - ✅ 🔎 Search (checked against the Streamlit app's search in `tests/search.test.ts`)
 - ✅ 👥 Friends: groups, invite codes and the board, on the same Supabase tables the Streamlit app uses (so friends on
   either app see each other), checked against the Streamlit app's board in `tests/social.test.ts` and in a browser
@@ -45,11 +45,17 @@ Choices (guesses are marked):
   the same plan to the minute
 - ✅ 🧭 Coach's page and its 5-step setup; Home's today's tasks with the coach's sessions and a ▶ on every subject
   (checked against the Streamlit app's board in `tests/session.test.ts`); a coach session on Watch plays just its part;
-  📖 Self study gets today's self-study sessions, 💡 ideas and the daily self-study time; the week review. *On purpose:
-  until 🤖 Insights comes in, the coach plans from your settings and the title rules (no learned pace or difficulty
-  yet), like the Streamlit app's coach without its models, and its messages leave out the forecast chances*
-- 🤖 Insights and the four models (`chapterbox/ml.py`); *guess: they run fine in the browser, since they only
-  train on your own data*
+  📖 Self study gets today's self-study sessions, 💡 ideas and the daily self-study time; the week review. Since 3c the
+  coach also plans with what the models learned, and its messages and 🎯 deadlines give the chances to finish on time
+- ✅ 🤖 Insights and the four models (`lib/ml.ts` and `lib/np.ts`, ported from `chapterbox/ml.py`): real pace per
+  subject, best study times, the finish forecast and how hard each chapter will be for you, used by the coach, Watch
+  and Self study wherever the Streamlit app uses them; the five tabs with their charts (`components/Charts.tsx`), and
+  🤖 Retrain now in Settings. They train in the browser on your own data only. Checked against the Streamlit app in
+  `tests/ml.test.ts` (the fixture is made by `tests/fixtures/ml_fixture.py`): numpy's random numbers (PCG64, and
+  MT19937 for its cross-validation) and its sums are reproduced exactly, so the forecast is the same, future by
+  future; pace and difficulty match to 1e-9. Two small differences: the best-times model is solved exactly (Newton's
+  method) where scikit-learn's solver stops a little early, so a chance can differ by about 0.002; and chapters that
+  look equally similar can be listed in another order (numpy's own order for ties depends on the computer)
 - 🧠 Quiz me and 🏷 topic names with Claude (a Pages Function with the Anthropic key as a Secret)
 - Optional: keep the Streamlit app and this site in sync automatically (today you move data with a backup file)
 

@@ -3,7 +3,7 @@
 // you open ⚙ Settings) the setup steps show instead. Ported from chapterbox/ui/coach_page.py.
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useMemo, useState, type FormEvent } from 'react';
-import { CoachMessages, DayTimeline, Dot, useFuture, useTodayPlan } from '@/components/Coach';
+import { Chance, CoachMessages, DayTimeline, Dot, useBrain, useForecast, useFuture, useTodayPlan } from '@/components/Coach';
 import CoachSetup from '@/components/CoachSetup';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
@@ -13,6 +13,7 @@ import { ics, weekCsv, weekRows } from '@/lib/coach/export';
 import { daysFrom, energyToday, sessionDone, status, todayPlan, type PlanDay, type Sim, type Today } from '@/lib/coach/planner';
 import { cfgOf, coachOn, ENERGY, PNAME, targetMin, type Level } from '@/lib/coach/schedule';
 import { addBusy, busyToday, colorOf, delBusy, setEnergy, toggleDayOff } from '@/lib/coach/session';
+import { brainOf, type FResult } from '@/lib/ml';
 import { DAYS, dayDiff, dow, findOwner, fmt, fmtClock, fmtDay, fmtDur, fmtMin } from '@/lib/model';
 import { pySum, roundHalfEven } from '@/lib/py';
 
@@ -72,12 +73,13 @@ function Planned({ fix, onFix }: { fix: string | null; onFix: (key: string | nul
   const { store } = useStore();
   const { t, k, now } = useTodayPlan();
   const f = useFuture(t);
+  const fc = useForecast(t, f);
   const [tab, setTab] = useState<Tab>('today');
   if (!t || !f) return <p className="muted">Planning your day…</p>;
   return (
     <>
       {fix && <FixPanel key={fix} subject={fix} onClose={() => onFix(null)} />}
-      <CoachMessages msgs={messages(store, t, f, now)} n={4} />
+      <CoachMessages msgs={messages(store, t, f, now, fc)} n={4} />
       <div className="tabs big" role="tablist">
         {TABS.map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label}</button>
@@ -85,7 +87,7 @@ function Planned({ fix, onFix }: { fix: string | null; onFix: (key: string | nul
       </div>
       {tab === 'today' && <TodayTab t={t} k={k} now={now} />}
       {tab === 'days' && <DaysTab t={t} f={f} now={now} k={k} />}
-      {tab === 'dead' && <Deadlines t={t} f={f} onFix={onFix} />}
+      {tab === 'dead' && <Deadlines t={t} f={f} fc={fc} onFix={onFix} />}
       {tab === 'week' && <WeekTab t={t} f={f} k={k} />}
     </>
   );
@@ -106,7 +108,7 @@ function TodayTab({ t, k, now }: { t: Today; k: string; now: number }) {
     if (e === lv) return;
     update((s) => {
       setEnergy(s, k, e);
-      todayPlan(s, new Date());
+      todayPlan(s, new Date(), brainOf(s));
     }, { toast: `${ENERGY[e].i} Today is planned as ${ENERGY[e].t}` });
   };
   return (
@@ -158,7 +160,7 @@ function Tools({ k }: { k: string }) {
     let err: string | null = null;
     update((s) => {
       err = addBusy(s, k, what, mins(from), mins(to));
-      if (!err) todayPlan(s, new Date());
+      if (!err) todayPlan(s, new Date(), brainOf(s));
     });
     if (err) toast(err);
     else {
@@ -171,11 +173,11 @@ function Tools({ k }: { k: string }) {
       <b>Change today</b>
       <div className="row" style={{ marginTop: '.5rem' }}>
         <button title="The plan moves ahead and your streak stays safe"
-          onClick={() => update((s) => { toggleDayOff(s, k); todayPlan(s, new Date()); }, { toast: off ? '↩ Today is planned again' : '🏖 Day off! Your plan moved ahead' })}>
+          onClick={() => update((s) => { toggleDayOff(s, k); todayPlan(s, new Date(), brainOf(s)); }, { toast: off ? '↩ Today is planned again' : '🏖 Day off! Your plan moved ahead' })}>
           {off ? '↩ Undo day off' : '🏖 Take today off'}
         </button>
         <button title="Plan from now again, e.g. after missing a session"
-          onClick={() => update((s) => void todayPlan(s, new Date(), null, true), { toast: '↻ Re-planned from now' })}>
+          onClick={() => update((s) => void todayPlan(s, new Date(), brainOf(s), true), { toast: '↻ Re-planned from now' })}>
           ↻ Re-plan the rest of today
         </button>
       </div>
@@ -186,7 +188,7 @@ function Tools({ k }: { k: string }) {
           <div className="row" key={`${i}-${b.a}`}>
             <span className="grow">📌 <b>{b.t || 'Busy'}</b> · {fmtClock(b.a)} – {fmtClock(b.b)}{b.b <= b.a ? ' (past midnight)' : ''}</span>
             <button title="Remove" aria-label={`Remove ${b.t || 'Busy'}`}
-              onClick={() => update((s) => { delBusy(s, k, i); todayPlan(s, new Date()); }, { toast: '📅 Removed. Today is planned again' })}>🗑</button>
+              onClick={() => update((s) => { delBusy(s, k, i); todayPlan(s, new Date(), brainOf(s)); }, { toast: '📅 Removed. Today is planned again' })}>🗑</button>
           </div>
         ))}
         <form onSubmit={add} className="busyform">
@@ -318,17 +320,23 @@ function WeekTable({ days28, now, k }: { days28: PlanDay[]; now: number; k: stri
 }
 
 // ---------------- 🎯 Deadlines ----------------
-function Deadlines({ t, f, onFix }: { t: Today; f: Sim; onFix: (key: string) => void }) {
+function Deadlines({ t, f, fc, onFix }: { t: Today; f: Sim; fc: FResult | null; onFix: (key: string) => void }) {
   const { store } = useStore();
   const rows = status(store, t, f);
   if (!rows.length) return <p className="muted">No subjects to plan yet.</p>;
-  const late = rows.filter((x) => x.late);
+  const chance = (key: string) => fc?.subjects?.[key]?.p_on_time ?? null;
+  const late = rows.filter((x) => x.late || (!x.done && x.due && (chance(x.key) ?? 1) < 0.6));
   return (
     <>
       <h2>🎯 Subjects & deadlines</h2>
       <div className="scroll">
         <table className="grid">
-          <thead><tr><th>Subject</th><th>Video left</th><th>Study left</th><th>Priority</th><th>Deadline</th><th>Plan finishes</th><th>Status</th></tr></thead>
+          <thead>
+            <tr>
+              <th>Subject</th><th>Video left</th><th>Study left</th><th>Priority</th><th>Deadline</th><th>Plan finishes</th><th>Status</th>
+              <th title="From your real day-to-day habits: how often you do what is planned">🤖 Chance on time</th><th>🤖 Likely finish</th>
+            </tr>
+          </thead>
           <tbody>
             {rows.map((x) => {
               const state = x.done ? '✅ done'
@@ -343,12 +351,20 @@ function Deadlines({ t, f, onFix }: { t: Today; f: Sim; onFix: (key: string) => 
                   <td>{x.due ? fmtDay(x.due) : '–'}</td>
                   <td>{x.done ? '–' : x.finish ? fmtDay(x.finish) : 'over a year'}</td>
                   <td>{state}</td>
+                  <td>{!x.done && chance(x.key) !== null ? <Chance p={chance(x.key)!} /> : ''}</td>
+                  <td>{!x.done && fc?.subjects?.[x.key]?.p50 ? fmtDay(fc.subjects[x.key].p50!) : '–'}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
+      {fc && (
+        <p className="muted small">
+          🤖 Chances come from {fc.n} days of your history ({fc.source === 'plans' ? 'your plans' : fc.source === 'targets' ? 'your daily targets' : 'a starting guess until there is history'}):
+          you usually do about <b>{roundHalfEven(fc.adherence * 100)}%</b> of a day&apos;s plan.
+        </p>
+      )}
       {late.length > 0 && (
         <div className="row" style={{ marginTop: '.6rem' }}>
           {late.map((x) => <button key={x.key} onClick={() => onFix(x.key)}>🛠 Fix {Array.from(x.title).slice(0, 28).join('')}</button>)}
@@ -362,12 +378,13 @@ function Deadlines({ t, f, onFix }: { t: Today; f: Sim; onFix: (key: string) => 
 function FixPanel({ subject, onClose }: { subject: string; onClose: () => void }) {
   const { store, rev, update } = useStore();
   const o = findOwner(store, subject);
-  const res = useMemo(() => (o ? fixOptions(store, subject, new Date()) : null), [subject, rev]); // eslint-disable-line react-hooks/exhaustive-deps
+  const brain = useBrain();
+  const res = useMemo(() => (o ? fixOptions(store, subject, new Date(), brain) : null), [subject, rev, brain]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!o || !res) return null;
   const apply = (coach: Record<string, unknown>) => {
     update((s) => {
       s.settings.coach = structuredClone(coach);
-      todayPlan(s, new Date(), null, true);
+      todayPlan(s, new Date(), brainOf(s), true);
     }, { toast: '🛠 Done. Your plan is updated' });
     onClose();
   };

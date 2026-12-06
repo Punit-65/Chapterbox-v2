@@ -9,6 +9,7 @@ import { selfIdeas, sessionName, sessionState, sessionWhat } from '@/lib/coach/a
 import { cfgOf, coachOn } from '@/lib/coach/schedule';
 import { pageFor } from '@/lib/coach/session';
 import { saveSelfTime } from '@/lib/coach/setup';
+import { brainOf } from '@/lib/ml';
 import { DAYS, findPart, findVideo, fmtClock, fmtMin, isSelf, ownerKey, ownerOf, today, WEEK } from '@/lib/model';
 import { running, startSelf } from '@/lib/selfstudy';
 import { Md, useStartSession, useTodayPlan } from './Coach';
@@ -113,7 +114,7 @@ export function DailyBox() {
   const opts = [...new Set([0, 15, 20, 30, 45, 60, 90, 120, cfg.self])].sort((a, b) => a - b);
   const save = (e: FormEvent) => {
     e.preventDefault();
-    update((s) => saveSelfTime(s, mins, when, days), { toast: mins ? '📖 Saved. Your plan has your self-study time now' : 'Saved: no daily self-study time' });
+    update((s) => saveSelfTime(s, mins, when, days, new Date(), brainOf(s)), { toast: mins ? '📖 Saved. Your plan has your self-study time now' : 'Saved: no daily self-study time' });
   };
   return (
     <details className="card">
