@@ -32,7 +32,7 @@ COUNTERS = {('stats', '*', 's'), ('stats', '*', 'c'), ('stats', '*', 'x'), ('sta
             ('stats', '*', 'ss'), ('stats', '*', 'sk', '*')}
 FARTHEST = {('videos', '*', 'reach', '*'), ('videos', '*', 'wt', '*')}
 WHOLE = {('py', 'today'), ('py', 'run'), ('py', 'energy'), ('py', 'plans', '*')}       # never mixed: yours wins
-BY_ID = {('videos',), ('courses',), ('cards',), ('py', 'sessions'), ('py', 'todos'), ('py', 'ddays')}
+BY_ID = {('videos',), ('courses',), ('cards',), ('py', 'sessions'), ('py', 'todos'), ('py', 'ddays'), ('py', 'friends', 'list')}
 
 
 def _is(path: tuple, rules: set) -> bool:

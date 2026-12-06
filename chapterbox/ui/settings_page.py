@@ -47,6 +47,12 @@ def page():
             S.save('Time zone saved')
             st.rerun()
     with st.container(border=True):
+        fr = (s.get('py') or {}).get('friends') or {}
+        st.markdown('**👥 Study with friends** · ' + ('on: your friends see your study time today' if fr.get('on') else 'off') +
+                    '. Turn it on, add friends or stop sharing on the 👥 Friends page.')
+        if st.button('Open 👥 Friends') and 'friends' in (st.session_state.get('pages') or {}):
+            st.switch_page(st.session_state.pages['friends'])
+    with st.container(border=True):
         st.markdown('**🔁 Spaced review**: chapters you rate 😵 Hard come back after 1, 3, 7, 16 and 35 days.')
         on = s['settings'].get('revise') is not False
         if st.toggle('Spaced review', value=on) != on:
