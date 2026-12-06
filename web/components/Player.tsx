@@ -1,7 +1,11 @@
 'use client';
-// A YouTube player that plays one chapter: from its start to its end, then says so (onEnd).
+// ▶ The chapter player, like the old ChapterBox website: YouTube plays one chapter as its own clip (its own 0:00 → end
+// and its own progress bar), with our own controls: play / pause, the chapter's time, a bar to jump within the chapter,
+// ❓ to mark a confusing moment, speed, mute and full screen. Keys: Space, ← →, Shift+N / Shift+P, F.
+// Ported from chapterbox/ui/assets/player.js (the Streamlit app's copy of the website's player). The time and the bar
+// are drawn straight into the page four times a second (not through React).
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 declare global {
   interface Window {
@@ -26,125 +30,389 @@ function loadApi(): Promise<any> {
   return apiReady;
 }
 
-/** After a new chapter is loaded, the player can report the old one's time for a moment: wait this long first. */
-const SETTLE_MS = 1500;
+/** 0:07, 3:07, 1:02:03 */
+export const clock = (secs: number) => {
+  const s = Math.max(0, Math.floor(secs || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
+};
+const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75];
 
-/** What the page can ask the player: where it is now (null until the chapter is really playing), and to jump. */
+/** What the page can ask the player: where it is now (seconds into the video; null until it has really got to the
+ *  chapter), and to jump somewhere (and play). */
 export type PlayerControl = { now: () => number | null; seek: (secs: number) => void };
 
 type Props = {
   ytId: string;
-  start: number;
-  end: number | null;
-  /** changes every time a chapter is picked, so picking the same one again restarts it */
+  /** the clip: from a to b, seconds into the video (b null: to the video's end) */
+  a: number;
+  b: number | null;
+  /** where to start playing (seconds into the video) */
+  at: number;
+  /** changes every time a chapter is opened, so opening the same one again starts it again */
   nonce: number;
-  autoplay: boolean;
-  /** seconds into the chapter, about every second while it plays */
-  onTime: (secs: number) => void;
+  play: boolean;
+  /** how far it got (seconds into the video): every few seconds while it plays, and when it's paused */
+  onPos: (t: number) => void;
+  /** the clip played to its end */
   onEnd: () => void;
+  onNav?: (go: 'next' | 'prev') => void;
+  /** ❓ pressed, t seconds into the video */
+  onConfused?: (t: number) => void;
   control?: { current: PlayerControl | null };
 };
 
-export default function Player({ ytId, start, end, nonce, autoplay, onTime, onEnd, control }: Props) {
-  const box = useRef<HTMLDivElement>(null);
-  const player = useRef<any>(null);
-  const cur = useRef({ ytId, start, end, at: 0 });
-  const ended = useRef(false);
-  const cb = useRef({ onTime, onEnd });
-  // updated while React commits (before any timer can run), so the timer never pairs one chapter's time with another
-  useLayoutEffect(() => {
-    cb.current = { onTime, onEnd };
-  });
+type Settle = { t: number; olds: number[]; since: number; cross: boolean };
+type State = {
+  player: any; ready: boolean; vid: string | null; applied: number | null; endedFor: number | null; settle: Settle | null;
+  speed: number; dragging: boolean; lastPos: number; data: Props;
+};
 
-  /** Is the player really on the chapter we asked for (and not still showing the previous one)? */
-  const settled = (p: any, t: number) => {
-    const c = cur.current;
-    if (Date.now() - c.at < SETTLE_MS) return false;
-    if (t < c.start - 2 || (c.end != null && t > c.end + 2)) return false;
-    const url = typeof p.getVideoUrl === 'function' ? String(p.getVideoUrl() || '') : '';
-    return !url || url.includes(c.ytId);
+// Buttons, tabs, sliders… reached with the keyboard (Tab) keep their own Space and arrow keys. A button you clicked with
+// the mouse doesn't: then Space still plays and pauses (it would otherwise press that button again).
+const CONTROLS = 'button, a[href], summary, [role="button"], [role="tab"], [role="slider"], [role="radio"], [role="checkbox"], [role="switch"], ' +
+  '[role="option"], [role="menuitem"], [role="spinbutton"], [role="combobox"]';
+
+export default function Player(props: Props) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const slot = useRef<HTMLDivElement>(null);
+  const timeEl = useRef<HTMLSpanElement>(null);
+  const fill = useRef<HTMLDivElement>(null);
+  const knob = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const S = useRef<State>({
+    player: null, ready: false, vid: null, applied: null, endedFor: null, settle: null, speed: 1, dragging: false, lastPos: 0, data: props,
+  }).current;
+  const [on, setOn] = useState(false); // playing
+  const [speed, setSpeed] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [load, setLoad] = useState<string | null>('Loading the video…');
+  const [flash, setFlash] = useState(false);
+
+  // ---- talking to YouTube ----
+  const now = () => {
+    try {
+      return S.player.getCurrentTime() || 0;
+    } catch {
+      return 0;
+    }
+  };
+  const playing = () => {
+    try {
+      return S.player.getPlayerState() === 1;
+    } catch {
+      return false;
+    }
+  };
+  const loadedId = () => {
+    try {
+      return S.player.getVideoData?.()?.video_id || null;
+    } catch {
+      return null;
+    }
+  };
+  /** the clip, [a, b] in seconds into the video */
+  const seg = (): [number, number] => {
+    const d = S.data;
+    let b = d.b;
+    if (b == null) {
+      try {
+        b = S.player?.getDuration?.() || null;
+      } catch {
+        b = null;
+      }
+    }
+    return [d.a || 0, b == null ? (d.a || 0) + 1 : b];
+  };
+  // After a seek or a new video, YouTube keeps reporting the old time (and the old video) for a moment. Until it has
+  // caught up, nothing may end the chapter or count how far you got: the old position would finish the chapter you just
+  // opened (and the next one, and the next…). olds: where it may still say it is; cross: a new video is loading.
+  const seek = (t: number, loadFn?: () => void) => {
+    const p = S.settle;
+    S.settle = { t, olds: (p ? [p.t, ...p.olds] : [S.ready ? now() : 0]).slice(0, 8), since: Date.now(), cross: !!loadFn || !!p?.cross };
+    if (loadFn) loadFn();
+    else S.player.seekTo(t, true);
+  };
+  const settled = () => {
+    const x = S.settle;
+    if (!x) return true;
+    const age = Date.now() - x.since;
+    if (age > (x.cross ? 8000 : 5000)) {
+      S.settle = null;
+      return true;
+    }
+    if (x.cross) {
+      const id = loadedId();
+      if (id ? id !== S.data.ytId : age < 1500) return false; // still the old video
+    }
+    // caught up once the time is nearer to where we went than to where we were (a new video also starts out at 0:00)
+    const r = now(), e = playing() ? (age / 1000) * (S.speed || 1) : 0, off = (ref: number) => Math.abs(r - (ref + e));
+    if (off(x.t) <= Math.min(...x.olds.map(off), x.cross ? off(0) : Infinity)) {
+      S.settle = null;
+      return true;
+    }
+    return false;
   };
 
-  // make the player once
+  const toggle = () => {
+    if (!S.ready) return;
+    if (playing()) return void S.player.pauseVideo();
+    const [a, b] = seg(), t = now();
+    if (settled() && (t >= b - 0.5 || t < a - 1)) seek(a); // at the end of the chapter: play it again
+    S.endedFor = null;
+    S.player.playVideo();
+  };
+  const seekRel = (d: number) => {
+    if (!S.ready) return;
+    const [a, b] = seg(), from = settled() ? now() : S.settle!.t;
+    seek(Math.min(Math.max(from + d, a), b - 0.3));
+    S.endedFor = null;
+  };
+  const fullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else wrap.current?.requestFullscreen?.().catch(() => {});
+  };
+
+  /** open what the page asks for: another video (loaded), or another place in this one (a seek) */
+  const apply = () => {
+    const d = S.data;
+    if (!S.ready || S.applied === d.nonce) return;
+    S.applied = d.nonce;
+    S.endedFor = null;
+    if (S.vid !== d.ytId) {
+      S.vid = d.ytId;
+      seek(d.at, () => {
+        if (d.play) S.player.loadVideoById({ videoId: d.ytId, startSeconds: d.at });
+        else S.player.cueVideoById({ videoId: d.ytId, startSeconds: d.at });
+      });
+    } else {
+      seek(d.at);
+      if (d.play) S.player.playVideo();
+      else if (playing()) S.player.pauseVideo();
+    }
+    try {
+      S.player.setPlaybackRate(S.speed);
+    } catch {
+      /* not ready */
+    }
+  };
+
+  const draw = (rel: number, len: number) => {
+    if (timeEl.current) timeEl.current.textContent = `${clock(rel)} / ${clock(len)}`;
+    const pct = (Math.min(Math.max(rel / len, 0), 1) * 100).toFixed(2) + '%';
+    if (fill.current) fill.current.style.width = pct;
+    if (knob.current) knob.current.style.left = pct;
+  };
+
+  const tick = () => {
+    if (!S.ready || S.applied !== S.data.nonce) return;
+    const [a, b] = seg(), len = Math.max(1, b - a), isOn = playing(), ok = settled();
+    const t = ok ? now() : S.settle!.t; // while YouTube catches up, show where you're going
+    if (!S.dragging) draw(Math.min(Math.max(t - a, 0), len), len);
+    setOn(isOn);
+    if (!ok) return;
+    if (isOn && t < a - 1) seek(a); // never play before the chapter
+    if (isOn && t >= b - 0.25 && S.endedFor !== S.applied) {
+      // the chapter is over
+      S.endedFor = S.applied;
+      S.player.pauseVideo();
+      S.data.onEnd();
+      return;
+    }
+    if (isOn && Date.now() - S.lastPos > 2000) {
+      // remember how far you got
+      S.lastPos = Date.now();
+      S.data.onPos(t);
+    }
+  };
+
+  // ---- the player, made once ----
   useEffect(() => {
     let dead = false;
+    try {
+      const sp = parseFloat(localStorage.getItem('cb.speed') || '');
+      S.speed = SPEEDS.includes(sp) ? sp : 1;
+    } catch {
+      S.speed = 1;
+    }
+    setSpeed(S.speed);
     loadApi().then((YT) => {
-      if (dead || !box.current) return;
+      if (dead || !slot.current) return;
       const el = document.createElement('div');
-      box.current.appendChild(el);
-      cur.current.at = Date.now();
-      player.current = new YT.Player(el, {
+      slot.current.appendChild(el);
+      const first = S.data;
+      S.player = new YT.Player(el, {
+        videoId: first.ytId,
         host: 'https://www.youtube-nocookie.com',
-        videoId: cur.current.ytId,
-        playerVars: {
-          start: Math.floor(cur.current.start), ...(cur.current.end ? { end: Math.ceil(cur.current.end) } : {}),
-          autoplay: autoplay ? 1 : 0, rel: 0, playsinline: 1, modestbranding: 1,
-        },
+        playerVars: { start: Math.floor(first.at || 0), controls: 0, rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1, fs: 0, modestbranding: 1 },
         events: {
-          onStateChange: (e: any) => {
-            const p = player.current;
-            if (e.data !== 0 || ended.current || !p) return;
-            const t = p.getCurrentTime?.() ?? 0;
-            if (!settled(p, t)) return;
-            ended.current = true;
-            cb.current.onEnd();
+          onReady: () => {
+            if (dead) return;
+            S.settle = { t: first.at, olds: [0], since: Date.now(), cross: false }; // a new player says 0:00 until the video is in
+            S.ready = true;
+            S.vid = first.ytId;
+            S.applied = first.nonce;
+            setLoad(null);
+            try {
+              S.player.setPlaybackRate(S.speed);
+            } catch {
+              /* fine */
+            }
+            if (first.play) S.player.playVideo();
+            apply(); // a newer chapter may have come in meanwhile
           },
+          onStateChange: (e: any) => {
+            if (e.data === 2 && settled()) {
+              S.lastPos = Date.now();
+              S.data.onPos(now());
+            }
+          },
+          onError: () => setLoad("YouTube won't play this video here. Use Open on YouTube below."),
         },
       });
     });
-    const tick = setInterval(() => {
-      const p = player.current;
-      if (!p?.getPlayerState || p.getPlayerState() !== 1) return;
-      const t = p.getCurrentTime() as number;
-      if (!settled(p, t)) return;
-      const { start: a, end: b } = cur.current;
-      cb.current.onTime(Math.max(0, t - a));
-      if (b && t >= b - 0.3 && !ended.current) {
-        ended.current = true;
-        p.pauseVideo();
-        cb.current.onEnd();
-      }
-    }, 1000);
-    if (control)
-      control.current = {
-        now: () => {
-          const p = player.current;
-          if (!p?.getCurrentTime) return null;
-          const t = p.getCurrentTime() as number;
-          return settled(p, t) ? t : null;
-        },
+    const timer = setInterval(tick, 250);
+    if (props.control)
+      props.control.current = {
+        now: () => (S.ready && settled() ? now() : null),
         seek: (secs: number) => {
-          const p = player.current;
-          if (!p?.seekTo) return;
-          ended.current = false; // back inside the chapter: its end counts again
-          p.seekTo(secs, true);
-          p.playVideo?.();
+          if (!S.ready) return;
+          S.endedFor = null; // back inside the chapter: its end counts again
+          seek(secs);
+          S.player.playVideo();
         },
       };
+
+    // keys, for the whole page
+    let lastPointer = 0, kbFocus: EventTarget | null = null;
+    const onPointer = () => void (lastPointer = Date.now());
+    const onFocus = (e: FocusEvent) => void (kbFocus = Date.now() - lastPointer > 800 ? e.target : null);
+    const onKey = (e: KeyboardEvent) => {
+      if (!S.ready || !wrap.current || !document.body.contains(wrap.current)) return;
+      const t = e.target as HTMLElement | null, tag = (t?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || t?.isContentEditable || e.ctrlKey || e.metaKey || e.altKey) return;
+      const ctl = t?.closest?.(CONTROLS);
+      const kb = kbFocus as Node | null;
+      if (ctl && kb && (kb === t || ctl.contains(kb) || kb.contains(ctl)) && (e.code === 'Space' || e.key.startsWith('Arrow'))) return;
+      if (e.code === 'Space' && !e.shiftKey) {
+        e.preventDefault();
+        toggle();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekRel(-5);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekRel(5);
+      } else if (e.shiftKey && (e.key === 'N' || e.key === 'n')) {
+        e.preventDefault();
+        S.data.onNav?.('next');
+      } else if (e.shiftKey && (e.key === 'P' || e.key === 'p')) {
+        e.preventDefault();
+        S.data.onNav?.('prev');
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        fullscreen();
+      }
+    };
+    document.addEventListener('pointerdown', onPointer, true);
+    document.addEventListener('focusin', onFocus, true);
+    document.addEventListener('keydown', onKey, true);
     return () => {
       dead = true;
-      clearInterval(tick);
-      if (control) control.current = null;
-      player.current?.destroy?.();
-      player.current = null;
+      clearInterval(timer);
+      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('focusin', onFocus, true);
+      document.removeEventListener('keydown', onKey, true);
+      if (props.control) props.control.current = null;
+      try {
+        S.player?.destroy?.();
+      } catch {
+        /* gone */
+      }
+      S.player = null;
+      S.ready = false;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // a new chapter (or the same one again)
-  const first = useRef(true);
+  // ---- another chapter (or the same one again) ----
+  // The newest chapter and callbacks, and the jump to it, in one go while React commits: a timer running in between would
+  // pair the new chapter with the old position (and could end the chapter you just opened).
   useLayoutEffect(() => {
-    cur.current = { ytId, start, end, at: Date.now() };
-    ended.current = false;
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    const p = player.current;
-    if (!p?.loadVideoById) return;
-    const opts = { videoId: ytId, startSeconds: start, ...(end ? { endSeconds: end } : {}) };
-    if (autoplay) p.loadVideoById(opts);
-    else p.cueVideoById(opts);
-  }, [ytId, start, end, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+    S.data = props;
+    if (!S.ready && props.b != null) draw(Math.min(Math.max(props.at - props.a, 0), props.b - props.a), Math.max(1, props.b - props.a));
+    apply();
+  });
 
-  return <div className="player" ref={box} />;
+  // ---- the bar: drag or click to jump within the chapter ----
+  const seekTo = (ev: React.PointerEvent) => {
+    const r = track.current!.getBoundingClientRect();
+    const f = Math.min(Math.max((ev.clientX - r.left) / r.width, 0), 1);
+    const [a, b] = seg();
+    draw(f * (b - a), b - a);
+    if (S.ready) {
+      seek(a + f * (b - a - 0.3));
+      S.endedFor = null;
+    }
+  };
+  const stopDrag = () => void (S.dragging = false);
+
+  const confused = () => {
+    if (!S.ready) return;
+    S.data.onConfused?.(now());
+    setFlash(true);
+    setTimeout(() => setFlash(false), 600);
+  };
+  const nextSpeed = () => {
+    S.speed = SPEEDS[(SPEEDS.indexOf(S.speed) + 1) % SPEEDS.length];
+    try {
+      localStorage.setItem('cb.speed', String(S.speed));
+    } catch {
+      /* private mode */
+    }
+    setSpeed(S.speed);
+    if (S.ready) S.player.setPlaybackRate(S.speed);
+  };
+  const toggleMute = () => {
+    if (!S.ready) return;
+    if (S.player.isMuted()) S.player.unMute();
+    else S.player.mute();
+    setMuted(!muted);
+  };
+
+  return (
+    <div className={`cbp${on ? ' cbp-on' : ''}`} ref={wrap}>
+      <div className="cbp-video">
+        <div className="cbp-slot" ref={slot} />
+        <div className="cbp-shield" title="Click: play / pause · double-click: full screen" onClick={toggle} onDoubleClick={fullscreen} />
+        <div className="cbp-big" aria-hidden="true">▶</div>
+        {load && <div className="cbp-load">{load}</div>}
+      </div>
+      <div className="cbp-bar">
+        <button className="cbp-play" onClick={toggle} title="Play / pause (Space)" aria-label={on ? 'Pause' : 'Play'}>{on ? '⏸' : '▶'}</button>
+        <span className="cbp-time" ref={timeEl} />
+        <div className="cbp-track" ref={track} title="Jump to a moment in this chapter" role="slider" aria-label="Where in this chapter"
+          aria-valuemin={0} aria-valuemax={100}
+          onPointerDown={(ev) => {
+            S.dragging = true;
+            try {
+              track.current!.setPointerCapture(ev.pointerId);
+            } catch {
+              /* fine */
+            }
+            seekTo(ev);
+          }}
+          onPointerMove={(ev) => S.dragging && seekTo(ev)}
+          // a touch the phone takes back (it scrolled instead) ends with pointercancel, not pointerup: stop dragging either way
+          onPointerUp={stopDrag} onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}>
+          <div className="cbp-fill" ref={fill} />
+          <div className="cbp-knob" ref={knob} />
+        </div>
+        <button className={`cbp-q${flash ? ' cbp-flash' : ''}`} onClick={confused} title="Confused here? Mark this moment and come back to it"
+          aria-label="❓ Confused">❓</button>
+        <button className="cbp-speed" onClick={nextSpeed} title="Speed">{speed}×</button>
+        <button className="cbp-mute" onClick={toggleMute} title={muted ? 'Sound on' : 'Mute'}>{muted ? '🔇' : '🔊'}</button>
+        <button className="cbp-fs" onClick={fullscreen} title="Full screen (F)" aria-label="Full screen">⛶</button>
+      </div>
+    </div>
+  );
 }
