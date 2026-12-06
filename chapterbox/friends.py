@@ -28,6 +28,20 @@ class FriendError(Exception):
     pass
 
 
+TOKEN_FIX = ('The app’s GitHub token isn’t allowed to make gists. On GitHub open Settings → Developer settings → '
+             'Personal access tokens, open the token this app uses and set **Gists** to **Read and write** '
+             '(a classic token: tick **gist**). Then press the button again.')
+
+
+def _problem(r: requests.Response, doing: str = '') -> FriendError:
+    """A GitHub refusal, in words a person can act on."""
+    if r.status_code in (401, 403, 404) and ('personal access token' in r.text or r.status_code == 401):
+        if r.status_code == 401:
+            return FriendError('GitHub didn’t accept the app’s token (it may have expired). Make a new one and put it in the app’s secrets.')
+        return FriendError(TOKEN_FIX)
+    return FriendError(f'GitHub said {r.status_code}{doing}: {r.text[:200]}')
+
+
 # ---------------- your card ----------------
 def card(store: dict, name: str, day: str, goal: float, now_ts: float) -> dict:
     """What your friends see. 'today' is finished study only; a timer that is running is sent as 'since' and each
@@ -126,13 +140,13 @@ class Hub:
                            json={'description': 'ChapterBox study-with-friends card (only today\'s study time)', 'public': False,
                                  'files': {CARD_FILE: {'content': json.dumps(c)}}})
         if r.status_code >= 300:
-            raise FriendError(f'GitHub said {r.status_code}: {r.text[:200]}')
+            raise _problem(r)
         return r.json()['id']
 
     def publish(self, code: str, c: dict) -> None:
         r = self.http.patch(f'{API}/gists/{code}', headers=self.headers, timeout=20, json={'files': {CARD_FILE: {'content': json.dumps(c)}}})
         if r.status_code >= 300:
-            raise FriendError(f'GitHub said {r.status_code} when sharing your card: {r.text[:200]}')
+            raise _problem(r, ' when sharing your card')
 
     def fetch(self, code: str) -> dict:
         """A friend's card, with the GitHub login that owns it."""
