@@ -4,6 +4,7 @@ Each piece is a small JavaScript component (in assets/) that sends what you do b
 - player: 'ended' (the chapter is over), 'pos' (how far you got), 'nav' (Shift+N / Shift+P), 'confused' (❓)
 - chapter list: 'pick', 'done', 'star'
 - lecture list: 'lecture'
+- autosave: nothing comes back; it makes 📝 note boxes (in a container keyed "cbnote…") save while you type
 - 🏠 Home's board (YPT style): 'act' = whatever you tapped ({'t': 'start', 'key': …}, {'t': 'todo_add', 'text': …}, …)
 """
 from __future__ import annotations
@@ -23,6 +24,7 @@ _PLAYER = st.components.v2.component('chapterbox_player', js=_read('player.js'),
 _CHAPTERS = st.components.v2.component('chapterbox_chapters', js=_read('chapters.js'), css=_read('chapters.css'), isolate_styles=False)
 _LECTURES = st.components.v2.component('chapterbox_lectures', js=_read('lectures.js'), css=_read('lectures.css'), isolate_styles=False)
 _TODAY = st.components.v2.component('chapterbox_today', js=_read('today.js'), css=_read('today.css'), isolate_styles=False)
+_AUTOSAVE = st.components.v2.component('chapterbox_autosave', js=_read('autosave.js'), isolate_styles=False)
 
 
 def _noop():
@@ -47,3 +49,8 @@ def lecture_list(data: dict, key: str = 'cb_lectures'):
 
 def today_board(data: dict, key: str = 'cb_today'):
     return _TODAY(key=key, data=data, on_act_change=_noop)
+
+
+def autosave_notes(key: str = 'cb_autosave'):
+    """Put once on a page with 📝 note boxes: wrap each box in st.container(key='cbnote_…') and it saves as you type."""
+    return _AUTOSAVE(key=key, data={})

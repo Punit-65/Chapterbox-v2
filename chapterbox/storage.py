@@ -14,6 +14,7 @@ import copy
 import json
 import os
 import tempfile
+import threading
 
 import requests
 
@@ -236,6 +237,76 @@ class GistStorage:
             self._seen(body, r.json() or {})
         except ValueError:
             self.base, self.version = body, None
+
+
+class BackgroundSaver:
+    """Saves to a slow place (the gist: two calls to GitHub, about a second) without making you wait.
+
+    save() takes a copy of your data and returns at once; a thread sends it. If you click again while a save is on its
+    way, only the newest copy is sent next (nothing in between is needed: each copy has everything). When the gist turns
+    out to have changes from another device, they were merged into the copy that was sent, and adopt() brings them into
+    the data the app is holding, so the next save keeps them too. A failed save is kept in 'error' for the page to show
+    and try again: every save sends all of your data, so the next one that works makes up for it."""
+
+    def __init__(self, storage):
+        self.storage = storage
+        self.lock = threading.Lock()
+        self.idle = threading.Condition(self.lock)
+        self.queued: dict | None = None      # the newest copy, waiting to be sent
+        self.busy = False                    # a copy is being sent right now
+        self.remote: list[tuple[dict, dict]] = []   # (what was sent, what it became after merging another device's changes)
+        self.error: str | None = None        # the last save that failed (cleared by one that works)
+        self.merges = 0                      # how many times another device's changes came in (for the 🔄 toast)
+        self.thread: threading.Thread | None = None
+
+    def adopt(self, store: dict) -> int:
+        """Bring changes another device made (found while saving in the background) into the data you're holding.
+        Returns how many sets of changes came in. Call it from the app's own thread, never from the saver's."""
+        with self.lock:
+            got, self.remote = self.remote, []
+        for sent, merged in got:
+            merge_into(store, sent, merged)
+        return len(got)
+
+    def save(self, store: dict) -> int:
+        """Send a copy of 'store' in the background. Returns how many sets of another device's changes came in first."""
+        got = self.adopt(store)
+        snap = json.loads(json.dumps(store, ensure_ascii=False))
+        with self.lock:
+            self.queued = snap
+            if not self.thread or not self.thread.is_alive():
+                self.thread = threading.Thread(target=self._run, name='chapterbox-save', daemon=True)
+                self.thread.start()
+        return got
+
+    def _run(self):
+        while True:
+            with self.lock:
+                snap, self.queued = self.queued, None
+                if snap is None:
+                    self.busy = False
+                    self.idle.notify_all()
+                    return
+                self.busy = True
+            sent = copy.deepcopy(snap)
+            before = getattr(self.storage, 'merged', 0)
+            try:
+                self.storage.save(snap)          # may merge another device's changes into snap
+                err = None
+            except Exception as e:               # noqa: BLE001 (shown on the next run of the page; tried again with the next save)
+                err = str(e) or e.__class__.__name__
+            with self.lock:
+                self.error = err                 # (the next save sends everything again, so nothing is lost for good)
+                if not err and getattr(self.storage, 'merged', 0) != before:
+                    self.merges += 1
+                    self.remote.append((sent, snap))
+                    if self.queued is not None:  # a newer copy was made before these changes were known: give it them too
+                        merge_into(self.queued, sent, snap)
+
+    def flush(self, timeout: float = 30) -> bool:
+        """Wait until everything is sent (before reloading, and in tests). False if it is still going after timeout."""
+        with self.lock:
+            return self.idle.wait_for(lambda: not self.busy and self.queued is None, timeout)
 
 
 def from_settings(secrets: dict | None, default_path: str = 'chapterbox_data.json'):

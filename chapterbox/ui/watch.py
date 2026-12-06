@@ -275,14 +275,17 @@ def info(s, v, c, b, chs, prev, nxt, length, to, frm):
                 st.caption('🤖 Difficulty predicted from chapters you rated that look similar: ' + ', '.join(names))
     doubts_box(v, c, to, frm)
     whole = len(chs) == 1
-    note = st.text_area(f"📝 My notes for {'this video' if whole else c['title']}", value=(v.get('notes') or {}).get(c['key'], ''), height=130,
-                        key=f"note_{v['id']}_{c['key']}", placeholder='Key points, doubts, code to try… (saved when you click outside the box)')
+    P.autosave_notes()
+    note = st.container(key=f"cbnote_w_{v['id']}_{c['key']}").text_area(
+        f"📝 My notes for {'this video' if whole else c['title']}", value=(v.get('notes') or {}).get(c['key'], ''), height=130,
+        key=f"note_{v['id']}_{c['key']}", placeholder='Key points, doubts, code to try… (saved as you type)')
     if note != (v.get('notes') or {}).get(c['key'], ''):
+        first = not (v.get('notes') or {}).get(c['key'])
         if note.strip():
             v.setdefault('notes', {})[c['key']] = note
         else:
             (v.get('notes') or {}).pop(c['key'], None)
-        S.save('📝 Notes saved')
+        S.save('📝 Notes saved' if first else None)      # it saves every pause in typing: one toast is enough
     n_cards = len(M.cards_for(s, v, c['key']))
     with st.expander('🃏 Flashcards for this chapter' + (f' ({n_cards})' if n_cards else '')):
         W.cards_panel(v, c, f"wcards_{v['id']}_{c['key']}", note)

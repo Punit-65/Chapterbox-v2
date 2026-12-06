@@ -155,4 +155,11 @@ button.cbt-chk:hover { border-color: #888; }
   .cbt-w, .cbt-g { gap: 3px; }
   .cbt-run { padding: 12px 13px; }
   .cbt-btn { padding: 7px 11px; }
+  /* a phone: let subject and task names use two lines instead of cutting them off, and give them the room */
+  .cbt-sub, .cbt-task { gap: 10px; }
+  .cbt-play { width: 34px; height: 34px; }
+  .cbt-sub-t, .cbt-task-t { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; line-height: 1.25; }
+  .cbt-sub-time { font-size: 13.5px; letter-spacing: 0; }
+  .cbt-dd { max-width: 100%; }
+  .cbt-ddays { justify-content: flex-start; }
 }

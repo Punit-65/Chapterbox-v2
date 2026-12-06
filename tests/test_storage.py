@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import threading
 
 import pytest
 
@@ -175,6 +176,87 @@ def test_when_nothing_changed_elsewhere_a_save_is_one_small_check_and_the_save()
     s['settings']['goal'] = 100
     g.save(s)
     assert [(m, u.split('/gists/g1')[1]) for m, u, _ in gh.calls] == [('GET', '/commits?per_page=1'), ('PATCH', ''), ('GET', '/commits?per_page=1'), ('PATCH', '')]
+
+
+# ---------------- online saves in the background (a click never waits for GitHub) ----------------
+class SlowGitHub(FakeGitHub):
+    """GitHub that holds every request until the test lets it through ('go'), to see what happens while a save is on its way."""
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.go, self.waiting = threading.Event(), threading.Event()
+
+    def get(self, *a, **kw):
+        self.waiting.set()
+        assert self.go.wait(10)
+        return super().get(*a, **kw)
+
+
+def test_an_online_save_returns_at_once_and_only_the_newest_copy_is_sent_next():
+    gh = SlowGitHub(json.dumps(M.empty_store()))
+    gh.go.set()
+    g = ST.GistStorage('t', 'g1', session=gh)
+    s = g.load()
+    gh.go.clear(); gh.waiting.clear()
+    sv = ST.BackgroundSaver(g)
+    s['settings']['goal'] = 90
+    sv.save(s)                                                              # returns while GitHub is still holding it
+    assert gh.waiting.wait(5) and sv.busy
+    for goal in (100, 110, 120):                                            # three more clicks while it's on its way
+        s['settings']['goal'] = goal
+        sv.save(s)
+    gh.go.set()
+    assert sv.flush(10)
+    assert json.loads(gh.files[ST.GIST_FILE])['settings']['goal'] == 120 and sv.error is None
+    assert [m for m, _, _ in gh.calls].count('PATCH') == 2                  # 90, then straight to 120
+
+
+def test_background_saves_keep_what_another_device_did():
+    store, _ = build('college_morning')
+    M.ensure(store)
+    gh = SlowGitHub(json.dumps(store))
+    gh.go.set()
+    phone, laptop = ST.GistStorage('t', 'g1', session=gh), ST.GistStorage('t', 'g1', session=gh)
+    p, l = phone.load(), laptop.load()
+    day = '2026-12-07'
+    l['videos'][0]['done']['0'] = True                                       # laptop: a chapter done, 5 min
+    l['stats'][day] = {'s': 300, 'c': 1}
+    laptop.save(l)
+    gh.go.clear(); gh.waiting.clear()
+    sv = ST.BackgroundSaver(phone)
+    p['videos'][1]['done']['0'] = True                                       # phone: another chapter, 10 min
+    p['stats'][day] = {'s': 600, 'c': 1}
+    sv.save(p)
+    assert gh.waiting.wait(5)
+    p['videos'][2]['done']['0'] = True                                       # …and one more before that save got through
+    sv.save(p)
+    gh.go.set()
+    assert sv.flush(10) and sv.merges == 1
+    final = json.loads(gh.files[ST.GIST_FILE])
+    assert [bool(v['done']) for v in final['videos'][:3]] == [True, True, True]
+    assert final['stats'][day] == {'s': 900, 'c': 2}
+    assert sv.adopt(p) == 1                                                  # the phone's own copy gets the laptop's work too
+    assert p['videos'][0]['done'] == {'0': True} and p['stats'][day] == {'s': 900, 'c': 2}
+    p['videos'][3]['done']['0'] = True
+    sv.save(p)
+    assert sv.flush(10)
+    final = json.loads(gh.files[ST.GIST_FILE])
+    assert [bool(v['done']) for v in final['videos'][:4]] == [True] * 4 and final['stats'][day] == {'s': 900, 'c': 2}
+
+
+def test_a_failed_background_save_is_reported_and_the_next_one_makes_up_for_it():
+    gh = FakeGitHub(json.dumps(M.empty_store()))
+    g = ST.GistStorage('t', 'g1', session=gh)
+    s = g.load()
+    sv = ST.BackgroundSaver(g)
+    gh.status = 502
+    s['settings']['goal'] = 90
+    sv.save(s)
+    assert sv.flush(10) and '502' in sv.error
+    gh.status = 200
+    s['settings']['goal'] = 95
+    sv.save(s)
+    assert sv.flush(10) and sv.error is None
+    assert json.loads(gh.files[ST.GIST_FILE])['settings']['goal'] == 95
 
 
 def test_two_tabs_on_your_laptop_keep_what_both_did(tmp_path):

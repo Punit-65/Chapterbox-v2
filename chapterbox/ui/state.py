@@ -40,9 +40,48 @@ def store() -> dict:
     return st.session_state.store
 
 
+def saver() -> S.BackgroundSaver | None:
+    """Online (the gist) saves go out in the background, so a click never waits for GitHub. A file on your laptop is
+    quick, so it is saved right away."""
+    disk = storage()
+    if not isinstance(disk, S.GistStorage):
+        return None
+    sv = st.session_state.get('saver')
+    if sv is None or sv.storage is not disk:
+        sv = st.session_state.saver = S.BackgroundSaver(disk)
+    return sv
+
+
+def catch_up():
+    """Once each time a page runs: bring in what another device changed (found by a background save), and tell you if
+    a background save failed (and try it again: every save sends all your data)."""
+    sv = st.session_state.get('saver')
+    if sv is None or st.session_state.get('load_error'):
+        return
+    if sv.adopt(store()):
+        st.toast('🔄 Also kept what you did in your other tab or device')
+    if sv.error:
+        st.error(f'Could not save your last change: {sv.error}. Trying again…')
+        sv.error = None
+        sv.save(store())
+
+
+def flush(timeout: float = 30) -> bool:
+    """Wait for background saves to finish (before reloading your data from storage)."""
+    sv = st.session_state.get('saver')
+    return sv.flush(timeout) if sv else True
+
+
 def save(msg: str | None = None):
     if st.session_state.get('load_error'):
         st.error("Not saved: your data couldn't be loaded, so saving now could overwrite it. Check Settings → Storage.")
+        return
+    sv = saver()
+    if sv:
+        if sv.save(store()):
+            st.toast('🔄 Also kept what you did in your other tab or device')
+        if msg:
+            st.toast(msg)
         return
     try:
         merged = getattr(storage(), 'merged', 0)
