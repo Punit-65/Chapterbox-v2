@@ -1,4 +1,6 @@
 """Links, chapter lists and adding lectures (YouTube itself is faked, so this runs offline)."""
+import json
+
 import pytest
 
 from chapterbox import model as M
@@ -250,3 +252,50 @@ def test_real_chapters_replacing_parts_keep_your_progress_and_notes():
     w = {'duration': 3600, 'chapters': [], 'done': {'0': True}, 'notes': {}}
     Y.set_chapters(w, Y.auto_split(3600, 30))
     assert w['done'] == {'0': True, '1800': True}            # a finished whole lecture stays finished
+
+
+# ---------------- the official API (a key in the secrets) ----------------
+class FakeJSON(FakeResponse):
+    def __init__(self, obj, status=200):
+        super().__init__(json.dumps(obj), status)
+        self._obj = obj
+
+    def json(self):
+        return self._obj
+
+
+def _fake_api(url, params=None, **kw):
+    if 'googleapis.com' not in url:                             # the lecture pages: blocked, like on a cloud server
+        return FakeResponse(FY.watch_page('calcLect001', blocked=True))
+    name = url.rsplit('/', 1)[1]
+    if name == 'playlists':
+        return FakeJSON({'items': [{'snippet': {'title': 'Calculus 1 (Fake Prof)'}}]})
+    if name == 'playlistItems':
+        return FakeJSON({'items': [{'snippet': {'title': t, 'resourceId': {'videoId': v}}} for v, (t, _, _) in FY.LECTURES.items()]})
+    ids = params['id'].split(',')
+    return FakeJSON({'items': [{'id': v, 'snippet': {'title': FY.LECTURES[v][0], 'description': '\n'.join(f'{s // 60}:{s % 60:02d} {t}' for s, t in FY.LECTURES[v][2])},
+                                'contentDetails': {'duration': f'PT{FY.LECTURES[v][1] // 3600}H{FY.LECTURES[v][1] % 3600 // 60}M'}} for v in ids]})
+
+
+def test_with_an_api_key_a_blocked_server_still_gets_chapters_and_lengths(monkeypatch):
+    monkeypatch.setattr(Y, '_http_get', _fake_api)
+    monkeypatch.setattr(Y, '_ydl', lambda flat: (_ for _ in ()).throw(RuntimeError('Sign in to confirm you’re not a bot')))
+    monkeypatch.setattr(Y.time, 'sleep', lambda s: None)
+    d = Y.fetch(f'https://www.youtube.com/playlist?list={FY.PLAYLIST}', api_key='k')
+    assert d['p'] == {'id': FY.PLAYLIST, 't': 'Calculus 1 (Fake Prof)'}
+    assert [(v['y'], len(v['c']), v['d'], v['ok']) for v in d['v']] == [('calcLect001', 4, 5400, True), ('calcLect002', 0, 4800, False), ('calcLect003', 3, 6000, True)]
+    s = M.ensure(M.empty_store())
+    r = Y.import_lectures(s, d, auto_split_min=20)
+    assert (r['real'], r['split'], r['blocked']) == (2, 1, 1)                 # the one without chapters is split, since its length is known
+    one = Y.fetch('https://youtu.be/calcLect003', api_key='k')
+    assert one['p'] is None and one['v'][0]['c'][1] == [900, 'Slopes']
+
+
+def test_api_errors_are_reported(monkeypatch):
+    monkeypatch.setattr(Y, '_http_get', lambda url, **kw: FakeJSON({'error': {'errors': [{'reason': 'quotaExceeded'}]}}, 403))
+    with pytest.raises(Y.Blocked, match='quotaExceeded'):
+        Y.fetch(f'https://www.youtube.com/playlist?list={FY.PLAYLIST}', api_key='k')
+
+
+def test_api_lengths():
+    assert Y.iso_seconds('PT1H2M3S') == 3723 and Y.iso_seconds('PT45M') == 2700 and Y.iso_seconds('P1DT1S') == 86401 and Y.iso_seconds('') == 0

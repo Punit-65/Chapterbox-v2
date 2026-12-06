@@ -138,6 +138,12 @@ def delete_owner(s, o):
         S.plan_today(force=True)
 
 
+def youtube_key() -> str | None:
+    """The YouTube Data API key from the app's secrets ([youtube] api_key) or the YOUTUBE_API_KEY variable."""
+    import os
+    return (S.secrets().get('youtube') or {}).get('api_key') or os.environ.get('YOUTUBE_API_KEY') or None
+
+
 def add_section(s):
     with st.container(border=True):
         st.markdown('**+ Add a YouTube lecture or a whole playlist**')
@@ -152,7 +158,7 @@ def add_section(s):
         if c2.button('➕ Add', type='primary', width='stretch', disabled=not url):
             bar = st.progress(0.0, text='Asking YouTube…')
             try:
-                data = Y.fetch(url, progress=lambda i, n: bar.progress(i / n, text=f'Getting chapters {i}/{n}…'))
+                data = Y.fetch(url, progress=lambda i, n: bar.progress(i / n, text=f'Getting chapters {i}/{n}…'), api_key=youtube_key())
                 res = Y.import_lectures(s, data, auto_split_min=split or None)
                 bar.empty()
                 st.session_state.grab_note = ('success', '✅ ' + summary(res) + (
