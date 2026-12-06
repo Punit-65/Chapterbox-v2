@@ -55,6 +55,24 @@ The password matters: without it, anyone with your app's link could see and chan
 - **📥 Grab chapters bookmark** (on a computer): drag it to your bookmarks bar once, open a YouTube playlist and click it. It reads the chapters in your own browser and sends them to the app (big playlists: it gives you a 📋 copy button, paste into the box). Your progress and notes are kept when real chapters replace parts.
 - **✂️ Split into parts**: lectures with no chapters are split into equal parts (20 min by default, you choose when adding). There's a ✂️ button for lectures you already have, on each course and on the Watch page.
 
+## 🧠 Help from Claude (optional)
+
+With an Anthropic API key in the app's secrets, two things turn on. Without one, nothing changes.
+
+```toml
+[ai]
+anthropic_api_key = "sk-ant-..."     # make one at console.anthropic.com
+```
+
+- **🧠 Quiz me on this chapter** (▶ Watch, under the flashcards): Claude writes 5 multiple-choice questions on the chapter.
+  Answer them right there, then keep the ones you missed (or all) as 🃏 flashcards.
+- **🏷 Topic names for split parts**: lectures with no chapters that were split into equal parts get a topic name for
+  each part ("Limit laws" instead of "Part 2"), from what is said in it. The subtitles come with the 📥 Grab chapters
+  bookmark (it reads them in your browser, since YouTube blocks the server), so re-drag the bookmark once to get the new version.
+  Subtitles are kept only while the app is open, never in your saved data; while they are there, quizzes use them too.
+
+Each quiz or naming is one request to Claude (`claude-opus-5-5`), billed to that key.
+
 ## How the coach plans
 
 - It never plans while you sleep. You set when you wake up and go to bed (weekends can be different), and it keeps time free after waking up and before bed (30 minutes each by default). If you're still up after midnight, it's still "yesterday" until your bedtime.

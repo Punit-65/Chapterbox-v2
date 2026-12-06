@@ -47,6 +47,13 @@ def page():
             S.save('Time zone saved')
             st.rerun()
     with st.container(border=True):
+        st.markdown('**🧠 Help from Claude** (optional): quiz questions under each chapter on ▶ Watch, and topic names for lectures split into equal parts.')
+        if S.ai_key():
+            st.caption('✅ On. Topic names need the lecture\'s subtitles, which come with the 📥 Grab chapters bookmark.')
+        else:
+            st.caption('Off. To turn it on, make an API key at console.anthropic.com and add it to the app’s secrets, then reboot the app:')
+            st.code('[ai]\nanthropic_api_key = "sk-ant-..."', language='toml')
+    with st.container(border=True):
         st.markdown('**🔁 Spaced review**: chapters you rate 😵 Hard come back after 1, 3, 7, 16 and 35 days.')
         on = s['settings'].get('revise') is not False
         if st.toggle('Spaced review', value=on) != on:

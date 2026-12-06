@@ -9,6 +9,7 @@ import uuid
 
 import streamlit as st
 
+from .. import ai as AI
 from .. import coach as C
 from .. import ml
 from .. import model as M
@@ -21,6 +22,35 @@ def secrets() -> dict:
         return {k: dict(v) if hasattr(v, 'keys') else v for k, v in st.secrets.items()}
     except Exception:            # no secrets file: running on your laptop
         return {}
+
+
+def ai_key() -> str | None:
+    """The Anthropic API key for 🧠 quizzes and 🏷 topic names ([ai] anthropic_api_key in the secrets), or None: then neither shows."""
+    return AI.api_key(secrets())
+
+
+def transcripts() -> dict:
+    """Subtitles the 📥 bookmark brought this visit, by YouTube id. Kept only while the app is open (too big for your saved data)."""
+    return st.session_state.setdefault('tx', {})
+
+
+def keep_transcripts(data: dict) -> dict:
+    """Remember the subtitles that came with the 📥 bookmark. Returns the ones that came."""
+    got = {k: t for k, t in ((k, AI.clean_transcript(v)) for k, v in (data.get('tx') or {}).items()) if t}
+    transcripts().update(got)
+    return got
+
+
+def name_parts(videos: list[dict]) -> str:
+    """🏷 Give lectures that were split into equal parts topic names, from their subtitles. Returns words to add to a note
+    ('' when there is no key, no subtitles or nothing to name)."""
+    key, tx = ai_key(), transcripts()
+    if not key or not any(AI.is_auto_split(v) and tx.get(v['ytId']) for v in videos):
+        return ''
+    with st.spinner('🏷 Naming the parts by topic…'):
+        n, problems = AI.name_split_lectures(key, videos, tx)
+    out = f" 🏷 Named the parts of {n} lecture{'s' if n != 1 else ''} by topic." if n else ''
+    return out + (f' (🏷 Topic names: {problems[0]}.)' if problems else '')
 
 
 def storage():
