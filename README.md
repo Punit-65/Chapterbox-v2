@@ -11,6 +11,7 @@ ChapterBox splits long YouTube lectures and playlists into chapter videos, and i
 | 🤖 Insights | What the four models learned and how sure they are |
 | 📚 Courses | Add a playlist or lecture (with every chapter, or split into parts), the 📥 Grab chapters bookmark, add by hand, import or download a backup |
 | 🔎 Search | One box for your chapter names, your notes and your flashcards; ▶ Open jumps to the chapter |
+| 👥 Friends | Study with friends (off until you turn it on): a board of how long you and your friends studied today, who's studying right now, goals and streaks |
 | ⚙️ Settings | Where your data lives, ⏪ restore an earlier copy (the end of any earlier day: the gist keeps every version; on your laptop one copy a day is kept for 30 days), time zone, spaced review |
 
 ## Run it on your laptop
@@ -51,6 +52,8 @@ Going back works too: **📚 Courses → Download backup**, then **⋯ → Impor
 The password matters: without it, anyone with your app's link could see and change your data (⚙️ Settings warns you if it's missing).
 
 **Open on your phone and your laptop at the same time?** That's fine. Before saving, the app checks whether the other one saved in the meantime and brings those changes in first: chapters ticked on either side stay ticked, study time from both adds up, and if you changed the same thing on both, the one you're saving from wins.
+
+**👥 Study with friends** (optional, needs the GitHub token above): on the **👥 Friends** page, pick a name and turn it on. You get a *friend code*; send it to friends and add theirs. Each app keeps a small card in a secret gist of its own (name, today's study time, daily goal, streak, and whether a timer is running, nothing else) and reads your friends' cards from GitHub about once a minute. Friends' GitHub logins show next to their names, so nobody can pretend to be someone else. Anyone with your code can see your card, so give it only to friends. **⏸ Stop sharing** replaces your card with a "stopped sharing" note.
 
 **Getting chapters online:** YouTube often blocks requests that come from cloud servers, so the online app may not be able to read a lecture's chapters (it tells you when that happens). Two fixes on the **📚 Courses** page:
 - **📥 Grab chapters bookmark** (on a computer): drag it to your bookmarks bar once, open a YouTube playlist and click it. It reads the chapters in your own browser and sends them to the app (big playlists: it gives you a 📋 copy button, paste into the box). Your progress and notes are kept when real chapters replace parts.

@@ -6,11 +6,13 @@ import datetime as dt
 import hashlib
 import json
 import os
+import time
 import uuid
 
 import streamlit as st
 
 from .. import coach as C
+from .. import friends as FR
 from .. import ml
 from .. import model as M
 from .. import storage as S
@@ -93,6 +95,58 @@ def save(msg: str | None = None):
             st.toast('🔄 Also kept what you did in your other tab or device')
     except Exception as e:
         st.error(f'Could not save: {e}')
+        return
+    share_card()
+
+
+# ---------------- 👥 study with friends: your card ----------------
+SHARE_EVERY = 120        # seconds between card updates (starting or stopping a timer goes out at once)
+
+
+def friends_hub() -> FR.Hub | None:
+    """GitHub, with the token the app already has for your data (tests put a fake one in st.session_state['_friends_http'])."""
+    fake = st.session_state.get('_friends_http')
+    if fake is not None:
+        return FR.Hub('test-token', fake)
+    token = (secrets().get('storage') or {}).get('github_token')
+    return FR.Hub(token) if token else None
+
+
+def friends_cfg() -> dict:
+    return store()['py'].get('friends') or {}
+
+
+def daily_goal(s: dict, k: str) -> float:
+    """Today's goal in seconds: the coach's target, or the goal you set yourself (1 hour if none)."""
+    return (C.target_min(s, C.cfg_of(s), k) if C.coach_on(s) else int(s['settings'].get('goal') or 60)) * 60
+
+
+def share_card(force: bool = False) -> bool:
+    """Send your card to your friend gist if sharing is on and something changed. Never gets in the way of saving:
+    a failure is kept in st.session_state.friend_error and shown on the 👥 Friends page."""
+    f = friends_cfg()
+    if not f.get('on') or not f.get('code'):
+        return False
+    hub = friends_hub()
+    if hub is None:
+        return False
+    s = store()
+    k, _ = today_now()
+    c = FR.card(s, f.get('name') or '', k, daily_goal(s, k), now_ts())
+    last, when = st.session_state.get('friend_card'), st.session_state.get('friend_card_t', 0.0)
+    if not force:
+        if FR.same_card(last, c):
+            return False
+        if (last or {}).get('since') == c['since'] and time.time() - when < SHARE_EVERY:
+            return False
+    try:
+        hub.publish(f['code'], c)
+        st.session_state.friend_card, st.session_state.friend_card_t = c, time.time()
+        st.session_state.friend_error = None
+        return True
+    except Exception as e:           # no network, GitHub down, token without gist rights...
+        st.session_state.friend_error = str(e)
+        return False
 
 
 def restore(data: dict, msg: str = '⏪ Restored') -> bool:
