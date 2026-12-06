@@ -86,8 +86,14 @@ button.google { background: #fff; color: #1f1f1f; border-color: #dadce0; font-we
 .week .d i { display: block; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 2px; margin-bottom: .2rem; }
 
 /* watch */
-.watch { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 1rem; }
-@media (max-width: 960px) { .watch { grid-template-columns: 1fr; } }
+.watch { display: grid; grid-template-columns: minmax(0, 1fr) 380px; grid-template-areas: 'main side' 'notes side'; grid-template-rows: auto 1fr; gap: 0 1rem; }
+.watch > .main { grid-area: main; min-width: 0; }
+.watch > .notes { grid-area: notes; }
+.watch > .parts { grid-area: side; align-self: start; position: sticky; top: 64px; }
+@media (max-width: 960px) {
+  .watch { grid-template-columns: 1fr; grid-template-areas: 'main' 'side' 'notes'; grid-template-rows: auto; gap: .8rem; }
+  .watch > .parts { position: static; max-height: 55vh; }
+}
 .player { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius); overflow: hidden; }
 .player > div, .player iframe { position: absolute; inset: 0; width: 100%; height: 100%; }
 .parts { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); max-height: calc(100vh - 120px); overflow: auto; }

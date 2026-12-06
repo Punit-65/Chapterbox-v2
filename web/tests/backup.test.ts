@@ -69,3 +69,28 @@ describe('two devices at once', () => {
     expect(b.courses.map((c) => c.id)).not.toContain('PLcalc1');
   });
 });
+
+describe('two devices, with the database handing objects back in another key order', () => {
+  /** What Postgres jsonb does: the same content, keys in another order. */
+  const reorder = (x: unknown): unknown =>
+    Array.isArray(x) ? x.map(reorder) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).reverse().map((k) => [k, reorder((x as Record<string, unknown>)[k])])) : x;
+  it('a course removed on the other device goes, and untouched things stay as they are', () => {
+    const mine = ensure(JSON.parse(raw));
+    const base = reorder(clone(mine)) as typeof mine; // last saved, as the database returned it
+    const theirs = clone(base);
+    theirs.courses = theirs.courses.filter((c) => c.id !== 'PLstats');
+    theirs.videos = theirs.videos.filter((v) => v.course !== 'PLstats');
+    mergeInto(mine, base, theirs);
+    expect(mine.courses.map((c) => c.id)).not.toContain('PLstats');
+    expect(mine.videos.filter((v) => v.course === 'PLstats')).toEqual([]);
+    expect(mine.videos.length).toBe(76 - 12);
+  });
+  it('a lecture order changed on the other device comes through', () => {
+    const mine = ensure(JSON.parse(raw));
+    const base = reorder(clone(mine)) as typeof mine;
+    const theirs = clone(base);
+    theirs.courses[0].order.reverse();
+    mergeInto(mine, base, theirs);
+    expect(mine.courses[0].order).toEqual(theirs.courses[0].order);
+  });
+});

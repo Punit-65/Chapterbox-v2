@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { type Store } from '@/lib/model';
 import { cloudOn, supabase } from '@/lib/supabase';
-import { BrowserPlace, CloudPlace, type Place } from '@/lib/sync';
+import { BrowserPlace, CloudPlace, forgetCopy, type Place } from '@/lib/sync';
 import SignIn from './SignIn';
 
 type SaveState = 'saved' | 'waiting' | 'saving' | 'error';
@@ -44,6 +44,10 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
   const dirty = useRef(false);
   const saving = useRef<Promise<void> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const due = useRef(0); // when the planned save happens
+  const urgent = useRef(false); // a change worth warning about if the tab closes before it's saved (not just watch time)
+  const urgentSaving = useRef(false);
+  const failed = useRef(false);
 
   // ---- who is signed in ----
   useEffect(() => {
@@ -81,6 +85,19 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
   }, [uid, session === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- saving ----
+  /** Save within `delay` ms. An earlier planned save is kept, so steady small changes (watch time) can't put it off forever. */
+  const schedule = useCallback((delay: number) => {
+    const at = Date.now() + delay;
+    if (timer.current && due.current <= at) return;
+    if (timer.current) clearTimeout(timer.current);
+    due.current = at;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      void saveRef.current();
+    }, delay);
+  }, []);
+  const saveRef = useRef<() => Promise<void>>(async () => {});
+
   const doSave = useCallback(async () => {
     if (saving.current) {
       await saving.current;
@@ -89,24 +106,31 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
     const p = place.current, s = storeRef.current;
     if (!p || !s || !dirty.current) return;
     dirty.current = false;
+    urgentSaving.current = urgent.current;
+    urgent.current = false;
     setSaveState('saving');
     saving.current = (async () => {
       try {
         await p.save(s);
+        failed.current = false;
         setSaveError('');
         setSaveState(dirty.current ? 'waiting' : 'saved');
         setRev((r) => r + 1); // a save may have brought in another device's changes
       } catch (e) {
         dirty.current = true;
+        urgent.current ||= urgentSaving.current;
+        failed.current = true;
         setSaveError(String((e as Error)?.message || e));
         setSaveState('error');
       } finally {
         saving.current = null;
+        urgentSaving.current = false;
       }
     })();
     await saving.current;
-    if (dirty.current && !timer.current) timer.current = setTimeout(() => ((timer.current = null), void doSave()), 5000);
-  }, []);
+    if (dirty.current) schedule(failed.current ? 15000 : 1000); // changed while saving, or the save failed: again soon
+  }, [schedule]);
+  saveRef.current = doSave;
 
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
@@ -125,14 +149,14 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
       if (!s) return;
       fn(s);
       dirty.current = true;
+      const delay = opts?.delay ?? 800;
+      if (delay < 5000) urgent.current = true;
       setSaveState('waiting');
       setRev((r) => r + 1);
       if (opts?.toast) toast(opts.toast);
-      const delay = opts?.delay ?? 800;
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => ((timer.current = null), void doSave()), delay);
+      schedule(delay);
     },
-    [doSave, toast],
+    [schedule, toast],
   );
 
   // ---- leaving and coming back ----
@@ -154,10 +178,8 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
       }
     };
     const unload = (e: BeforeUnloadEvent) => {
-      if (dirty.current || saving.current) {
-        void flush();
-        e.preventDefault();
-      }
+      if (dirty.current) void flush();
+      if (urgent.current || urgentSaving.current) e.preventDefault(); // "Leave site?": a tick or a note isn't saved yet
     };
     document.addEventListener('visibilitychange', away);
     window.addEventListener('beforeunload', unload);
@@ -171,8 +193,10 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await flush();
+    const id = session?.user.id;
     await supabase()?.auth.signOut();
-  }, [flush]);
+    if (id) forgetCopy(id); // signed out on purpose: leave none of your data in this browser
+  }, [flush, session?.user.id]);
 
   if (path?.startsWith('/auth/')) return <>{children}</>;
   if (session === undefined) return <Splash text="Opening ChapterBox…" />;

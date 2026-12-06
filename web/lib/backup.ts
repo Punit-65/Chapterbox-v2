@@ -14,7 +14,16 @@ const FARTHEST: Rule[] = [['videos', '*', 'reach', '*'], ['videos', '*', 'wt', '
 const WHOLE: Rule[] = [['py', 'today'], ['py', 'run'], ['py', 'energy'], ['py', 'plans', '*'], ['py', 'account']];
 const BY_ID: Rule[] = [['videos'], ['courses'], ['cards'], ['py', 'sessions'], ['py', 'todos'], ['py', 'ddays']];
 const is = (path: string[], rules: Rule[]) => rules.some((r) => r.length === path.length && r.every((a, i) => a === '*' || a === path[i]));
-const same = (a: any, b: any) => a === b || (a !== GONE && b !== GONE && JSON.stringify(a) === JSON.stringify(b));
+/** Equal in content. Key order doesn't count: Postgres (jsonb) hands objects back with their keys in another order. */
+export function deepEqual(a: any, b: any): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return Number.isNaN(a) && Number.isNaN(b);
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => deepEqual(x, b[i]));
+  const ka = Object.keys(a), kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && deepEqual(a[k], b[k]));
+}
+const same = (a: any, b: any) => a === b || (a !== GONE && b !== GONE && deepEqual(a, b));
 
 /** Bring the changes another device made (from base to remote) into local, in place: your own changes since base win
  *  where both changed the same thing, time studied on both adds up, and the farthest point watched wins. */
@@ -118,7 +127,8 @@ export function mergeBackup(store: Store, data: any): { added: number; updated: 
     for (const [k, n] of Object.entries(have.notes || {})) if (String(n || '').trim()) notes[k] = notes[k] && notes[k] !== n ? `${n}\n${notes[k]}` : n;
     const reach: Record<string, number> = { ...(v.reach || {}) };
     for (const [k, r] of Object.entries(have.reach || {})) reach[k] = Math.max(+r || 0, +reach[k] || 0);
-    Object.assign(have, v, { id: have.id, done, notes, reach, chapters: v.chapters.length ? v.chapters : have.chapters });
+    const rate = { ...(v.rate || {}), ...(have.rate || {}) };
+    Object.assign(have, v, { id: have.id, done, notes, reach, rate, chapters: v.chapters.length ? v.chapters : have.chapters });
   }
   for (const c of data.courses || []) {
     if (!isObj(c) || !c.id || !Array.isArray(c.order)) continue;

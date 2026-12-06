@@ -8,6 +8,12 @@ export default function SignIn() {
   const google = async () => {
     setBusy(true);
     setErr('');
+    // come back to this page afterwards (e.g. Courses with chapters from the 📥 bookmark in its address)
+    try {
+      sessionStorage.setItem('chapterbox:after', location.pathname + location.search);
+    } catch {
+      /* private mode: Home is fine */
+    }
     const { error } = await supabase()!.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: `${location.origin}/auth/callback` },

@@ -1,7 +1,7 @@
 'use client';
 // A YouTube player that plays one chapter: from its start to its end, then says so (onEnd).
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 declare global {
   interface Window {
@@ -26,6 +26,9 @@ function loadApi(): Promise<any> {
   return apiReady;
 }
 
+/** After a new chapter is loaded, the player can report the old one's time for a moment: wait this long first. */
+const SETTLE_MS = 1500;
+
 type Props = {
   ytId: string;
   start: number;
@@ -41,10 +44,22 @@ type Props = {
 export default function Player({ ytId, start, end, nonce, autoplay, onTime, onEnd }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const player = useRef<any>(null);
-  const cur = useRef({ ytId, start, end });
+  const cur = useRef({ ytId, start, end, at: 0 });
   const ended = useRef(false);
   const cb = useRef({ onTime, onEnd });
-  cb.current = { onTime, onEnd };
+  // updated while React commits (before any timer can run), so the timer never pairs one chapter's time with another
+  useLayoutEffect(() => {
+    cb.current = { onTime, onEnd };
+  });
+
+  /** Is the player really on the chapter we asked for (and not still showing the previous one)? */
+  const settled = (p: any, t: number) => {
+    const c = cur.current;
+    if (Date.now() - c.at < SETTLE_MS) return false;
+    if (t < c.start - 2 || (c.end != null && t > c.end + 2)) return false;
+    const url = typeof p.getVideoUrl === 'function' ? String(p.getVideoUrl() || '') : '';
+    return !url || url.includes(c.ytId);
+  };
 
   // make the player once
   useEffect(() => {
@@ -53,6 +68,7 @@ export default function Player({ ytId, start, end, nonce, autoplay, onTime, onEn
       if (dead || !box.current) return;
       const el = document.createElement('div');
       box.current.appendChild(el);
+      cur.current.at = Date.now();
       player.current = new YT.Player(el, {
         host: 'https://www.youtube-nocookie.com',
         videoId: cur.current.ytId,
@@ -62,10 +78,12 @@ export default function Player({ ytId, start, end, nonce, autoplay, onTime, onEn
         },
         events: {
           onStateChange: (e: any) => {
-            if (e.data === 0 && !ended.current) {
-              ended.current = true;
-              cb.current.onEnd();
-            }
+            const p = player.current;
+            if (e.data !== 0 || ended.current || !p) return;
+            const t = p.getCurrentTime?.() ?? 0;
+            if (!settled(p, t)) return;
+            ended.current = true;
+            cb.current.onEnd();
           },
         },
       });
@@ -74,6 +92,7 @@ export default function Player({ ytId, start, end, nonce, autoplay, onTime, onEn
       const p = player.current;
       if (!p?.getPlayerState || p.getPlayerState() !== 1) return;
       const t = p.getCurrentTime() as number;
+      if (!settled(p, t)) return;
       const { start: a, end: b } = cur.current;
       cb.current.onTime(Math.max(0, t - a));
       if (b && t >= b - 0.3 && !ended.current) {
@@ -92,8 +111,8 @@ export default function Player({ ytId, start, end, nonce, autoplay, onTime, onEn
 
   // a new chapter (or the same one again)
   const first = useRef(true);
-  useEffect(() => {
-    cur.current = { ytId, start, end };
+  useLayoutEffect(() => {
+    cur.current = { ytId, start, end, at: Date.now() };
     ended.current = false;
     if (first.current) {
       first.current = false;

@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   if (!key) return NextResponse.json({ error: 'no-key' }, { status: 501 });
   if (SUPABASE_URL && SUPABASE_KEY) {
     const token = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
-    const { data, error } = await createClient(SUPABASE_URL, SUPABASE_KEY).auth.getUser(token);
+    const { data, error } = await createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } }).auth.getUser(token);
     if (error || !data.user) return NextResponse.json({ error: 'Sign in first' }, { status: 401 });
   }
   const url = req.nextUrl.searchParams.get('url') || '';

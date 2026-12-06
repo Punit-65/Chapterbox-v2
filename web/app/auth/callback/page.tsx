@@ -1,5 +1,6 @@
 'use client';
-// Google sends you back here after sign-in. Supabase reads the ?code= in the address by itself; then it's on to Home.
+// Google sends you back here after sign-in. Supabase reads the ?code= in the address by itself; then it's back to the
+// page you signed in from.
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 
@@ -17,10 +18,21 @@ export default function Callback() {
       location.replace('/');
       return;
     }
+    const back = () => {
+      let to = '/';
+      try {
+        const after = sessionStorage.getItem('chapterbox:after') || '';
+        sessionStorage.removeItem('chapterbox:after');
+        if (after.startsWith('/') && !after.startsWith('//') && !after.startsWith('/auth/')) to = after; // only pages of this site
+      } catch {
+        /* Home */
+      }
+      location.replace(to);
+    };
     let tries = 0;
     const check = async () => {
       const { data } = await sb.auth.getSession();
-      if (data.session) location.replace('/');
+      if (data.session) back();
       else if (++tries < 20) setTimeout(check, 250);
       else setErr('Signing in did not finish. Go back and try again.');
     };

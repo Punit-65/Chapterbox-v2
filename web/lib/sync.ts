@@ -101,6 +101,13 @@ function keepCopy(uid: string, s: Store) {
     /* too big for this browser's storage: the account still has it */
   }
 }
+export function forgetCopy(uid: string) {
+  try {
+    localStorage.removeItem(`chapterbox:copy:${uid}`);
+  } catch {
+    /* nothing to forget */
+  }
+}
 export function lastCopy(uid: string): { at: number; data: Store } | null {
   try {
     const raw = localStorage.getItem(`chapterbox:copy:${uid}`);

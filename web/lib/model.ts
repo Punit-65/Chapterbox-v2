@@ -53,7 +53,6 @@ export function ensure(store: any): Store {
     v.done ??= {};
     v.notes ??= {};
     v.chapters ??= [];
-    v.ytId ??= '';
     v.id ??= 'v' + (v.ytId || 'x');
   }
   s.courses = s.courses.filter((c: any) => c && typeof c === 'object');

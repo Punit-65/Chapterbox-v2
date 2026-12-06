@@ -113,7 +113,7 @@ function Watch() {
   return (
     <Page wide>
       <div className="watch">
-        <div>
+        <div className="main">
           <Player ytId={v.ytId} start={p.start} end={p.end} nonce={sel!.nonce} autoplay={sel!.play} onTime={onTime} onEnd={onEnd} />
           <h1 style={{ marginTop: '.8rem', fontSize: '1.25rem' }}>{partName(v, p)}</h1>
           <p className="muted small">
@@ -121,7 +121,7 @@ function Watch() {
           </p>
           <div className="row" style={{ margin: '.6rem 0' }}>
             <button disabled={!prev} onClick={() => prev && go(prev.vid, prev.idx)} title="Shift+P">⏮ Previous</button>
-            <button className={v.done[p.key] ? '' : 'primary'} onClick={() => {
+            <button className={v.done[p.key] ? '' : 'primary'} disabled={!!v.done[p.key] && !next} onClick={() => {
               if (!v.done[p.key]) toggle(v, p);
               if (next) go(next.vid, next.idx);
             }}>
@@ -156,6 +156,8 @@ function Watch() {
               {!v.duration && <span className="muted"> (its length isn&apos;t known yet: add it again from 📚 Courses)</span>}
             </div>
           )}
+        </div>
+        <div className="notes">
           <Notes key={`${v.id}|${p.key}`} v={v} p={p} />
         </div>
 

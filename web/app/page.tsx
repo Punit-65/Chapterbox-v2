@@ -35,12 +35,12 @@ export default function Home() {
         {subjects.map((o) => {
           const pr = progress(store, o);
           const r = resume(store, o);
-          const today = sd?.o?.[ownerKey(o)] || 0;
+          const secsToday = sd?.o?.[ownerKey(o)] || 0;
           return (
             <div className="card" key={ownerKey(o)}>
               <div style={{ fontWeight: 600 }}>{o.title}</div>
               <div className="muted small">
-                {pr.done}/{pr.total} done{today > 0 && ` · ${fmtDur(today)} today`}
+                {pr.done}/{pr.total} done{secsToday > 0 && ` · ${fmtDur(secsToday)} today`}
               </div>
               <div className="bar" style={{ margin: '.5rem 0' }}>
                 <i style={{ width: `${pr.total ? (pr.done / pr.total) * 100 : 0}%` }} />
