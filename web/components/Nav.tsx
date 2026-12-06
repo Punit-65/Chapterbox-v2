@@ -6,6 +6,7 @@ import { useStore } from './StoreProvider';
 const PAGES = [
   ['/', '🏠', 'Home'],
   ['/watch', '▶️', 'Watch'],
+  ['/study', '📖', 'Self study'],
   ['/courses', '📚', 'Courses'],
   ['/settings', '⚙️', 'Settings'],
 ] as const;

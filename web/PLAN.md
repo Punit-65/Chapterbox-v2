@@ -22,7 +22,8 @@ Choices (guesses are marked):
 - Tests: model, backups, bookmark format, two-device saves; a browser check; GitHub runs them
 
 ## Phase 2: the daily tools
-- 📖 Self study (timer, your own material, log), 🃏 flashcards and spaced reviews (the website's schedule)
+- ✅ 📖 Self study: timer (synced through your data, `py.run`), your own material, adding past time, log
+- 🃏 flashcards and spaced reviews (the website's schedule)
 - 🔎 Search, ❓ confusing moments, Home's to-dos and 🎯 D-days, ⛶ focus timer, 📆 study calendar
 - 👥 Friends: groups, invite codes and the board, on the same Supabase tables the Streamlit app uses
   (so friends on either app see each other)

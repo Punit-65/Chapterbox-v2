@@ -2,13 +2,15 @@
 import Link from 'next/link';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
-import { addDays, fmt, fmtDur, ownerKey, partName, progress, resume, streak, studied, today, ytOwners } from '@/lib/model';
+import { addDays, fmt, fmtDur, isSelf, ownerKey, owners, partName, progress, resume, streak, studied, today, type Course } from '@/lib/model';
+import { nextTopic, running, startSelf } from '@/lib/selfstudy';
 
 export default function Home() {
-  const { store } = useStore();
+  const { store, update } = useStore();
   const k = today(store);
   const sd = store.stats[k];
-  const subjects = ytOwners(store);
+  const subjects = owners(store).filter((o) => progress(store, o).total > 0);
+  const busy = !!running(store);
   const days = Array.from({ length: 7 }, (_, i) => addDays(k, i - 6));
   const most = Math.max(3600, ...days.map((d) => studied(store.stats[d])));
 
@@ -27,18 +29,23 @@ export default function Home() {
       {subjects.length === 0 && (
         <div className="card">
           <p>No courses yet.</p>
-          <p className="muted">Add a YouTube playlist or lecture, or bring your data from the ChapterBox app with a backup file.</p>
-          <Link className="btn primary" href="/courses">📚 Add a course</Link>
+          <p className="muted">Add a YouTube playlist or lecture, your own book or topic list, or bring your data from the ChapterBox app with a backup file.</p>
+          <div className="row">
+            <Link className="btn primary" href="/courses">📚 Add a course</Link>
+            <Link className="btn" href="/study?tab=material">📖 Add your own material</Link>
+          </div>
         </div>
       )}
       <div className="cards">
         {subjects.map((o) => {
           const pr = progress(store, o);
-          const r = resume(store, o);
-          const secsToday = sd?.o?.[ownerKey(o)] || 0;
+          const own = isSelf(o);
+          const r = own ? null : resume(store, o);
+          const nxt = own ? nextTopic(store, o as Course) : null;
+          const secsToday = (sd?.o?.[ownerKey(o)] || 0) + (sd?.p?.[ownerKey(o)] || 0);
           return (
             <div className="card" key={ownerKey(o)}>
-              <div style={{ fontWeight: 600 }}>{o.title}</div>
+              <div style={{ fontWeight: 600 }}>{own ? '📖 ' : ''}{o.title}</div>
               <div className="muted small">
                 {pr.done}/{pr.total} done{secsToday > 0 && ` · ${fmtDur(secsToday)} today`}
               </div>
@@ -51,6 +58,12 @@ export default function Home() {
                 </Link>
               )}
               {r && <div className="muted small" style={{ marginTop: '.4rem' }}>Next: {partName(r.v, r.p)}</div>}
+              {nxt && !busy && (
+                <button className="primary" onClick={() => update((s) => void startSelf(s, ownerKey(o), 'read', today(s), { vid: nxt.id }), { toast: '⏱ Timer on. Good luck!' })}>
+                  ⏱ Study next
+                </button>
+              )}
+              {nxt && <div className="muted small" style={{ marginTop: '.4rem' }}>Next: {nxt.title}</div>}
             </div>
           );
         })}

@@ -9,17 +9,18 @@ Function that reads YouTube with your API key. So it runs on Cloudflare Pages' f
 
 The Streamlit app in the folder above keeps working as before. Nothing here changes it.
 
-## What's here now (phase 1)
+## What's here now
 
 | Page | What it does |
 |---|---|
 | 🏠 Home | Today's study time, your streak, every subject with its progress and ▶ Continue, and this week's study time |
 | ▶️ Watch | Plays one chapter at a time (from its start to its end, then the next one by itself), the course's chapters beside it with ✓ ticks, All / To do, ⏮ ⏭ (Shift+P / Shift+N), notes per chapter, 😀😐😵 ratings, ✂️ split a lecture with no chapters |
+| 📖 Self study | Study without a video: a ⏱ timer (with a 🌱 *Just 5 minutes* start) that keeps running on your other devices, your own books, notes, question banks and topic lists (one topic per line, with times like `45m`, `1:15` or pages `p. 12-40`), adding time you already studied, and a log. It counts towards your study time and streak, and the timer shows on every page |
 | 📚 Courses | Add a playlist or lecture by its link (needs a YouTube API key, step 5), the 📥 Grab chapters bookmark (no key needed), split lectures into parts, import a backup (adds only, never removes), download a backup |
 | ⚙️ Settings | Your account, where your data is, your time zone, a copy of your data kept in the browser as a safety net |
 
-Coming next (still in the Streamlit app for now): 🧭 Coach, 📖 Self study, 🤖 Insights, 🔎 Search, 👥 Friends,
-flashcards and reviews. See [PLAN.md](PLAN.md).
+Coming next (still in the Streamlit app for now): 🃏 flashcards and reviews, 🔎 Search, 👥 Friends, 🧭 Coach and
+🤖 Insights. See [PLAN.md](PLAN.md).
 
 ## Put it online (Cloudflare Pages + Supabase + Google): about 15 minutes
 

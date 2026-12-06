@@ -120,3 +120,22 @@ button.google { background: #fff; color: #1f1f1f; border-color: #dadce0; font-we
 @media (max-width: 640px) { .course img { width: 84px; } }
 .bookmark { display: inline-block; padding: .45rem .9rem; border-radius: 8px; background: var(--accent); color: #fff; font-weight: 700; text-decoration: none; cursor: grab; }
 details summary { cursor: pointer; color: var(--muted); }
+
+/* ⏱ the running timer */
+.runbar {
+  display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; background: #1d2a22; border: 1px solid #2f5a40;
+  border-radius: var(--radius); padding: .7rem 1rem; margin: 0 0 1rem;
+}
+.runbar .clockish { font-variant-numeric: tabular-nums; font-size: 1.1rem; }
+.runbar .finish { flex-basis: 100%; margin: .4rem 0 0; background: var(--panel); }
+
+/* self study */
+.tabs.big { margin: .8rem 0; flex-wrap: wrap; }
+.tabs.big button { padding: .4rem .9rem; font-size: .95rem; }
+table.topics { width: 100%; border-collapse: collapse; margin-top: .4rem; }
+table.topics td, table.topics th { padding: .3rem .4rem; border-bottom: 1px solid var(--line); text-align: left; }
+table.topics.edit input[type=number] { width: 80px; }
+table.topics.edit input[type=checkbox] { width: auto; }
+.topic { padding: .45rem 0; border-top: 1px solid var(--line); }
+.topic textarea { margin-top: .4rem; }
+.edit { margin-top: .6rem; border-top: 1px solid var(--line); padding-top: .6rem; }
