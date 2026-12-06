@@ -111,6 +111,36 @@ await page.waitForTimeout(1500); // saved after 0.8 s
 s = await saved();
 ok(JSON.stringify(s.videos.find((v) => v.ytId === 'bmbmbmbmbm1').chapters) === JSON.stringify([{ start: 0, title: 'Start' }, { start: 900, title: 'Middle' }]), 'with its chapters');
 
+// 📖 self study: add your own book, study its next topic with the timer, and see it in the log
+await page.goto(BASE + '/study?tab=material');
+await page.getByPlaceholder('e.g. NCERT Physics Part 1').fill('Physics book');
+await page.locator('textarea').first().fill('Units — 45m\nMotion (1h 30m)\nVectors p. 1-10');
+await page.getByText('3 topics · about').waitFor();
+await page.getByRole('button', { name: '➕ Add it' }).click();
+await page.getByText('0/3 topics').waitFor();
+ok(true, 'material added with 3 topics');
+await page.getByRole('button', { name: '⏱ Study next' }).click();
+await page.locator('.runbar').waitFor();
+ok(/Units/.test(await page.locator('.runbar').innerText()), 'the timer runs on the next topic');
+await page.getByRole('button', { name: 'Topics' }).click();
+await page.screenshot({ path: `${shots}/study-material.png`, fullPage: true });
+await page.goto(BASE + '/');
+ok(await page.locator('.runbar').count() === 1, 'the running timer shows on Home too');
+await page.getByRole('button', { name: '✓ Done' }).click();
+await page.getByRole('spinbutton').first().fill('25');
+await page.getByRole('button', { name: '💾 Save' }).click();
+await page.waitForTimeout(1500);
+ok(await page.locator('.runbar').count() === 0, 'timer finished');
+s = await saved();
+const t = Object.keys(s.stats).sort().at(-1);
+ok(s.stats[t].ss === 1500 && s.stats[t].sk.read === 1500, 'its 25 minutes counted as self study (reading)');
+ok(s.videos.find((v) => v.title === 'Units').done['0'] === true, 'and the topic is ticked');
+await page.goto(BASE + '/study');
+await page.getByRole('button', { name: '🗒 Log' }).click();
+await page.getByText('25m').first().waitFor();
+ok(true, 'the log shows it');
+await page.screenshot({ path: `${shots}/study-log.png`, fullPage: true });
+
 // phone size
 await page.setViewportSize({ width: 390, height: 800 });
 await page.goto(BASE + '/watch');

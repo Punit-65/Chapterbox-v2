@@ -156,6 +156,8 @@ export function courseVideos(s: Store, c: Course): Video[] {
 export const courseOf = (s: Store, v: Video) => (v.course ? s.courses.find((c) => c.id === v.course) ?? null : null);
 export const ownerOf = (s: Store, v: Video): Owner => courseOf(s, v) ?? v;
 export const ownerVideos = (s: Store, o: Owner) => (isCourse(o) ? courseVideos(s, o) : [o]);
+/** Every subject: each playlist with lectures, each single video, and your own material (📖 self study). */
+export const owners = (s: Store): Owner[] => [...s.courses.filter((c) => courseVideos(s, c).length), ...s.videos.filter((v) => !courseOf(s, v))];
 /** The YouTube subjects: each playlist with lectures and each single video (not 📖 self-study material). */
 export const ytOwners = (s: Store): Owner[] =>
   [...s.courses.filter((c) => courseVideos(s, c).length), ...s.videos.filter((v) => !courseOf(s, v))].filter((o) => !isSelf(o));
@@ -247,14 +249,31 @@ export function streak(s: Store, todayKey: string): number {
   return n;
 }
 
-/** Tick or untick a part. Ticking counts what you hadn't watched of it yet as watched today. */
+/** Self-study time (the same bookkeeping as lib/selfstudy creditSelf, kept here so the model needs nothing else). */
+function creditSelfTime(s: Store, k: string, secs: number, key: string) {
+  const sd = statDay(s, k);
+  const add = (d: Record<string, any>, f: string) => (d[f] = Math.max(0, (d[f] || 0) + secs));
+  add(sd, 'x');
+  add(sd, 'ss');
+  add((sd.sk ??= {}), 'read');
+  add((sd.p ??= {}), key);
+}
+
+/** Tick or untick a part. Ticking counts what you hadn't watched of it yet as studied today (a topic of your own
+ *  material: its time estimate as self study). While the ⏱ timer runs, the timer counts the time instead. */
 export function setDone(s: Store, v: Video, p: Part, done: boolean, k: string) {
   if (done && !v.done[p.key]) {
     v.done[p.key] = true;
+    const run = s.py?.run;
+    const inRun = !!run && (run.units || []).some((u: any) => u.vid === v.id && String(u.key) === p.key);
     const sd = statDay(s, k);
-    sd.c = (sd.c || 0) + 1;
-    credit(s, k, v, Math.max(0, partLen(v, p) - reachOf(v, p)));
-    (v.reach ??= {})[p.key] = Math.round(partLen(v, p));
+    if (!inRun) sd.c = (sd.c || 0) + 1;
+    if (!run) {
+      const left = Math.max(0, partLen(v, p) - reachOf(v, p));
+      if (isSelf(v)) creditSelfTime(s, k, left, ownerKey(ownerOf(s, v)));
+      else credit(s, k, v, left);
+      (v.reach ??= {})[p.key] = Math.round(partLen(v, p));
+    }
   } else if (!done) {
     delete v.done[p.key];
   }
@@ -267,7 +286,7 @@ export function watched(s: Store, v: Video, p: Part, upto: number, k: string): b
   let changed = false;
   if (now > old + 1) {
     (v.reach ??= {})[p.key] = Math.round(now);
-    if (!v.done[p.key]) credit(s, k, v, now - old);
+    if (!v.done[p.key] && !s.py?.run) credit(s, k, v, now - old); // with the ⏱ timer on, the timer counts the time
     changed = true;
   }
   const lt = Math.round(p.start + now);

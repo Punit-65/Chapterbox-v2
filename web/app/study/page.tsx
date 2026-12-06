@@ -1,0 +1,410 @@
+'use client';
+import { useState } from 'react';
+import Page from '@/components/Page';
+import { useStore } from '@/components/StoreProvider';
+import { addDays, courseVideos, fmtDur, ownerKey, partLen, parts, progress, reachOf, removeOwner, setDone, today, type Course, type Store, type Video } from '@/lib/model';
+import {
+  deleteLog, KINDS, logSelf, MATERIAL_TYPES, materials, newMaterial, nextTopic, parseTopics, running, selfLog, startSelf,
+  subjectName, subjects, updateMaterial, type TopicRow,
+} from '@/lib/selfstudy';
+
+const EXAMPLE = `Ch 1 · Units and measurement — 45m
+Ch 2 · Motion in a straight line (1h 30m)
+Ch 3 · Motion in a plane p. 52-80
+Exercise 3.1 questions, 1:15`;
+
+type Tab = 'now' | 'material' | 'log';
+
+export default function StudyPage() {
+  const { store } = useStore();
+  const [tab, setTab] = useState<Tab>(() => (typeof location !== 'undefined' && /[?&]tab=material/.test(location.search) ? 'material' : 'now'));
+  return (
+    <Page>
+      <h1>📖 Self study</h1>
+      <p className="muted small">
+        Everything you study without a video: your books and notes, solving questions, revising. It all counts towards your
+        study time and streak.
+      </p>
+      <div className="tabs big">
+        <button className={tab === 'now' ? 'on' : ''} onClick={() => setTab('now')}>⏱ Study now</button>
+        <button className={tab === 'material' ? 'on' : ''} onClick={() => setTab('material')}>📚 My material ({materials(store).length})</button>
+        <button className={tab === 'log' ? 'on' : ''} onClick={() => setTab('log')}>🗒 Log</button>
+      </div>
+      {tab === 'now' && <NowTab />}
+      {tab === 'material' && <MaterialTab />}
+      {tab === 'log' && <LogTab />}
+    </Page>
+  );
+}
+
+// ---------------- ⏱ study now ----------------
+function NowTab() {
+  const { store } = useStore();
+  const k = today(store);
+  const sd = store.stats[k] || {};
+  const week = Array.from({ length: 7 }, (_, i) => store.stats[addDays(k, -i)]?.ss || 0).reduce((a, b) => a + b, 0);
+  return (
+    <>
+      <div className="stats card">
+        <div><div className="n">{fmtDur(sd.ss || 0)}</div><div className="muted small">self study today</div></div>
+        <div><div className="n">{fmtDur(week)}</div><div className="muted small">last 7 days</div></div>
+      </div>
+      {!running(store) && <TimerBox />}
+      <AddTime />
+    </>
+  );
+}
+
+function TimerBox() {
+  const { store, update } = useStore();
+  const opts = subjects(store);
+  const [key, setKey] = useState<string>('');
+  const o = key ? opts.find((x) => ownerKey(x) === key) : undefined;
+  const left = o && o.kind === 'self' ? courseVideos(store, o as Course).filter((v) => !v.done['0']) : [];
+  const [vid, setVid] = useState<string>('');
+  const topic = left.find((v) => v.id === vid) ? vid : left[0]?.id || '';
+  const [kind, setKind] = useState<string>('');
+  const k = kind || (o?.kind === 'self' || !key ? 'read' : 'questions');
+  const start = (goal = 0) =>
+    update((s) => void startSelf(s, key || null, k, today(s), { goal, vid: topic || null }), {
+      toast: goal ? '🌱 Just 5 minutes. Starting is the hardest part' : '⏱ Timer on. Good luck!',
+    });
+  return (
+    <div className="card">
+      <h3 style={{ marginTop: 0 }}>⏱ Study on my own</h3>
+      <div className="row">
+        <label className="grow">
+          Subject
+          <select value={key} onChange={(e) => { setKey(e.target.value); setVid(''); setKind(''); }}>
+            <option value="">Nothing in particular</option>
+            {opts.map((x) => <option key={ownerKey(x)} value={ownerKey(x)}>{subjectName(store, ownerKey(x))}</option>)}
+          </select>
+        </label>
+        {left.length > 0 && (
+          <label className="grow">
+            Topic
+            <select value={topic} onChange={(e) => setVid(e.target.value)}>
+              {left.map((v) => <option key={v.id} value={v.id}>{v.title}</option>)}
+              <option value="">Just the subject</option>
+            </select>
+          </label>
+        )}
+      </div>
+      <label>What</label>
+      <div className="row small">
+        {Object.entries(KINDS).map(([kk, label]) => (
+          <button key={kk} className={k === kk ? 'primary' : ''} onClick={() => setKind(kk)}>{label}</button>
+        ))}
+      </div>
+      <div className="row" style={{ marginTop: '.8rem' }}>
+        <button className="primary" onClick={() => start()}>▶ Start</button>
+        <button onClick={() => start(300)} title="Can't get going? Promise yourself only 5 minutes. Most of the time you'll keep going.">🌱 Just 5 minutes</button>
+      </div>
+    </div>
+  );
+}
+
+function AddTime() {
+  const { store, update } = useStore();
+  const k = today(store);
+  const [day, setDay] = useState(k);
+  const [mins, setMins] = useState(30);
+  const [key, setKey] = useState('');
+  const [kind, setKind] = useState('read');
+  const [note, setNote] = useState('');
+  const days = Array.from({ length: 7 }, (_, i) => addDays(k, -i));
+  return (
+    <details className="card">
+      <summary>➕ Add time you already studied (forgot the timer?)</summary>
+      <div className="row">
+        <label className="grow">
+          Day
+          <select value={day} onChange={(e) => setDay(e.target.value)}>
+            {days.map((d, i) => <option key={d} value={d}>{i === 0 ? 'Today' : i === 1 ? 'Yesterday' : d}</option>)}
+          </select>
+        </label>
+        <label className="grow">
+          Minutes
+          <input type="number" min={5} max={600} step={5} value={mins} onChange={(e) => setMins(Math.max(5, Math.min(600, +e.target.value || 5)))} />
+        </label>
+      </div>
+      <div className="row">
+        <label className="grow">
+          Subject
+          <select value={key} onChange={(e) => setKey(e.target.value)}>
+            <option value="">Nothing in particular</option>
+            {subjects(store).map((x) => <option key={ownerKey(x)} value={ownerKey(x)}>{subjectName(store, ownerKey(x))}</option>)}
+          </select>
+        </label>
+        <label className="grow">
+          What you did
+          <select value={kind} onChange={(e) => setKind(e.target.value)}>
+            {Object.entries(KINDS).map(([kk, label]) => <option key={kk} value={kk}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      <label>
+        Note (optional)
+        <input type="text" value={note} maxLength={300} placeholder="e.g. read chapter 4, made a summary" onChange={(e) => setNote(e.target.value)} />
+      </label>
+      <button className="primary" style={{ marginTop: '.6rem' }} onClick={() => {
+        update((s) => void logSelf(s, day, mins, key || null, kind, note), { toast: `✓ Added ${fmtDur(mins * 60)} of self study` });
+        setNote('');
+      }}>➕ Add it</button>
+    </details>
+  );
+}
+
+// ---------------- 📚 your own material ----------------
+function MaterialTab() {
+  const { store } = useStore();
+  const mats = materials(store);
+  return (
+    <>
+      <AddMaterial open={!mats.length} />
+      {mats.map((c) => <MaterialBox key={c.id} c={c} />)}
+    </>
+  );
+}
+
+function AddMaterial({ open }: { open: boolean }) {
+  const { update } = useStore();
+  const [title, setTitle] = useState('');
+  const [mtype, setMtype] = useState('book');
+  const [text, setText] = useState('');
+  const [dflt, setDflt] = useState(45);
+  const [perPage, setPerPage] = useState(4);
+  const topics = parseTopics(text, dflt, perPage || null);
+  const add = () => {
+    update((s) => void newMaterial(s, title.trim(), mtype, topics, Date.now()), { toast: `📖 Added ${title.trim()}` });
+    setTitle('');
+    setText('');
+  };
+  return (
+    <details className="card" open={open}>
+      <summary>➕ Add your own material: a book, notes, a question bank or a list of topics</summary>
+      <p className="muted small">
+        One topic per line. Add how long it takes you if you know (45m, 1h 30m, 1:15), or the pages (p. 12-40).
+      </p>
+      <div className="row">
+        <label className="grow">
+          Name
+          <input type="text" value={title} maxLength={120} placeholder="e.g. NCERT Physics Part 1" onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        <label>
+          Type
+          <select value={mtype} onChange={(e) => { setMtype(e.target.value); setPerPage(e.target.value === 'book' ? 4 : 0); }}>
+            {Object.entries(MATERIAL_TYPES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      <label>
+        Topics, one per line
+        <textarea value={text} placeholder={EXAMPLE} rows={6} onChange={(e) => setText(e.target.value)} />
+      </label>
+      <div className="row">
+        <label className="grow">
+          Minutes for a topic without a time
+          <input type="number" min={5} max={600} step={5} value={dflt} onChange={(e) => setDflt(Math.max(5, Math.min(600, +e.target.value || 45)))} />
+        </label>
+        <label className="grow">
+          Minutes per page (for lines with pages)
+          <input type="number" min={0} max={30} step={0.5} value={perPage} onChange={(e) => setPerPage(Math.max(0, Math.min(30, +e.target.value || 0)))} />
+        </label>
+      </div>
+      {topics.length > 0 && (
+        <div className="small" style={{ margin: '.6rem 0' }}>
+          <div className="muted">{topics.length} topic{topics.length > 1 ? 's' : ''} · about {fmtDur(topics.reduce((a, t) => a + t.min, 0) * 60)} in all</div>
+          <table className="topics">
+            <tbody>
+              {topics.slice(0, 50).map((t, i) => <tr key={i}><td>{t.title}</td><td>{t.min} min</td><td>{t.pages}</td></tr>)}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <button className="primary" disabled={!title.trim() || !topics.length} onClick={add}>➕ Add it</button>
+    </details>
+  );
+}
+
+function MaterialBox({ c }: { c: Course }) {
+  const { store, update } = useStore();
+  const vids = courseVideos(store, c);
+  const pr = progress(store, c);
+  const left = vids.reduce((a, v) => a + (v.done['0'] ? 0 : Math.max(0, partLen(v, parts(store, v)[0]) - reachOf(v, parts(store, v)[0]))), 0);
+  const nxt = nextTopic(store, c);
+  const busy = !!running(store);
+  const [showTopics, setShowTopics] = useState(false);
+  const [editing, setEditing] = useState(false);
+  return (
+    <div className="card">
+      <div className="row">
+        <div className="grow">
+          <b>{(MATERIAL_TYPES[c.type] || '📖').slice(0, 2)} {c.title}</b>
+          <div className="muted small">{pr.done}/{pr.total} topics · {fmtDur(left)} left</div>
+        </div>
+        {nxt && !busy && (
+          <button className="primary" title={nxt.title} onClick={() => update((s) => void startSelf(s, ownerKey(c), 'read', today(s), { vid: nxt.id }), { toast: '⏱ Timer on. Good luck!' })}>
+            ⏱ Study next
+          </button>
+        )}
+      </div>
+      <div className="bar" style={{ margin: '.5rem 0' }}><i style={{ width: `${pr.total ? (pr.done / pr.total) * 100 : 0}%` }} /></div>
+      <div className="row small">
+        <button className="link" onClick={() => setShowTopics(!showTopics)}>{showTopics ? 'Hide topics' : 'Topics'}</button>
+        <button className="link" onClick={() => setEditing(!editing)}>{editing ? 'Close editing' : '✏️ Edit'}</button>
+      </div>
+      {showTopics && vids.map((v) => <TopicRowView key={v.id} c={c} v={v} busy={busy} />)}
+      {editing && <EditMaterial c={c} vids={vids} onDone={() => setEditing(false)} />}
+    </div>
+  );
+}
+
+function TopicRowView({ c, v, busy }: { c: Course; v: Video; busy: boolean }) {
+  const { store, update } = useStore();
+  const p = parts(store, v)[0];
+  const done = !!v.done['0'];
+  const part = reachOf(v, p);
+  const [notes, setNotes] = useState(false);
+  const [text, setText] = useState(v.notes?.['0'] || '');
+  return (
+    <div className="topic">
+      <div className="row">
+        <button className={`tick${done ? ' on' : ''}`} aria-label={done ? 'Not done after all' : 'Mark done'}
+          onClick={() => update((s) => setDone(s, v, p, !done, today(s)), { toast: done ? 'Unticked' : `✓ ${v.title}` })}>
+          {done ? '✓' : ''}
+        </button>
+        <div className="grow">
+          <span className={done ? 'muted' : ''} style={done ? { textDecoration: 'line-through' } : undefined}>{v.title}</span>
+          <div className="muted small">
+            {fmtDur(v.duration || 0)}{v.pages ? ` · ${v.pages}` : ''}{part && !done ? ` · ${Math.round((100 * part) / Math.max(1, partLen(v, p)))}% done` : ''}
+            {v.notes?.['0'] ? ' · 📝' : ''}
+          </div>
+        </div>
+        {!done && !busy && (
+          <button title="Study it now (timer)" onClick={() => update((s) => void startSelf(s, ownerKey(c), 'read', today(s), { vid: v.id }), { toast: '⏱ Timer on. Good luck!' })}>⏱</button>
+        )}
+        <button title="Notes" onClick={() => setNotes(!notes)}>📝</button>
+      </div>
+      {notes && (
+        <textarea value={text} placeholder="Your notes, saved as you type." onChange={(e) => {
+          const t = e.target.value;
+          setText(t);
+          update(() => {
+            if (t.trim()) v.notes['0'] = t;
+            else delete v.notes['0'];
+          }, { delay: 1500 });
+        }} />
+      )}
+    </div>
+  );
+}
+
+function EditMaterial({ c, vids, onDone }: { c: Course; vids: Video[]; onDone: () => void }) {
+  const { update } = useStore();
+  const [title, setTitle] = useState(c.title);
+  const [mtype, setMtype] = useState(c.type in MATERIAL_TYPES ? c.type : 'topics');
+  const [rows, setRows] = useState<TopicRow[]>(() =>
+    vids.map((v) => ({ id: v.id, title: v.title, min: Math.trunc((v.duration || 0) / 60), pages: v.pages || '', done: !!v.done['0'] })),
+  );
+  const [sure, setSure] = useState(false);
+  const set = (i: number, patch: Partial<TopicRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const save = () => {
+    let res = { added: 0, removed: 0 };
+    update((s: Store) => {
+      const cc = s.courses.find((x) => x.id === c.id);
+      if (!cc) return;
+      cc.title = (title.trim() || cc.title).slice(0, 120);
+      cc.type = mtype;
+      res = updateMaterial(s, cc, rows, Date.now());
+    }, { toast: '💾 Saved' });
+    void res;
+    onDone();
+  };
+  return (
+    <div className="edit">
+      <div className="row">
+        <label className="grow">
+          Name
+          <input type="text" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        <label>
+          Type
+          <select value={mtype} onChange={(e) => setMtype(e.target.value)}>
+            {Object.entries(MATERIAL_TYPES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      <table className="topics edit">
+        <thead><tr><th>✓</th><th>Topic</th><th>Minutes</th><th>Pages</th><th /></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.id || `new${i}`}>
+              <td><input type="checkbox" checked={!!r.done} onChange={(e) => set(i, { done: e.target.checked })} /></td>
+              <td><input type="text" value={r.title} maxLength={200} onChange={(e) => set(i, { title: e.target.value })} /></td>
+              <td><input type="number" min={5} max={600} step={5} value={r.min} onChange={(e) => set(i, { min: +e.target.value || 45 })} /></td>
+              <td><input type="text" value={r.pages || ''} maxLength={40} onChange={(e) => set(i, { pages: e.target.value })} /></td>
+              <td><button className="link" title="Remove this topic" onClick={() => setRows(rows.filter((_, j) => j !== i))}>🗑</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="row" style={{ marginTop: '.5rem' }}>
+        <button onClick={() => setRows([...rows, { id: null, title: '', min: 45, pages: '', done: false }])}>➕ Add a topic</button>
+        <button className="primary" onClick={save}>💾 Save changes</button>
+        <button onClick={onDone}>Cancel</button>
+        <span className="grow" />
+        {!sure ? (
+          <button className="link" onClick={() => setSure(true)}>Delete this material…</button>
+        ) : (
+          <>
+            <span className="small">Delete “{c.title}” and its topics? Your study time stays in your history.</span>
+            <button className="danger" onClick={() => update((s) => removeOwner(s, c), { toast: '🗑 Deleted' })}>Yes, delete it</button>
+            <button onClick={() => setSure(false)}>Keep it</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------- 🗒 log ----------------
+function LogTab() {
+  const { store, update } = useStore();
+  const k = today(store);
+  const recs = selfLog(store, addDays(k, -13));
+  const kinds: Record<string, number> = {};
+  for (let i = 0; i < 7; i++) for (const [kk, secs] of Object.entries<number>(store.stats[addDays(k, -i)]?.sk || {})) kinds[kk] = (kinds[kk] || 0) + (+secs || 0);
+  const week = Object.entries(kinds).filter(([, secs]) => secs >= 60).sort((a, b) => b[1] - a[1]);
+  const [sure, setSure] = useState('');
+  const tz = store.py?.tz || 'Asia/Kolkata';
+  return (
+    <>
+      {week.length > 0 && (
+        <p className="small"><b>Last 7 days:</b> {week.map(([kk, secs]) => `${KINDS[kk] || kk} ${fmtDur(secs)}`).join(' · ')}</p>
+      )}
+      {!recs.length && <div className="card muted">Nothing here yet. Start the ⏱ timer when you study on your own, or add time you already studied.</div>}
+      {recs.map((x) => (
+        <div className="card row" key={x.id}>
+          <div className="grow">
+            <b>{fmtDur(x.elapsed || 0)}</b> · {x.rev ? '🔁 Reviews' : x.prac ? '✍️ Practice' : KINDS[x.kind] || '📖 Self study'}
+            {x.s ? ` · ${subjectName(store, x.s)}` : ''}
+            <div className="muted small">
+              {x.day}
+              {x.start ? ` · ${new Date(x.start * 1000).toLocaleTimeString('en', { timeZone: tz, hour: 'numeric', minute: '2-digit' })}` : ' · added later'}
+              {x.note ? ` · ${x.note}` : ''}
+            </div>
+          </div>
+          {sure !== x.id ? (
+            <button className="link" title="Remove this entry (its time leaves that day)" onClick={() => setSure(x.id)}>🗑</button>
+          ) : (
+            <>
+              <button className="danger" onClick={() => { update((s) => void deleteLog(s, x.id), { toast: '🗑 Removed' }); setSure(''); }}>Remove</button>
+              <button onClick={() => setSure('')}>Keep</button>
+            </>
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
