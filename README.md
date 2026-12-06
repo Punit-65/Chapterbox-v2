@@ -4,13 +4,14 @@ ChapterBox splits long YouTube lectures and playlists into chapter videos, and i
 
 | Page | What it does |
 |---|---|
-| 🏠 Home | Like YPT: today's study time big and ticking, your subjects with ▶ and their time today, today's tasks (the coach's plan + your own to-dos), 🎯 D-days, a ⛶ full-screen focus timer, the 📆 study calendar, the coach's tips |
+| 🏠 Home | Like YPT: today's study time big and ticking, your subjects with ▶ and their time today, today's tasks (the coach's plan + your own to-dos), 🎯 D-days, a ⛶ full-screen focus timer, the 📆 study calendar, the coach's tips, and on Sundays 🗓 your week in review (what you studied, what slipped, what's coming next week) |
 | ▶️ Watch | Like the website: a player that plays one chapter (its own 0:00 → end, auto-plays the next), the lecture's chapters beside it (thumbnails, ✓ done, ⭐ revise, All / To do / Revise), your playlists in the sidebar, ❓ confusing moments (jump back, write what confused you, clear them), keys (Space, ← →, Shift+N/P, F), notes and ratings |
 | 📖 Self study | Study without a video: a timer (with a 🌱 *Just 5 minutes* start), adding time you already studied, your own books, notes, question banks and topic lists (planned by the coach like a course), 💡 ideas for self-study time, 🃏 flashcards, and a log |
-| 🧭 Coach | A 5-step setup (sleep, your week, study time, subjects, check), then today on the clock, the next days, deadlines with your chances to make them, one-click fixes, a 4-week timetable (CSV, Excel, calendar file) |
+| 🧭 Coach | A 5-step setup (sleep, your week, study time, subjects, check), then today on the clock, the next days, deadlines with your chances to make them, one-click fixes, a 4-week timetable (CSV, Excel, calendar file), the 🗓 week review any day |
 | 🤖 Insights | What the four models learned and how sure they are |
 | 📚 Courses | Add a playlist or lecture (with every chapter, or split into parts), the 📥 Grab chapters bookmark, add by hand, import or download a backup |
-| ⚙️ Settings | Where your data lives, time zone, spaced review |
+| 🔎 Search | One box for your chapter names, your notes and your flashcards; ▶ Open jumps to the chapter |
+| ⚙️ Settings | Where your data lives, ⏪ restore an earlier copy (the end of any earlier day: the gist keeps every version; on your laptop one copy a day is kept for 30 days), time zone, spaced review |
 
 ## Run it on your laptop
 
