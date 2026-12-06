@@ -25,7 +25,8 @@ page.on('pageerror', (e) => errors.push(String(e)));
 await page.addInitScript(() => {
   window.YT = { Player: class {
     constructor(el, o) {
-      this.o = o; this.vid = o.videoId; this.t = o.playerVars.start || 0; this.end = o.playerVars.end ?? null;
+      window.__ytVars = o.playerVars;
+      this.o = o; this.vid = o.videoId; this.t = o.playerVars.start || 0; this.end = o.playerVars.end ?? null; this.muted = false;
       this.state = o.playerVars.autoplay && !window.__noPlay ? 1 : 5;
       const f = document.createElement('iframe'); el.replaceWith(f);
       this.iv = setInterval(() => {
@@ -33,16 +34,23 @@ await page.addInitScript(() => {
         this.t += 6;
         if (this.end != null && this.t >= this.end) { this.t = this.end; this.state = 0; o.events?.onStateChange?.({ data: 0 }); }
       }, 100);
+      setTimeout(() => o.events?.onReady?.({ target: this }), 50);
     }
     getPlayerState() { return this.state; }
     getCurrentTime() { return this.t; }
+    getDuration() { return 36000; }
     getVideoUrl() { return 'https://www.youtube.com/watch?v=' + this.vid; }
+    getVideoData() { return { video_id: this.vid }; }
     loadVideoById(x) { this.load(x, 1); }
     cueVideoById(x) { this.load(x, 5); }
     load(x, st) { setTimeout(() => { this.vid = x.videoId; this.t = x.startSeconds || 0; this.end = x.endSeconds ?? null; this.state = window.__noPlay ? 5 : st; }, 1200); }
     pauseVideo() { this.state = 2; }
     seekTo(t) { (window.__seeks ||= []).push(t); this.t = t; }
     playVideo() { if (!window.__noPlay) this.state = 1; }
+    setPlaybackRate(r) { this.rate = r; }
+    isMuted() { return this.muted; }
+    mute() { this.muted = true; }
+    unMute() { this.muted = false; }
     destroy() { clearInterval(this.iv); }
   } };
 });
@@ -71,23 +79,30 @@ ok(await page.locator('.card .btn.primary').count() >= 5, 'home shows 5 subjects
 // open Calculus (no chapters → one "Full video" part per lecture)
 await page.locator('.card', { hasText: 'Calculus 1' }).getByRole('link').first().click();
 await page.waitForURL(/\/watch\?v=/);
-await page.locator('.part').first().waitFor();
-const first = page.locator('.part').first();
-const title = await first.locator('.t').innerText();
-await first.locator('.tick').click();
+await page.locator('.cbl-item').first().waitFor();
+const first = page.locator('.cbl-item').first();
+const title = await first.locator('.cbl-title').innerText();
+await first.locator('.cbl-tick').click();
 await page.waitForTimeout(1500); // saved after 0.8 s
-ok(await first.locator('.tick.on').count() === 1, `ticked “${title}”`);
+ok(await first.locator('.cbl-tick-on').count() === 1, `ticked “${title}”`);
 await page.screenshot({ path: `${shots}/watch.png` });
 await page.reload();
-await page.locator('.part').first().waitFor();
-ok(await page.locator('.part').first().locator('.tick.on').count() === 1, 'still ticked after reload');
+await page.locator('.cbl-item').first().waitFor();
+ok(await page.locator('.cbl-item').first().locator('.cbl-tick-on').count() === 1, 'still ticked after reload');
 
 await page.goto(BASE + '/');
 ok(/[1-9]/.test(await page.locator('.clock').innerText()), 'ticking counted as study time today');
 
-// playing: a chapter that plays to its end is ticked and counted, and the next one starts by itself
+// playing: each chapter plays as its own clip (its own time and bar, YouTube's controls hidden, like the old website);
+// a chapter that plays to its end is ticked and counted, and the next one starts by itself
 await page.goto(BASE + '/watch?v=idv0000000097&p=0');
+await page.locator('.cbp-time').filter({ hasText: '/ 5:00' }).waitFor();
+ok(await page.evaluate(() => document.querySelector('.cbp-slot iframe') !== null && window.__ytVars.controls === 0), "the player is in, without YouTube's own controls");
+ok(/i\.ytimg\.com\/vi\/[^/]+\/mqdefault\.jpg/.test(await page.locator('.cbl-thumb').first().getAttribute('style')), 'chapters show the lecture\'s thumbnail');
+ok((await page.locator('.cbl-item').first().innerText()).includes('Part 1 of'), 'and their part numbers');
 await page.waitForURL(/p=1$/, { timeout: 20000 });
+await page.locator('.cbp-time').filter({ hasText: '/ 25:00' }).waitFor({ timeout: 5000 });
+ok(true, 'the next chapter shows its own length (25 minutes, not the 2½-hour video)');
 await page.waitForTimeout(1500);
 let s = await saved();
 const lec2 = () => s.videos.find((v) => v.id === 'idv0000000097');
@@ -97,7 +112,7 @@ ok((s.stats[day].o['c:PLcs50'] || 0) >= 300, `its 5 minutes counted as studied (
 
 // ⏮ while playing goes back and stays there (the player still reporting the later time must not end it at once)
 await page.waitForTimeout(800);
-await page.getByRole('button', { name: '⏮ Previous' }).click();
+await page.getByRole('button', { name: '⏮ Prev' }).click();
 await page.waitForTimeout(2500);
 ok(/p=0$/.test(page.url()), 'Previous plays the earlier chapter instead of skipping straight past it');
 s = await saved();
@@ -191,7 +206,7 @@ await page.getByRole('button', { name: '▸ Show' }).click();
 // 🃏 flashcards and 🔁 spaced reviews (from here on the pretend player stays paused)
 await page.addInitScript(() => { window.__noPlay = true; });
 await page.goto(BASE + '/watch?v=idv0000000097&p=0');
-await page.locator('.part.on').waitFor();
+await page.locator('.cbl-cur').waitFor();
 // ❓ confusing moments: mark one, say what it was, jump back to it, clear it
 await page.waitForTimeout(1700); // the player has settled on the chapter
 await page.getByRole('button', { name: '❓ Confused' }).click();
@@ -199,7 +214,7 @@ await page.getByText(/❓ Marked 0:00/).waitFor();
 await page.getByText('❓ Confusing moments in this chapter (1)').waitFor();
 await page.getByRole('button', { name: '❓ Confused' }).click();
 await page.getByText('❓ Already marked here').waitFor();
-ok((await page.locator('.part.on .t').innerText()).includes('❓'), 'marked: the chapter shows ❓ in the list');
+ok((await page.locator('.cbl-cur .cbl-meta').innerText()).includes('❓'), 'marked: the chapter shows ❓ in the list');
 await page.getByLabel('What was confusing?').fill('Why start with Scratch?');
 await page.keyboard.press('Enter');
 await page.getByText('📝 Saved').waitFor();
@@ -212,10 +227,10 @@ await page.waitForTimeout(1500);
 s = await saved();
 const dq = lec2().doubts;
 ok(dq.length === 1 && dq[0].note === 'Why start with Scratch?' && dq[0].t === 0 && dq[0].ok > 0 && /^q[0-9a-z]+$/.test(dq[0].id), 'saved like the website saves them');
-ok(!(await page.locator('.part.on .t').innerText()).includes('❓') && (await page.getByText('❓ Confusing moments in this chapter (1)').count()) === 0, 'cleared');
+ok(!(await page.locator('.cbl-cur .cbl-meta').innerText()).includes('❓') && (await page.getByText('❓ Confusing moments in this chapter (1)').count()) === 0, 'cleared');
 await page.getByText('❓ Confusing moments in this chapter').click(); // folded once nothing is open
 await page.getByRole('button', { name: 'Delete this mark' }).click();
-await page.getByText("Press ❓ Confused under the video").waitFor();
+await page.getByText('Press ❓ under the video').waitFor();
 await page.getByRole('button', { name: '😵 Hard' }).click(); // done already: it comes back for a review tomorrow
 await page.getByRole('button', { name: '☆ Revise' }).click();
 await page.getByRole('button', { name: '★ Revise' }).waitFor();
@@ -291,8 +306,8 @@ ok(await page.getByText('🃏 Flashcard · What does CS50 teach?').count() === 1
 await page.screenshot({ path: `${shots}/search.png`, fullPage: true });
 await page.locator('.result', { hasText: '📝 Note' }).getByRole('link', { name: '▶ Open' }).click();
 await page.waitForURL(/\/watch\?v=idv0000000097&p=0/);
-await page.locator('.part.on').waitFor();
-ok((await page.locator('.part.on .t').innerText()).startsWith('Introduction'), 'opening a result goes to its chapter');
+await page.locator('.cbl-cur').waitFor();
+ok((await page.locator('.cbl-cur .cbl-title').innerText()).startsWith('Introduction'), 'opening a result goes to its chapter');
 await page.goBack();
 await page.waitForURL(/\/search\?q=CS50/);
 ok(await page.getByLabel('Search').inputValue() === 'CS50 teach', 'back from a result keeps the search');
@@ -302,10 +317,25 @@ await page.goto(BASE + '/friends');
 await page.getByText('Study with friends, like YPT').waitFor();
 ok(await page.getByText("It needs this site's Supabase settings").count() === 1, 'Friends says what it needs');
 
+// a wide screen: your playlists and their lectures on the left, like the old website
+await page.setViewportSize({ width: 1440, height: 900 });
+await page.goto(BASE + '/watch?v=idv0000000097&p=0&play=0');
+await page.locator('.cbv-lec.cbv-cur').waitFor();
+ok((await page.locator('.cbv-lec.cbv-cur').innerText()).includes('chapters'), 'the lecture list shows the playing lecture');
+await page.screenshot({ path: `${shots}/watch-wide.png` });
+const lecs = page.locator('.cbv-gcur .cbv-lec');
+ok(await lecs.nth(2).evaluate((e) => e.classList.contains('cbv-cur')), 'Lecture 2 is the third in its course');
+await lecs.nth(0).click();
+await page.waitForURL((u) => !u.href.includes('idv0000000097'));
+ok(await lecs.nth(0).evaluate((e) => e.classList.contains('cbv-cur')), 'a lecture picked in the list opens');
+await page.getByRole('button', { name: 'Next lecture ⏭' }).click();
+await page.waitForTimeout(300);
+ok(await lecs.nth(1).evaluate((e) => e.classList.contains('cbv-cur')), 'Next lecture ⏭ opens the next one');
+
 // phone size
 await page.setViewportSize({ width: 390, height: 800 });
 await page.goto(BASE + '/watch');
-await page.locator('.part').first().waitFor();
+await page.locator('.cbl-item').first().waitFor();
 await page.screenshot({ path: `${shots}/phone-watch.png`, fullPage: true });
 await page.goto(BASE + '/study?tab=cards');
 await page.getByRole('button', { name: /Practise all/ }).click();
