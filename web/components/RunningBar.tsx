@@ -1,8 +1,10 @@
 'use client';
-// ⏱ What you're studying right now, on every page: a live clock, ✓ Done (then a short form) and ✕ Cancel.
-import { useEffect, useState } from 'react';
-import { fmt, today } from '@/lib/model';
-import { finishRun, cancelRun, KINDS, running, runWhat, subjectName } from '@/lib/selfstudy';
+// ⏱ What you're studying right now, on every page: a live clock, ✓ Done (then a short form), ⛶ Focus (a full-screen timer,
+// like YPT's) and ✕ Cancel.
+import { useEffect, useRef, useState } from 'react';
+import { hms } from '@/lib/home';
+import { fmt, studied, today } from '@/lib/model';
+import { finishRun, cancelRun, KINDS, running, runWhat, subjectName, type Run } from '@/lib/selfstudy';
 import { useStore } from './StoreProvider';
 
 export default function RunningBar() {
@@ -11,6 +13,7 @@ export default function RunningBar() {
   const [, tick] = useState(0);
   const [finishing, setFinishing] = useState(false);
   const [sure, setSure] = useState(false);
+  const [focus, setFocus] = useState(false);
   useEffect(() => {
     if (!run) return;
     const t = setInterval(() => tick((n) => n + 1), 1000);
@@ -36,9 +39,11 @@ export default function RunningBar() {
       {!finishing && !sure && (
         <div className="row">
           <button className="primary" onClick={() => setFinishing(true)}>✓ Done</button>
+          <button onClick={() => setFocus(true)} title="A full-screen timer, like YPT's">⛶ Focus</button>
           <button onClick={() => setSure(true)}>✕ Cancel</button>
         </div>
       )}
+      {focus && <Focus run={run} onStop={() => { setFocus(false); setSure(false); setFinishing(true); }} onExit={() => setFocus(false)} />}
       {sure && (
         <div className="row small">
           Throw this timer away (nothing is counted)?
@@ -47,6 +52,60 @@ export default function RunningBar() {
         </div>
       )}
       {finishing && <FinishBox mins={Math.max(1, Math.round(secs / 60))} onClose={() => setFinishing(false)} />}
+    </div>
+  );
+}
+
+/** ⛶ The timer on the whole screen (true full screen where the browser allows it), and the screen kept on. */
+function Focus({ run, onStop, onExit }: { run: Run; onStop: () => void; onExit: () => void }) {
+  const { store } = useStore();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    let lock: { release: () => Promise<void> } | null = null, was = false, gone = false;
+    try {
+      if (el?.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().then(() => void (was = true), () => {});
+    } catch {
+      /* the overlay covers the page anyway */
+    }
+    try {
+      (navigator as Navigator & { wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> } }).wakeLock
+        ?.request('screen').then((l) => (gone ? void l.release().catch(() => {}) : void (lock = l)), () => {});
+    } catch {
+      /* no wake lock here */
+    }
+    const fs = () => {
+      if (was && !document.fullscreenElement) onExit(); // Esc left full screen: leave focus too
+    };
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onExit();
+    document.addEventListener('fullscreenchange', fs);
+    document.addEventListener('keydown', key);
+    return () => {
+      gone = true;
+      document.removeEventListener('fullscreenchange', fs);
+      document.removeEventListener('keydown', key);
+      if (document.fullscreenElement === el) document.exitFullscreen().catch(() => {});
+      lock?.release().catch(() => {});
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const secs = Math.max(0, Date.now() / 1000 - run.start);
+  const goal = run.goal || 0;
+  const k = today(store);
+  return (
+    <div className="focus" ref={box} role="dialog" aria-label="Focus timer">
+      <div className="fsub">{run.s ? subjectName(store, run.s) : '📖 Self study'}</div>
+      <div className="fwhat">{runWhat(store, run)}</div>
+      <div className="ftime">{hms(secs)}</div>
+      <div className="ftotal">Today {hms(studied(store.stats[k]) + secs)}</div>
+      {goal > 0 && (
+        <div className="fseed">
+          {secs >= goal ? '🌱 Done! Stop here or keep going: both count.' : `🌱 ${Math.max(1, Math.ceil((goal - secs) / 60))} min to go, that's all you promised.`}
+        </div>
+      )}
+      <div className="row" style={{ justifyContent: 'center', marginTop: '1.6rem' }}>
+        <button className="primary" onClick={onStop}>■ Stop</button>
+        <button onClick={onExit}>Exit focus</button>
+      </div>
     </div>
   );
 }

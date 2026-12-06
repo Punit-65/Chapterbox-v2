@@ -33,7 +33,9 @@ Choices (guesses are marked):
   against a pretend Supabase (`e2e/cloud.mjs`). Sharing starts only when you press 👥 Start. Found on the way and fixed
   in both apps: your numbers went up as an "insert or update" without your name, which Postgres refuses even when your
   row is there (it checks required fields first), so they now go up as an update of your row
-- ❓ confusing moments, Home's to-dos and 🎯 D-days, ⛶ focus timer, 📆 study calendar
+- ✅ ❓ confusing moments on Watch, and on Home: today's tasks (your own to-dos), 🎯 D-days, the 📆 study calendar and
+  your daily goal, plus the ⛶ focus timer (checked against the Streamlit app in `tests/home.test.ts`). The coach's
+  planned sessions in today's tasks come with 🧭 Coach in phase 3
 
 ## Phase 3: the planner and the models
 - 🧭 Coach: the 5-step setup and the planner (`chapterbox/coach/`, about 1,000 lines of Python to port with its tests)

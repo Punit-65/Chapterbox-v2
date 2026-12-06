@@ -41,6 +41,8 @@ await page.addInitScript(() => {
     cueVideoById(x) { this.load(x, 5); }
     load(x, st) { setTimeout(() => { this.vid = x.videoId; this.t = x.startSeconds || 0; this.end = x.endSeconds ?? null; this.state = window.__noPlay ? 5 : st; }, 1200); }
     pauseVideo() { this.state = 2; }
+    seekTo(t) { (window.__seeks ||= []).push(t); this.t = t; }
+    playVideo() { if (!window.__noPlay) this.state = 1; }
     destroy() { clearInterval(this.iv); }
   } };
 });
@@ -126,7 +128,17 @@ await page.getByRole('button', { name: 'Topics' }).click();
 await page.screenshot({ path: `${shots}/study-material.png`, fullPage: true });
 await page.goto(BASE + '/');
 ok(await page.locator('.runbar').count() === 1, 'the running timer shows on Home too');
-await page.getByRole('button', { name: '✓ Done' }).click();
+await page.getByRole('button', { name: '⛶ Focus' }).click();
+await page.locator('.focus').waitFor();
+ok(/^\d\d:\d\d:\d\d$/.test(await page.locator('.focus .ftime').innerText()) && (await page.locator('.focus').innerText()).includes('Units'),
+  '⛶ focus: the timer on the whole screen');
+await page.screenshot({ path: `${shots}/focus.png` });
+await page.keyboard.press('Escape');
+await page.locator('.focus').waitFor({ state: 'detached' });
+await page.getByRole('button', { name: '⛶ Focus' }).click();
+await page.getByRole('button', { name: '■ Stop' }).click();
+await page.getByText('✓ Nice work! What did you do?').waitFor();
+ok(await page.locator('.focus').count() === 0, 'Esc leaves focus, and ■ Stop asks what you did');
 await page.getByRole('spinbutton').first().fill('25');
 await page.getByRole('button', { name: '💾 Save' }).click();
 await page.waitForTimeout(1500);
@@ -141,11 +153,69 @@ await page.getByText('25m').first().waitFor();
 ok(true, 'the log shows it');
 await page.screenshot({ path: `${shots}/study-log.png`, fullPage: true });
 
+// 🏠 Home: 🎯 a D-day, today's tasks, the daily goal and the 📆 study calendar
+const plusDays = (k, n) => new Date(Date.parse(k + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+await page.goto(BASE + '/');
+await page.getByTitle('Add a D-day: an exam or a goal date to count down to').click();
+await page.getByLabel('D-day name').fill('Finals');
+await page.getByLabel('D-day date').fill(plusDays(day, 30));
+await page.getByRole('button', { name: 'Add D-day' }).click();
+await page.getByText('🎯 D-30 · Finals').waitFor();
+ok((await page.locator('.dd').first().innerText()).includes('D-30'), '🎯 a D-day counts down');
+await page.getByLabel('New task').fill('Revise   pointers');
+await page.getByLabel('Subject').selectOption({ label: 'CS50x 2026' });
+await page.getByRole('button', { name: 'Add', exact: true }).click();
+await page.locator('.task', { hasText: 'Revise pointers' }).waitFor();
+ok(await page.getByText('0/1 done').count() === 1 && (await page.locator('.task').first().innerText()).includes('CS50x 2026'), "a task for today, for a subject");
+await page.getByRole('button', { name: 'Done: Revise pointers' }).click();
+await page.getByText('1/1 done').waitFor();
+await page.waitForTimeout(1500);
+s = await saved();
+ok(s.py.todos[0].done === true && s.py.todos[0].doneOn === day && s.py.ddays[0].t === 'Finals', 'ticked, and both are saved');
+ok(/% of today's|Goal reached/.test(await page.locator('.todaybox').innerText()), "today's time against the daily goal");
+await page.locator('.cal .day.today').waitFor();
+const cells = await page.locator('.cal .day').count();
+ok(cells >= 28 && cells <= 31 && (await page.locator('.cal .day.today').innerText()).includes(String(+day.slice(8))), 'the 📆 calendar shows this month, today marked');
+await page.screenshot({ path: `${shots}/home-board.png`, fullPage: true });
+const month = await page.locator('.cal .calnav b').innerText();
+await page.getByRole('button', { name: 'Month before' }).click();
+await page.getByRole('button', { name: 'This month' }).click();
+ok((await page.locator('.cal .calnav b').innerText()) === month, 'back a month and back again');
+await page.getByRole('button', { name: '▾ Hide' }).click();
+await page.getByRole('button', { name: '▸ Show' }).waitFor();
+await page.waitForTimeout(1500);
+s = await saved();
+ok(s.settings.hmOpen === false && (await page.locator('.cal .day').count()) === 0, 'the calendar folds away, and stays folded');
+await page.getByRole('button', { name: '▸ Show' }).click();
+
 // 🃏 flashcards and 🔁 spaced reviews (from here on the pretend player stays paused)
 await page.addInitScript(() => { window.__noPlay = true; });
-const plusDays = (k, n) => new Date(Date.parse(k + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 await page.goto(BASE + '/watch?v=idv0000000097&p=0');
 await page.locator('.part.on').waitFor();
+// ❓ confusing moments: mark one, say what it was, jump back to it, clear it
+await page.waitForTimeout(1700); // the player has settled on the chapter
+await page.getByRole('button', { name: '❓ Confused' }).click();
+await page.getByText(/❓ Marked 0:00/).waitFor();
+await page.getByText('❓ Confusing moments in this chapter (1)').waitFor();
+await page.getByRole('button', { name: '❓ Confused' }).click();
+await page.getByText('❓ Already marked here').waitFor();
+ok((await page.locator('.part.on .t').innerText()).includes('❓'), 'marked: the chapter shows ❓ in the list');
+await page.getByLabel('What was confusing?').fill('Why start with Scratch?');
+await page.keyboard.press('Enter');
+await page.getByText('📝 Saved').waitFor();
+await page.screenshot({ path: `${shots}/watch-doubt.png`, fullPage: true });
+await page.getByRole('button', { name: '⏱ 0:00' }).click();
+ok((await page.evaluate(() => window.__seeks)).at(-1) === 0, 'and jumps back to it (5 s early, never before the chapter)');
+await page.getByTitle('It makes sense now: clear it').click();
+await page.getByText('✓ Cleared. Nice!').waitFor();
+await page.waitForTimeout(1500);
+s = await saved();
+const dq = lec2().doubts;
+ok(dq.length === 1 && dq[0].note === 'Why start with Scratch?' && dq[0].t === 0 && dq[0].ok > 0 && /^q[0-9a-z]+$/.test(dq[0].id), 'saved like the website saves them');
+ok(!(await page.locator('.part.on .t').innerText()).includes('❓') && (await page.getByText('❓ Confusing moments in this chapter (1)').count()) === 0, 'cleared');
+await page.getByText('❓ Confusing moments in this chapter').click(); // folded once nothing is open
+await page.getByRole('button', { name: 'Delete this mark' }).click();
+await page.getByText("Press ❓ Confused under the video").waitFor();
 await page.getByRole('button', { name: '😵 Hard' }).click(); // done already: it comes back for a review tomorrow
 await page.getByRole('button', { name: '☆ Revise' }).click();
 await page.getByRole('button', { name: '★ Revise' }).waitFor();
@@ -244,6 +314,10 @@ await page.screenshot({ path: `${shots}/phone-review.png`, fullPage: true });
 await page.goto(BASE + '/search?q=week%202');
 await page.locator('.result').first().waitFor();
 await page.screenshot({ path: `${shots}/phone-search.png` });
+await page.goto(BASE + '/');
+await page.locator('.cal .day.today').waitFor();
+await page.screenshot({ path: `${shots}/phone-home.png`, fullPage: true });
+ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Home fits on a phone');
 ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the menu fits on a phone');
 
 ok(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));

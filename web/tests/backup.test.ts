@@ -43,6 +43,17 @@ describe('backups', () => {
     expect(s.cards.map((c: { id: string; due?: string }) => [c.id, c.due])).toEqual([['k1', '2026-12-09'], ['k2', undefined]]);
     expect('stars' in s.videos[1]).toBe(false); // nothing added where neither side had any
   });
+  it('importing again keeps your confusing moments, and adds the backup’s new ones', () => {
+    const s = emptyStore();
+    mergeBackup(s, JSON.parse(raw));
+    const v = s.videos[0];
+    v.doubts = [{ id: 'q1', t: 10, note: 'mine, cleared', ok: 5 }, { t: 20 }];
+    const again = JSON.parse(raw);
+    again.videos[0].doubts = [{ id: 'q1', t: 10, note: 'older' }, { t: 20, note: 'old app' }, { id: 'q2', t: 30 }, { t: 40 }];
+    mergeBackup(s, again);
+    expect(s.videos[0].doubts).toEqual([{ id: 'q1', t: 10, note: 'mine, cleared', ok: 5 }, { t: 20 }, { id: 'q2', t: 30 }, { t: 40 }]);
+    expect('doubts' in s.videos[1]).toBe(JSON.parse(raw).videos[1].doubts !== undefined);
+  });
   it('refuses something that is not a backup', () => {
     expect(() => mergeBackup(emptyStore(), { hello: 1 })).toThrow("isn't a ChapterBox backup");
   });
