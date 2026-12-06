@@ -62,6 +62,7 @@ def old_home():
 if gate():
     S.store()
     S.catch_up()
+    S.social()                       # 👥 stay logged in to your study groups (if the app has them)
     courses.receive_grab()
     pages = {
         'home': st.Page(home.page, title='Home', icon='🏠', default=True),          # at the main address (/)

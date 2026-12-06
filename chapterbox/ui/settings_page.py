@@ -59,9 +59,9 @@ def page():
             S.save('Time zone saved')
             st.rerun()
     with st.container(border=True):
-        fr = (s.get('py') or {}).get('friends') or {}
-        st.markdown('**👥 Study with friends** · ' + ('on: your friends see your study time today' if fr.get('on') else 'off') +
-                    '. Turn it on, add friends or stop sharing on the 👥 Friends page.')
+        on = bool(((s.get('py') or {}).get('account') or {}).get('rt'))
+        st.markdown('**👥 Friends** · ' + ('logged in: people in your groups see your study time' if on else 'not logged in') +
+                    '. Log in, make or join groups and log out on the 👥 Friends page.')
         if st.button('Open 👥 Friends') and 'friends' in (st.session_state.get('pages') or {}):
             st.switch_page(st.session_state.pages['friends'])
     with st.container(border=True):

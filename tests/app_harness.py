@@ -6,6 +6,7 @@ from chapterbox.ui import state as S
 
 S.store()
 S.catch_up()
+S.social()
 courses.receive_grab()
 want = st.session_state.get('_page', 'home')
 funcs = {'home': home.page, 'watch': watch.page, 'self': self_study.page, 'coach': coach_page.page, 'insights': insights.page, 'courses': courses.page, 'search': search_page.page,
