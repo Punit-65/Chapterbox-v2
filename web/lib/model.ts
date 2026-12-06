@@ -3,6 +3,7 @@
 // know are kept untouched. Ported from chapterbox/model.py.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { pyMod, pySum, roundHalfEven } from './py';
 export type Chapter = { start: number; title: string };
 export type Video = {
   id: string;
@@ -91,6 +92,11 @@ export function addDays(k: string, n: number): string {
   const t = new Date(Date.UTC(y, m - 1, d + n));
   return dayKey(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
 }
+/** Days from a to b. */
+export const dayDiff = (a: string, b: string) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "6 Dec" */
+export const fmtDay = (k: string) => `${+k.slice(8, 10)} ${MONTHS[+k.slice(5, 7) - 1]}`;
 /** Day of the week like JavaScript: Sunday 0 … Saturday 6. */
 export const dow = (k: string) => {
   const [y, m, d] = k.split('-').map(Number);
@@ -98,28 +104,68 @@ export const dow = (k: string) => {
 };
 
 const bedMin = (x: number) => {
-  x = Math.trunc(x) % 1440;
+  x = pyMod(Math.trunc(x), 1440);
   return x < 720 ? x + 1440 : x;
 };
 
-/** Today's study date. Like the Python app: if your study hours (or your bedtime) run past midnight, the small hours
- *  still belong to the day before. */
-export function today(s: Store, now = new Date()): string {
+export type Sleep = { wake: number[]; bed: number[]; ready: number; wind: number };
+/** Your sleep schedule: for each weekday (Sun 0 … Sat 6) when you wake up that morning and go to bed that night (a
+ *  bedtime after midnight is more than 1440), plus time kept free after waking ('ready') and before bed ('wind').
+ *  null when it isn't set. */
+export function sleepOf(s: Store): Sleep | null {
+  const sl = s.settings?.sleep || {};
+  if (!sl.on) return null;
+  const seven = (v: any, dflt: number) => {
+    const lst: any[] = typeof v === 'number' || typeof v === 'boolean' ? Array(7).fill(v) : Array.isArray(v) ? v : [];
+    const out = lst.slice(0, 7).filter((x) => typeof x === 'number' || typeof x === 'boolean').map((x) => Math.trunc(+x));
+    while (out.length < 7) out.push(dflt);
+    return out;
+  };
+  const clamp = (x: any, lo: number, hi: number) => {
+    const n = Math.trunc(Number(x));
+    return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : 30;
+  };
+  return {
+    wake: seven(sl.wake, 390).map((x) => pyMod(x, 1440)), bed: seven(sl.bed, 1380).map(bedMin),
+    ready: clamp(sl.ready ?? 30, 0, 180), wind: clamp(sl.wind ?? 30, 0, 180),
+  };
+}
+/** The hours study can happen on weekday d: from waking up (plus getting ready) to bedtime (minus winding down).
+ *  The end can be past midnight (more than 1440). */
+export function awakeWindow(s: Store, d: number): [number, number] | null {
+  const sl = sleepOf(s);
+  if (!sl) return null;
+  const a = sl.wake[d] + sl.ready;
+  return [a, Math.max(a + 30, sl.bed[d] - sl.wind)];
+}
+/** Hours of sleep in the night after weekday d. */
+export const sleepHours = (sl: Sleep, d: number) => (sl.wake[(d + 1) % 7] + 1440 - sl.bed[d]) / 60;
+
+/** [today's study date, minutes since that date's midnight]. If your study hours (or your bedtime) run past midnight,
+ *  the small hours still belong to the day before, like on the website and in the Python app. */
+export function studyClock(s: Store, now = new Date()): [string, number] {
   const n = localNow(tzOf(s), now);
-  let k = dayKey(n.y, n.m, n.d);
-  const sl = s.settings?.sleep;
-  if (sl?.on) {
-    const beds = Array.isArray(sl.bed) ? sl.bed : Array(7).fill(typeof sl.bed === 'number' ? sl.bed : 1380);
-    const yb = bedMin(beds[dow(addDays(k, -1))] ?? 1380);
-    if (yb > 1440 && n.min < yb - 1440) k = addDays(k, -1);
-    return k;
+  let k = dayKey(n.y, n.m, n.d), m = n.min;
+  const sl = sleepOf(s);
+  if (sl) {
+    const yb = sl.bed[dow(addDays(k, -1))];
+    if (yb > 1440 && m < yb - 1440) {
+      k = addDays(k, -1);
+      m += 1440;
+    }
+    return [k, m];
   }
   const cal = s.settings?.cal || {};
   const frm = cal.from ?? 360, to = cal.to ?? 1320;
   const shift = to && to < frm ? Math.min(to, 480) : 0;
-  if (shift && n.min < shift) k = addDays(k, -1);
-  return k;
+  if (shift && m < shift) {
+    k = addDays(k, -1);
+    m += 1440;
+  }
+  return [k, m];
 }
+/** Today's study date (see studyClock). */
+export const today = (s: Store, now = new Date()): string => studyClock(s, now)[0];
 
 // ---------------- formatting ----------------
 export function fmt(sec: number): string {
@@ -132,6 +178,18 @@ export function fmtDur(sec: number): string {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
   return h ? `${h}h ${m}m` : `${m}m`;
 }
+/** 45 min, 1h 30m */
+export function fmtMin(m: number): string {
+  m = Math.trunc(roundHalfEven(m || 0));
+  return m >= 60 ? fmtDur(m * 60) : `${m} min`;
+}
+/** 7:05 AM (minutes after midnight; past 1440 is the next morning). */
+export function fmtClock(m: number): string {
+  const h = pyMod(Math.floor(m / 60), 24);
+  return `${((h + 11) % 12) + 1}:${pad(pyMod(m, 60))} ${h < 12 ? 'AM' : 'PM'}`;
+}
+export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']; // like JavaScript's getDay(): Sunday is 0
+export const WEEK = [1, 2, 3, 4, 5, 6, 0]; // Monday first on screen
 /** A chapter's key as JavaScript writes it (754 → "754"). */
 export const ckey = (start: number) => String(start);
 
@@ -193,6 +251,42 @@ export function parts(s: Store, v: Video): Part[] {
 export const partName = (v: Video, p: Part) => (p.key === '0' && !v.chapters?.length) || p.key === 'w' ? v.title : p.title;
 export const partLen = (v: Video, p: Part) => (p.len != null ? p.len : Math.max(0, (v.duration || 0) - p.start));
 export const reachOf = (v: Video, p: Part) => Math.min(partLen(v, p) || Infinity, Math.max(0, +(v.reach?.[p.key] ?? 0) || 0));
+
+export const findVideo = (s: Store, id: string): Video | null => s.videos.find((v) => v.id === id) ?? null;
+export const findPart = (s: Store, v: Video, key: string): Part | null => parts(s, v).find((p) => String(p.key) === String(key)) ?? null;
+/** Real chapter markers (they stay whole in plans). */
+export const isMarked = (s: Store, v: Video) => !!v.chapters?.length && !isWhole(s, v);
+/** A part's title in a list of its subject: "3. Pointers" in a lecture with chapters, else the lecture's title. */
+export const partTitle = (s: Store, o: Owner, v: Video, p: Part) =>
+  parts(s, v).length > 1 ? `${p.idx + 1}. ${p.title}` : isCourse(o) ? v.title : p.title;
+/** Which lecture of its playlist a video is (1, 2, …), 0 for a single video. */
+export function lectureNum(s: Store, v: Video): number {
+  const c = courseOf(s, v);
+  if (!c) return 0;
+  return courseVideos(s, c).indexOf(v) + 1;
+}
+
+/** A part still to study: from where you got to (seconds into the part), how long is left, whether its length is only
+ *  a guess (est), and whether it must stay whole (atomic: a real chapter). li: its lecture's place in the subject. */
+export type Item = { v: Video; c: Part; li: number; from: number; len: number; est: boolean; atomic: boolean };
+export function remainingItems(s: Store, o: Owner): Item[] {
+  const out: Item[] = [];
+  ownerVideos(s, o).forEach((v, li) => {
+    const atomic = isMarked(s, v);
+    for (const c of parts(s, v)) {
+      if (v.done?.[c.key]) continue;
+      const length = partLen(v, c);
+      if (!length) {
+        out.push({ v, c, li, from: 0, len: 1800, est: true, atomic });
+        continue;
+      }
+      const frm = Math.floor(reachOf(v, c));
+      if (length - frm < 20) continue;
+      out.push({ v, c, li, from: frm, len: length - frm, est: false, atomic });
+    }
+  });
+  return out;
+}
 
 export function progress(s: Store, o: Owner): { done: number; total: number; secsDone: number; secsTotal: number } {
   let done = 0, total = 0, secsDone = 0, secsTotal = 0;
@@ -356,6 +450,43 @@ export function ruleDifficulty(s: Store, o: Owner, useRatings = true): Record<st
     }
     out[`${v.id}:${p.key}`] = Math.max(1, Math.min(5, sc));
   });
+  return out;
+}
+// Python's \d and \s match digits and spaces in every script; JavaScript's only the ASCII ones
+const D = '\\p{Nd}', S = '[\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]';
+const NUMBERED_TITLE = new RegExp(
+  `(?<!${WORD})(?:lecture|lec|part|chapter|ch|day|class|session|module|unit|episode|ep|video|lesson|week|l)${S}*[-#.:]?${S}*${D}+|` +
+    `(?<!${WORD})${D}+\\.${D}+(?!${WORD})|^${S}*${D}+${S}*[.:)\\-]`,
+  'iu',
+);
+/** Does a playlist go in order (most titles are numbered: "Lecture 3", "2.1", "4) …")? */
+export function sequential(s: Store, o: Owner): boolean {
+  const vids = ownerVideos(s, o);
+  if (vids.length < 3) return true;
+  return vids.filter((v) => NUMBERED_TITLE.test(v.title)).length / vids.length >= 0.5;
+}
+
+/** The order to study a subject's parts in: the course's own order, easiest first ('easy'), or 'smart' (ideas first,
+ *  then practice from easy to hard; a playlist that isn't numbered goes from its easiest lectures to its hardest). */
+export function orderItems(s: Store, o: Owner, items: Item[], mode: string, diff: (v: Video, c: Part) => number): Item[] {
+  if (mode === 'course' || items.length < 2) return items;
+  const pos = new Map(items.map((x, i) => [x, i] as [Item, number]));
+  const sc = (x: Item) => diff(x.v, x.c);
+  const byScore = (a: Item, b: Item) => sc(a) - sc(b) || pos.get(a)! - pos.get(b)!;
+  if (mode === 'easy') return [...items].sort(byScore);
+  const groups: { li: number; items: Item[] }[] = [];
+  for (const x of items) {
+    const g = groups[groups.length - 1];
+    if (g && g.li === x.li) g.items.push(x);
+    else groups.push({ li: x.li, items: [x] });
+  }
+  if (!sequential(s, o)) {
+    const mean = (g: { items: Item[] }) => pySum(g.items.map(sc)) / g.items.length;
+    groups.sort((a, b) => mean(a) - mean(b) || a.li - b.li);
+  }
+  const prac = (x: Item) => !PLAIN_PART.test(x.c.title) && PRACTICE_RE.test(x.c.title);
+  const out: Item[] = [];
+  for (const g of groups) out.push(...g.items.filter((x) => !prac(x)), ...g.items.filter(prac).sort(byScore));
   return out;
 }
 /** How hard a part looks (1 … 5). The Streamlit app also learns from your ratings once you have rated 4 or more;

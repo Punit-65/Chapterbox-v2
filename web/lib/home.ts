@@ -1,7 +1,7 @@
 // 🏠 Home's extras, ported from chapterbox/model.py and chapterbox/ui/home.py: your own to-dos (today's tasks), 🎯 D-days,
 // the 📆 study calendar, and ❓ confusing moments in a chapter. All in the website's backup format, so they move both ways.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { addDays, findOwner, ownerKey, owners, progress, studied, type Owner, type Part, type Store, type Video } from './model';
+import { addDays, dayDiff, findOwner, fmtDay, ownerKey, owners, progress, studied, type Owner, type Part, type Store, type Video } from './model';
 import { newId, roundHalfEven } from './selfstudy';
 import { dailyGoal } from './social';
 
@@ -29,9 +29,7 @@ export function short(sec: number): string {
   return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** "6 Dec" */
-export const fmtDay = (k: string) => `${+k.slice(8, 10)} ${MONTHS[+k.slice(5, 7) - 1]}`;
+export { dayDiff, fmtDay };
 export const isDay = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
 /** A real date written as 2026-12-06. */
 export function validDay(x: unknown): x is string {
@@ -40,8 +38,6 @@ export function validDay(x: unknown): x is string {
   t.setUTCFullYear(y, m - 1, d);
   return y >= 1 && t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
-/** Days from a to b. */
-export const dayDiff = (a: string, b: string) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
 const finished = (s: Store, o: Owner) => {
   const p = progress(s, o);
   return !!p.total && p.done >= p.total;
