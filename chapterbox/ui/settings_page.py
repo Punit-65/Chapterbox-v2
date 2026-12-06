@@ -35,6 +35,7 @@ def page():
         elif isinstance(S.storage(), ST.LocalStorage):
             st.caption('Running online on Streamlit Cloud? Files there are wiped when the app restarts, so add a GitHub token to the app’s secrets (see README) and your data goes to a private gist instead.')
         if st.button('🔄 Reload from storage'):
+            S.flush()                    # let a save that is still on its way finish first
             for k in ('store', 'brain', 'brain_sig', 'fc_cache', 'future_cache'):
                 st.session_state.pop(k, None)
             st.rerun()

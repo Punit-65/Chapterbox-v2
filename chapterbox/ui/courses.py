@@ -12,9 +12,11 @@ from .. import model as M
 from .. import storage as ST
 from .. import youtube as Y
 from . import state as S
+from . import widgets as W
 
 
 SPLITS = [10, 15, 20, 25, 30, 45, 60, 0]
+LONG = 30 * 60           # a lecture longer than this with no chapters gets the offer to split it into parts
 
 
 def split_pref(s) -> int:
@@ -35,6 +37,37 @@ def summary(res: dict) -> str:
     if res['blocked']:
         bits.append(f"{res['blocked']} I couldn't check (YouTube blocked the server)")
     return f"Added **{name}**: {n} lecture{'s' if n != 1 else ''}" + (' · ' + ', '.join(bits) if bits else '') + '.'
+
+
+def unsplit(s) -> list[dict]:
+    """Long YouTube lectures with no chapters (they play as one huge chapter), except the ones you said to keep whole."""
+    keep = set((s.get('py') or {}).get('keep_whole') or [])
+    return [v for v in s['videos'] if not M.is_self(v) and Y.needs_split(v) and (v.get('duration') or 0) > LONG and v['id'] not in keep]
+
+
+def split_offer(s):
+    """✂️ After an import (a website backup, a lecture added by hand, or YouTube that couldn't be read), lectures with no
+    chapters play as one huge chapter: offer to split them into parts. Not shown when you chose to keep them whole."""
+    mins = split_pref(s)
+    vids = unsplit(s) if mins else []
+    if not vids:
+        return
+    n = len(vids)
+    with st.container(border=True, key='split_offer'):
+        names = ', '.join(f"**{W.md(v['title'][:40])}**" for v in vids[:3]) + (f' and {n - 3} more' if n > 3 else '')
+        st.markdown(f"✂️ {n} long lecture{'s have' if n > 1 else ' has'} no chapters, so {'each' if n > 1 else 'it'} plays as one "
+                    f"huge chapter: {names}. Split {'them' if n > 1 else 'it'} into {mins}-min parts? What you watched and ticked stays, "
+                    'and you can still swap in the real chapters later with the 📥 bookmark.')
+        a, b = st.columns(2)
+        if a.button(f"✂️ Split {f'all {n}' if n > 1 else 'it'} into {mins}-min parts", type='primary', width='stretch', key='split_all'):
+            done, _ = Y.split_lectures(vids, mins)
+            S.save(f"✂️ Split {done} lecture{'s' if done != 1 else ''} into parts")
+            st.rerun()
+        if b.button('Keep them whole' if n > 1 else 'Keep it whole', width='stretch', key='split_keep'):
+            keep = s['py'].setdefault('keep_whole', [])
+            keep += [v['id'] for v in vids if v['id'] not in keep]
+            S.save('OK, they stay whole' if n > 1 else 'OK, it stays whole')
+            st.rerun()
 
 
 def receive_grab():
@@ -59,6 +92,7 @@ def page():
     note = st.session_state.pop('grab_note', None)
     if note:
         (st.success if note[0] == 'success' else st.error)(note[1])
+    split_offer(s)
     add_section(s)
     grab_section(s)
     owners = M.yt_owners(s)
@@ -177,7 +211,8 @@ def add_section(s):
                 if not vid:
                     st.error("That doesn't look like a YouTube link")
                 else:
-                    Y.import_lectures(s, {'p': None, 'v': [{'y': vid, 't': t or 'Untitled video', 'd': Y.to_sec(d) or 0, 'c': [[x['start'], x['title']] for x in Y.parse_chapters(c)]}]})
+                    Y.import_lectures(s, {'p': None, 'v': [{'y': vid, 't': t or 'Untitled video', 'd': Y.to_sec(d) or 0, 'c': [[x['start'], x['title']] for x in Y.parse_chapters(c)]}]},
+                                      auto_split_min=split_pref(s) or None)
                     S.save('Added')
                     st.rerun()
         c1, c2 = st.columns(2)

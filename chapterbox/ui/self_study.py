@@ -11,6 +11,7 @@ import streamlit as st
 from .. import coach as C
 from .. import model as M
 from . import courses
+from . import player as P
 from . import state as S
 from . import widgets as W
 
@@ -31,6 +32,7 @@ ROW_CSS = ('<style>@media (max-width: 640px) {'
 def page():
     s = S.store()
     k, now = S.today_now()
+    P.autosave_notes()
     st.title('📖 Self study')
     st.caption('Everything you study without a video: your books and notes, solving questions, revising, flashcards. It all counts '
                'towards your goal and streak, and the coach plans your own material like a course.')
@@ -303,11 +305,13 @@ def topic_row(s, k, o, v, busy):
         S.start_self(M.owner_key(o), 'read', vid=v['id'])
         st.rerun()
     with d.popover('📝', help='Notes and flashcards', width='stretch'):
-        note = st.text_area('Notes', value=(v.get('notes') or {}).get('0', ''), key=f"ss_t_note_{v['id']}", height=120,
-                            placeholder='Your notes. Lines like "Q: …" + "A: …" or "term :: meaning" can become flashcards.')
+        note = st.container(key=f"cbnote_ss_{v['id']}").text_area(
+            'Notes', value=(v.get('notes') or {}).get('0', ''), key=f"ss_t_note_{v['id']}", height=120,
+            placeholder='Your notes, saved as you type. Lines like "Q: …" + "A: …" or "term :: meaning" can become flashcards.')
         if note != (v.get('notes') or {}).get('0', ''):
+            first = not (v.get('notes') or {}).get('0')
             v.setdefault('notes', {})['0'] = note
-            S.save('📝 Saved')
+            S.save('📝 Saved' if first else None)
         st.markdown('**🃏 Flashcards**')
         W.cards_panel(v, c, f"ss_t_cards_{v['id']}", note)
 

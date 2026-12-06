@@ -341,6 +341,35 @@ def test_confusing_moments_can_be_revisited_explained_cleared_and_deleted(data_f
     assert not a.exception, a.exception
 
 
+def test_long_lectures_with_no_chapters_get_an_offer_to_split_them(data_file):
+    s = website_store()
+    whole = [v for v in s['videos'] if not v.get('chapters') and (v.get('duration') or 0) > 1800]
+    assert whole                                                            # the website's backup has some
+    s['videos'][s['videos'].index(whole[0])]['done'] = {'0': True}          # one you already finished
+    write(data_file, s)
+    a = open_page('courses')
+    assert not a.exception, a.exception
+    assert any(f'{len(whole)} long lectures have no chapters' in m.value for m in a.markdown)
+    a.button(key='split_all').click().run()
+    assert not a.exception, a.exception
+    saved = json.loads(data_file.read_text(encoding='utf-8'))
+    got = {v['id']: v for v in saved['videos']}
+    assert all(len(got[v['id']]['chapters']) > 1 for v in whole)
+    first = got[whole[0]['id']]
+    assert all(first['done'].get(str(c['start'])) for c in first['chapters'])  # the one you finished stays finished
+    assert not any('long lecture' in m.value for m in a.markdown)            # and the offer is gone
+
+
+def test_keeping_long_lectures_whole_stops_the_offer(data_file):
+    write(data_file, website_store())
+    a = open_page('courses')
+    a.button(key='split_keep').click().run()
+    assert not a.exception, a.exception
+    assert not any('long lecture' in m.value for m in a.markdown)
+    saved = json.loads(data_file.read_text(encoding='utf-8'))
+    assert saved['py']['keep_whole'] and not any(v['chapters'] for v in saved['videos'] if v['id'] in saved['py']['keep_whole'])
+
+
 def test_deleting_a_course_on_the_courses_page_cleans_up_after_it(data_file):
     s = website_store()
     key = next(k for k, x in s['settings']['coach']['subjects'].items() if k.startswith('c:'))
@@ -406,6 +435,20 @@ def test_an_online_app_without_a_password_is_warned_about(data_file):
     a = open_page('settings', storage=ST.GistStorage('tok', 'g1', session=gh))
     assert not a.exception, a.exception
     assert any('This app has no password' in w.value for w in a.warning)
+
+
+def test_online_saves_happen_in_the_background_and_a_failed_one_is_shown_and_tried_again(data_file):
+    from tests.test_storage import FakeGitHub
+    gh = FakeGitHub(json.dumps(website_store()))
+    a = open_page('home', storage=ST.GistStorage('tok', 'g1', session=gh))
+    assert not a.exception, a.exception
+    sv = a.session_state['saver']
+    assert sv.flush(10)
+    assert json.loads(gh.files[ST.GIST_FILE])['py'].get('today')               # today's plan reached the gist
+    sv.error = 'GitHub said 502'                                              # as if the last one failed
+    a.run()
+    assert any('Could not save your last change: GitHub said 502' in e.value for e in a.error)
+    assert sv.flush(10) and sv.error is None
 
 
 # ---------------- 📖 self study ----------------
