@@ -10,6 +10,7 @@ import streamlit as st
 
 from .. import coach as C
 from .. import model as M
+from . import friends_page as FP
 from . import player as P
 from . import state as S
 from . import week_review as WR
@@ -22,6 +23,7 @@ SHOWN = 7                # subjects listed before "Show all"
 def page():
     s = S.store()
     k, now = S.today_now()
+    FP.home_card()                      # 👋 the first time: sign in with Google to study with friends
     if not s['videos']:
         hour = S.clock().hour
         st.title(['Good morning', 'Good afternoon', 'Good evening'][0 if hour < 12 else 1 if hour < 17 else 2] + '! 👋')

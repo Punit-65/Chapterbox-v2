@@ -181,7 +181,7 @@ def test_sign_up_make_a_group_a_friend_joins_and_the_board_ranks_you(data_file):
     fake = FakeSupabase()
     write(data_file, studied_store())
     a = open_page('friends', _social_http=fake)
-    assert 'Create account' in text_of(a) and not [c for c in fake.calls if c[0] != 'POST']
+    assert 'Create account' in text_of(a) and not [c for c in fake.calls if c[1].split('?')[0] in ('profiles', 'daily', 'groups', 'members')]
     box(a, 'Your name (what friends see)').set_value('Punit')
     next(t for t in a.text_input if t.key == 'so_new_email').set_value('p@x.in')
     next(t for t in a.text_input if t.key == 'so_new_pw').set_value('secret1')
@@ -241,7 +241,8 @@ def test_an_old_login_that_stopped_working_asks_you_to_log_in_again(data_file):
     assert not a.exception, a.exception
     assert 'Please log in again' in text_of(a)
     assert next(t for t in a.text_input if t.key == 'so_email').value == 'p@x.in'
-    assert json.loads(data_file.read_text())['py']['account'] == {'email': 'p@x.in'}
+    acc = json.loads(data_file.read_text())['py']['account']
+    assert acc['email'] == 'p@x.in' and 'rt' not in acc
 
 
 def test_starting_a_timer_anywhere_shows_you_studying_at_once(data_file):
@@ -256,3 +257,95 @@ def test_starting_a_timer_anywhere_shows_you_studying_at_once(data_file):
     a.button(key='ss_start').click().run()
     assert not a.exception, a.exception
     assert fake.profiles[uid]['since'] is not None
+
+
+# ---------------- Continue with Google ----------------
+def test_back_to_the_friends_page_from_any_page():
+    assert SO.back_address('https://cb.streamlit.app/') == 'https://cb.streamlit.app/friends'
+    assert SO.back_address('https://cb.streamlit.app/watch?x=1') == 'https://cb.streamlit.app/friends'
+    assert SO.back_address('https://cb.streamlit.app/friends?code=abc') == 'https://cb.streamlit.app/friends'
+    assert SO.back_address('http://localhost:8501') == 'http://localhost:8501/friends'
+
+
+def test_google_sign_in_round_trip_with_the_client():
+    fake = FakeSupabase()
+    cl = client(fake)
+    v = SO.new_verifier()
+    back, code = fake.google_says_yes(cl.google_url('https://cb.streamlit.app/friends', v), 'g@gmail.com')
+    assert back == 'https://cb.streamlit.app/friends'
+    with pytest.raises(SO.SocialError):
+        client(fake).google_done(code, SO.new_verifier())                   # someone without the secret half: no
+    back, code = fake.google_says_yes(cl.google_url('https://cb.streamlit.app/friends', v), 'g@gmail.com')
+    s = cl.google_done(code, v)
+    assert s['email'] == 'g@gmail.com' and cl.uid == fake.users['g@gmail.com']['id']
+    with pytest.raises(SO.SocialError):
+        cl.google_done(code, v)                                              # a code works once
+
+
+def test_continue_with_google_on_the_page(data_file):
+    fake = FakeSupabase()
+    write(data_file, studied_store())
+    a = open_page('friends', _social_http=fake)
+    assert not a.exception, a.exception
+    btn = a.get('link_button')[0].proto
+    assert btn.label == 'Continue with Google'
+    verifier = json.loads(data_file.read_text())['py']['account']['pkce']                 # kept: Google comes back to a new page
+    _, code = fake.google_says_yes(btn.url, 'punit@gmail.com', 'Punit J')
+    b = open_page('friends', _social_http=fake)                                          # the new tab Google opens
+    b.query_params['code'] = code
+    b.run()
+    assert not b.exception, b.exception
+    uid = fake.users['punit@gmail.com']['id']
+    assert fake.profiles[uid]['name'] == 'punit' and fake.profiles[uid]['today'] == 3600
+    acc = json.loads(data_file.read_text())['py']['account']
+    assert acc['rt'] in fake.refresh and 'pkce' not in acc and acc['email'] == 'punit@gmail.com'
+    assert "You aren’t in a group yet" in text_of(b) and 'code' not in b.query_params
+    assert verifier
+
+
+def test_google_not_turned_on_yet_says_so(data_file):
+    a = open_page('friends', _social_http=FakeSupabase(google=False))
+    assert not a.exception and 'isn’t turned on in your Supabase project' in text_of(a)
+    assert not a.get('link_button')
+
+
+# ---------------- 🏠 the first time the app opens ----------------
+def test_home_offers_google_sign_in_the_first_time(data_file):
+    fake = FakeSupabase()
+    write(data_file, studied_store())
+    a = open_page('home', _social_http=fake)
+    assert not a.exception, a.exception
+    assert 'Sign in to study with friends' in text_of(a)
+    btn = a.get('link_button')[0].proto
+    assert btn.label == 'Continue with Google'
+    _, code = fake.google_says_yes(btn.url, 'punit@gmail.com', 'Punit J')
+    b = open_page('friends', _social_http=fake)
+    b.query_params['code'] = code
+    b.run()
+    assert not b.exception, b.exception
+    c = open_page('home', _social_http=fake)                                             # signed in: the card is gone
+    assert not c.exception, c.exception
+    assert 'Sign in to study with friends' not in text_of(c)
+
+
+def test_not_now_hides_the_sign_in_card_for_good(data_file):
+    write(data_file, studied_store())
+    a = open_page('home', _social_http=FakeSupabase())
+    click(a, 'Not now')
+    assert 'Sign in to study with friends' not in text_of(a)
+    assert json.loads(data_file.read_text())['py']['account']['skip'] is True
+    assert 'Sign in to study with friends' not in text_of(open_page('home', _social_http=FakeSupabase()))
+
+
+def test_without_the_setup_home_points_to_friends(data_file):
+    write(data_file, studied_store())
+    a = open_page('home')
+    assert not a.exception, a.exception
+    assert 'one-time setup first' in text_of(a) and not a.get('link_button')
+    click(a, '👥 Open Friends')
+    assert '[social]' in text_of(a)
+
+
+def test_back_address_inside_streamlit_cloud():
+    assert SO.back_address('https://cb.streamlit.app/~/+/') == 'https://cb.streamlit.app/friends'
+    assert SO.back_address('https://cb.streamlit.app/~/+/coach') == 'https://cb.streamlit.app/friends'

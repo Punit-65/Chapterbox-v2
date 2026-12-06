@@ -53,7 +53,7 @@ The password matters: without it, anyone with your app's link could see and chan
 
 **Open on your phone and your laptop at the same time?** That's fine. Before saving, the app checks whether the other one saved in the meantime and brings those changes in first: chapters ticked on either side stay ticked, study time from both adds up, and if you changed the same thing on both, the one you're saving from wins.
 
-**👥 Friends** (optional): accounts and study groups like YPT, through one free Supabase project that you and your friends share. One person sets it up in about 5 minutes ([supabase/README.md](supabase/README.md)), then everyone adds its `[social]` url and publishable key to their app's secrets.
+**👥 Friends** (optional): accounts and study groups like YPT, through one free Supabase project that you and your friends share. Sign in with Google (or email). One person sets it up once ([supabase/README.md](supabase/README.md)), then everyone adds its `[social]` url and publishable key to their app's secrets.
 
 **Getting chapters online:** YouTube often blocks requests that come from cloud servers, so the online app may not be able to read a lecture's chapters (it tells you when that happens). Two fixes on the **📚 Courses** page:
 - **📥 Grab chapters bookmark** (on a computer): drag it to your bookmarks bar once, open a YouTube playlist and click it. It reads the chapters in your own browser and sends them to the app (big playlists: it gives you a 📋 copy button, paste into the box). Your progress and notes are kept when real chapters replace parts.

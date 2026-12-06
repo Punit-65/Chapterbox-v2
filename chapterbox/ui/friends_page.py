@@ -21,6 +21,8 @@ def page():
     if cl is None:
         setup_note()
         return
+    if not cl.session and google_return(cl):
+        return
     if st.session_state.get('social_error'):
         st.warning(st.session_state.social_error)
     if not cl.session:
@@ -64,42 +66,118 @@ def login(cl: SO.Client):
     st.markdown('Log in to study with your friends: groups, a live board of everyone’s study time, streaks.')
     st.caption('Shared with people in your groups: your name, a status line, your study time per day, your daily goal, your streak and '
                'whether a timer is running. Never your courses or notes.')
-    a, b = st.tabs(['Log in', 'Create account'])
-    acc = S.store()['py'].get('account') or {}
-    with a:
-        with st.form('so_login'):
-            email = st.text_input('Email', value=acc.get('email') or '', key='so_email')
-            pw = st.text_input('Password', type='password', key='so_pw')
-            if st.form_submit_button('Log in', type='primary'):
-                try:
-                    sess = cl.sign_in(email, pw)
-                except Exception as e:
-                    st.error(str(e))
-                else:
-                    logged_in(sess)
-        st.caption('Forgot your password? Ask the person who set up your group’s Supabase project: they can help '
-                   'from Supabase → Authentication → Users.')
-    with b:
-        with st.form('so_signup'):
-            name = st.text_input('Your name (what friends see)', max_chars=30, key='so_new_name')
-            email = st.text_input('Email', key='so_new_email')
-            pw = st.text_input('Password (at least 6 characters)', type='password', key='so_new_pw')
-            if st.form_submit_button('Create account', type='primary'):
-                if not name.strip():
-                    st.error('Pick a name your friends will recognise')
-                elif len(pw) < 6:
-                    st.error('The password needs at least 6 characters')
-                else:
+    google(cl)
+    with st.expander('Or use an email and password'):
+        a, b = st.tabs(['Log in', 'Create account'])
+        acc = S.store()['py'].get('account') or {}
+        with a:
+            with st.form('so_login'):
+                email = st.text_input('Email', value=acc.get('email') or '', key='so_email')
+                pw = st.text_input('Password', type='password', key='so_pw')
+                if st.form_submit_button('Log in', type='primary'):
                     try:
-                        sess = cl.sign_up(email, pw, name)
+                        sess = cl.sign_in(email, pw)
                     except Exception as e:
                         st.error(str(e))
                     else:
-                        st.session_state.so_pending_name = name.strip()[:30]
-                        if sess:
-                            logged_in(sess)
+                        logged_in(sess)
+            st.caption('Forgot your password? Ask the person who set up your group’s Supabase project: they can help '
+                       'from Supabase → Authentication → Users.')
+        with b:
+            with st.form('so_signup'):
+                name = st.text_input('Your name (what friends see)', max_chars=30, key='so_new_name')
+                email = st.text_input('Email', key='so_new_email')
+                pw = st.text_input('Password (at least 6 characters)', type='password', key='so_new_pw')
+                if st.form_submit_button('Create account', type='primary'):
+                    if not name.strip():
+                        st.error('Pick a name your friends will recognise')
+                    elif len(pw) < 6:
+                        st.error('The password needs at least 6 characters')
+                    else:
+                        try:
+                            sess = cl.sign_up(email, pw, name)
+                        except Exception as e:
+                            st.error(str(e))
                         else:
-                            st.success('Account made. Open the link in the email you just got, then log in here.')
+                            st.session_state.so_pending_name = name.strip()[:30]
+                            if sess:
+                                logged_in(sess)
+                            else:
+                                st.success('Account made. Open the link in the email you just got, then log in here.')
+
+
+def google(cl: SO.Client, note: bool = True) -> bool:
+    """'Continue with Google': Google checks who you are, Supabase sends you back to 👥 Friends with a one-time code.
+    False (and nothing shown, unless note) when the project hasn't turned Google on."""
+    if 'social_providers' not in st.session_state:
+        st.session_state.social_providers = cl.providers()
+    on = st.session_state.social_providers
+    if on and not on.get('google'):
+        if note:
+            st.info('**Continue with Google** isn’t turned on in your Supabase project yet: see “Google sign-in” in `supabase/README.md`. '
+                    'You can use an email and password below meanwhile.')
+        return False
+    s = S.store()
+    acc = s['py'].setdefault('account', {})
+    if not acc.get('pkce'):                  # kept with your data: Google sends you back to a new page of the app
+        acc['pkce'] = SO.new_verifier()
+        S._save_quietly()
+    here = S.social_cfg().get('app_url') or getattr(st.context, 'url', '') or ''
+    st.link_button('Continue with Google', cl.google_url(SO.back_address(here), acc['pkce']), type='primary', icon=':material/login:', width='stretch')
+    st.caption('Opens Google in a new tab, then brings you back to 👥 Friends (log in to the app there if it asks).')
+    return True
+
+
+def home_card():
+    """🏠 The first time the app opens: sign in with Google to study with friends. It stays until you sign in (on any
+    of your devices) or press Not now."""
+    s = S.store()
+    acc = s['py'].get('account') or {}
+    if acc.get('rt') or acc.get('skip'):
+        return
+    cl = S.social()
+    if cl is not None and cl.session:
+        return
+    with st.container(border=True, key='signin_card'):
+        st.markdown('#### 👋 Sign in to study with friends')
+        st.caption('Groups with your friends and a live board of everyone’s study time and streaks, like YPT. '
+                   'Only your study time is shared, never your courses or notes.')
+        shown = google(cl, note=False) if cl is not None else False
+        if not shown:
+            st.caption('Google sign-in needs a one-time setup first: 👥 Friends shows how.' if cl is None else
+                       'Sign in on 👥 Friends.')
+        a, b = st.columns(2)
+        if not shown and a.button('👥 Open Friends', key='signin_open', width='stretch'):
+            st.switch_page(st.session_state.pages['friends'])
+        if b.button('Not now', key='signin_skip', width='stretch'):
+            s['py'].setdefault('account', {})['skip'] = True
+            S.save()
+            st.rerun()
+
+
+def google_return(cl: SO.Client) -> bool:
+    """Back from Google: ?code=... (or ?error=...) on this page's address."""
+    qp = st.query_params
+    if qp.get('error_description') or qp.get('error'):
+        st.error(f"Google sign-in didn't work: {qp.get('error_description') or qp.get('error')}")
+        for k in ('error', 'error_code', 'error_description'):
+            qp.pop(k, None)
+        return False
+    code = qp.get('code')
+    if not code:
+        return False
+    qp.pop('code', None)
+    verifier = (S.store()['py'].get('account') or {}).get('pkce')
+    if not verifier:
+        st.error('That Google sign-in started somewhere else. Press Continue with Google again.')
+        return False
+    try:
+        sess = cl.google_done(code, verifier)
+    except Exception as e:
+        st.error(f"Google sign-in didn't work: {e}. Press Continue with Google again.")
+        return False
+    logged_in(sess)
+    return True
 
 
 def logged_in(sess: dict):

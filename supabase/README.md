@@ -1,38 +1,41 @@
-# 👥 Friends: set up the shared project (once, about 5 minutes)
+# 👥 Friends: setup (one person, once)
 
-The 👥 Friends page works like YPT's groups: everyone has an account, makes or joins groups with an invite code, and sees a live board of everyone's study time. All of it lives in **one free Supabase project** that you and your friends share. One person sets it up; everyone else only pastes two lines into their app's secrets.
+Friends works like YPT: everyone signs in (with Google, or an email and password), makes or joins groups with an invite code, and sees a live board of everyone's study time. It all lives in **one free Supabase project** that you and your friends share. One person does the steps below; friends only do step 4.
 
-## 1. Make the project (one person)
+## 1. Supabase project (3 minutes)
 
-1. Sign up at [supabase.com](https://supabase.com) (free, no card needed) and click **New project**. Any name, any database password (you won't need it in the app), the region closest to you.
-2. Open **SQL Editor → New query**, paste all of [`setup.sql`](setup.sql) and click **Run**. It makes the tables and the rules for who can see what. Running it again later is safe.
-3. Open **Authentication → Sign In / Providers → Email** and turn **Confirm email** off, then save. *(Optional, but simpler: with it on, each friend must click a link in an email before their first login, and Supabase's free email service only sends a few emails an hour.)*
-4. Open **Project Settings → API Keys** and copy the **publishable** key (it starts with `sb_publishable_`). Your project's URL is on the project's home page (or under **Connect**): `https://<something>.supabase.co`.
+1. Sign up at [supabase.com](https://supabase.com) (free) → **New project** (any name and database password).
+2. **SQL Editor → New query** → paste all of [`setup.sql`](setup.sql) → **Run**.
+3. **Authentication → URL Configuration → Redirect URLs → Add URL**: `https://*.streamlit.app/**` (and `http://localhost:8501/**` if you also run the app on a laptop). Without this, Google sends people to the wrong address after signing in.
 
-Never use the **secret** key (`sb_secret_...`) in the app or give it to anyone: it ignores all the rules.
+## 2. Google sign-in (5 minutes)
 
-## 2. Add it to every friend's app
+1. In Supabase open **Authentication → Sign In / Providers → Google** and copy the **Callback URL** it shows (`https://<project>.supabase.co/auth/v1/callback`). Keep this tab open.
+2. Go to [console.cloud.google.com](https://console.cloud.google.com), create a project, open **Google Auth Platform** and click **Get started**: app name *ChapterBox*, your email, audience **External**.
+3. **Clients → Create client → Web application**. Under **Authorized redirect URIs** add the Callback URL from step 1. Create, then copy the **Client ID** and **Client secret**.
+4. **Audience → Publish app** (otherwise only people you list as test users can sign in).
+5. Back in Supabase (the Google provider from step 1): turn it on, paste the Client ID and Client secret, **Save**.
 
-Each of you, in your app's **Settings → Secrets** on Streamlit Cloud (or `.streamlit/secrets.toml` on a laptop), add:
+## 3. Copy two values
+
+**Project Settings → API Keys**: the **publishable** key (`sb_publishable_...`). Your project URL is on the project's home page (`https://<project>.supabase.co`). Never use the **secret** key.
+
+## 4. Everyone: add them to your app
+
+In your app's **Settings → Secrets** on Streamlit Cloud (or `.streamlit/secrets.toml` on a laptop):
 
 ```toml
 [social]
-url = "https://<something>.supabase.co"
+url = "https://<project>.supabase.co"
 key = "sb_publishable_..."
 ```
 
-The publishable key is meant to be shared: on its own it can't read anything. Each person only sees the people in groups they joined, and only changes their own numbers.
-
-## 3. Use it
-
-Open **👥 Friends**, create an account, then **Make a group** and send its 8-character invite code to your friends (they use **Join a group**). The board refreshes every minute. You stay logged in, on all your devices, until you press **Log out**.
-
-## What is shared
-
-With the people in your groups: your name, a short status line, your study time per day, your daily goal, your streak, whether a timer is running and your time zone. Never your courses, notes, flashcards or anything else.
+Then press **Continue with Google** (on 🏠 Home the first time the app opens, or on 👥 Friends). The same Google sign-in is used everywhere in the app, on all your devices. Make a group and send its 8-character invite code to your friends, or join theirs.
 
 ## Good to know
 
-- Free Supabase projects are paused after about a week with no use at all. Using the app keeps it awake; a paused project can be resumed from the Supabase dashboard with its data intact.
-- A forgotten password: the project owner can help from **Authentication → Users** in Supabase.
-- Limits in `setup.sql`: up to 50 people in a group, 20 groups per person, 10 groups made per person.
+- Email and password sign-in works too (under *Or use an email and password*). If you use it, turn **Confirm email** off in **Authentication → Sign In / Providers → Email**: the free plan only sends a few emails an hour.
+- What friends see: your name, a status line, your study time per day, your daily goal, your streak and whether a timer is running. Never your courses or notes. Only people in your groups see anything.
+- A free project pauses after a week with no use at all; using the app keeps it awake, and **Resume** in the Supabase dashboard brings it back with its data.
+- Limits: 50 people per group, 20 groups per person.
+- On your own domain (not `*.streamlit.app`)? Add `app_url = "https://your.domain"` under `[social]` and that address to the Redirect URLs (step 1.3).
