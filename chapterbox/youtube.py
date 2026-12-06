@@ -263,33 +263,120 @@ def _playlist(pl: str) -> tuple[str, list[dict]]:
     return _playlist_page(pl)
 
 
-def fetch(url: str, with_chapters: bool = True, progress=None, workers: int = 4) -> dict:
+# ---------------- the official YouTube Data API (works from cloud servers) ----------------
+# YouTube blocks page reads and yt-dlp from cloud IPs, but its official API answers anyone with a key, from anywhere.
+# It has no "chapters" field: it gives the full description, and creator chapters ARE the description's timestamps.
+# YouTube's own auto-generated chapters are not in the API, so for those we still try the page (works on a laptop).
+API = 'https://www.googleapis.com/youtube/v3/'
+_DUR_RE = re.compile(r'^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$')
+
+
+def iso_seconds(s: str) -> int:
+    """'PT1H2M3S' → 3723 (the API's video length)."""
+    m = _DUR_RE.match(s or '')
+    if not m:
+        return 0
+    d, h, mi, se = (int(x or 0) for x in m.groups())
+    return ((d * 24 + h) * 60 + mi) * 60 + se
+
+
+def _api(path: str, key: str, **params) -> dict:
+    r = _http_get(API + path, params={**params, 'key': key}, timeout=15)
+    if r.status_code != 200:
+        try:
+            why = r.json()['error']['errors'][0]['reason']       # e.g. quotaExceeded, keyInvalid
+        except Exception:                                        # noqa: BLE001
+            why = str(r.status_code)
+        raise Blocked(f'YouTube API: {why}')
+    return r.json()
+
+
+def _api_playlist(pl: str, key: str) -> tuple[str, list[dict]]:
+    meta = _api('playlists', key, part='snippet', id=pl).get('items') or []
+    if not meta:
+        raise ValueError('No playlist with that link (or it is private)')
+    items, seen, token = [], set(), None
+    for _ in range(40):                                          # 40 pages × 50 = 2000 lectures is plenty
+        page = _api('playlistItems', key, part='snippet', playlistId=pl, maxResults=50, **({'pageToken': token} if token else {}))
+        for it in page.get('items') or []:
+            sn = it.get('snippet') or {}
+            vid = (sn.get('resourceId') or {}).get('videoId') or ''
+            if ID_RE.match(vid) and vid not in seen and sn.get('title') not in ('Private video', 'Deleted video'):
+                seen.add(vid)
+                items.append({'y': vid, 't': sn.get('title') or '', 'd': 0})
+        token = page.get('nextPageToken')
+        if not token:
+            break
+    return meta[0]['snippet'].get('title') or 'Playlist', items
+
+
+def _api_videos(ids: list[str], key: str) -> dict[str, dict]:
+    """{id: {'y', 't', 'd', 'c'}} for up to any number of ids, 50 per request (1 quota unit each)."""
+    out = {}
+    for i in range(0, len(ids), 50):
+        for it in _api('videos', key, part='snippet,contentDetails', id=','.join(ids[i:i + 50]), maxResults=50).get('items') or []:
+            sn = it.get('snippet') or {}
+            out[it['id']] = {'y': it['id'], 't': sn.get('title') or '', 'd': iso_seconds((it.get('contentDetails') or {}).get('duration')),
+                             'c': official_chapters(sn.get('description') or '')}
+    return out
+
+
+def fetch(url: str, with_chapters: bool = True, progress=None, workers: int = 4, api_key: str | None = None) -> dict:
     """{'p': {'id', 't'} or None, 'v': [{'y', 't', 'd', 'c': [[start, title], ...], 'ok'}]}: the website's share format,
-    plus 'ok' = whether YouTube let us look for chapters (False: it blocked the server)."""
+    plus 'ok' = whether YouTube let us look for chapters (False: it blocked the server).
+
+    With an api_key the official API comes first: it never blocks the server, so titles, lengths and the chapters in
+    descriptions always arrive. Only lectures it found no chapters for go on to the page / yt-dlp (auto chapters)."""
     pl, vid = playlist_id(url), yt_id(url)
-    if pl and not pl.startswith('RD'):
-        title, items = _playlist(pl)
+    if pl and pl.startswith('RD'):
+        pl = None
+    if not pl and not vid:
+        raise ValueError("That doesn't look like a YouTube video or playlist link")
+    if pl:
+        title, items = _api_playlist(pl, api_key) if api_key else _playlist(pl)
         if not items:
             raise ValueError('No videos found in that playlist')
+    else:
+        title, items = None, [{'y': vid, 't': '', 'd': 0}]
+    for it in items:
+        it.update({'c': [], 'ok': False})
+    if api_key:
+        got = _api_videos([it['y'] for it in items], api_key)
         for it in items:
-            it.update({'c': [], 'ok': False})
-        if with_chapters:
-            def one(it):
-                for attempt in range(2):
-                    try:
-                        full = _video_info(it['y'])
-                        it.update({'c': full['c'], 'd': full['d'] or it['d'], 't': it['t'] or full['t'], 'ok': True})
+            g = got.get(it['y'])
+            if g:
+                it.update({'t': it['t'] or g['t'], 'd': g['d'], 'c': g['c'], 'ok': bool(g['c'])})
+        if not pl and not got:
+            raise ValueError('That video is private, deleted or not on YouTube')
+    if with_chapters:
+        todo = [it for it in items if not it['c']]               # with a key: only lectures the API found no chapters for
+        blocked = threading.Event()                              # once YouTube blocks us, stop asking (saves minutes on a big playlist)
+
+        def one(it):
+            for _ in range(2):
+                if blocked.is_set():
+                    return
+                try:
+                    full = _video_info(it['y'])
+                    it.update({'c': full['c'], 'd': full['d'] or it['d'], 't': it['t'] or full['t'], 'ok': True})
+                    return
+                except Blocked:
+                    if api_key:                                  # the API already gave us everything else: don't wait on a blocked server
+                        blocked.set()
                         return
-                    except Exception:                            # noqa: BLE001 — counted and reported, never silent
-                        time.sleep(1)
-            with ThreadPoolExecutor(max_workers=workers) as ex:      # the progress bar is updated here, on the app's own thread
-                for i, _ in enumerate(as_completed([ex.submit(one, it) for it in items]), 1):
-                    if progress:
-                        progress(i, len(items))
-        return {'p': {'id': pl, 't': title}, 'v': items}
-    if vid:
-        return {'p': None, 'v': [{**_video_info(vid), 'ok': True}]}
-    raise ValueError("That doesn't look like a YouTube video or playlist link")
+                    time.sleep(1)
+                except Exception:                                # noqa: BLE001 — counted and reported, never silent
+                    time.sleep(1)
+        with ThreadPoolExecutor(max_workers=workers) as ex:      # the progress bar is updated here, on the app's own thread
+            for i, _ in enumerate(as_completed([ex.submit(one, it) for it in todo]), 1):
+                if progress:
+                    progress(i, len(todo))
+    if not pl:
+        it = items[0]
+        if not it['ok'] and not api_key:
+            raise Blocked('YouTube did not show that video to the server')
+        return {'p': None, 'v': items}
+    return {'p': {'id': pl, 't': title}, 'v': items}
 
 
 # ---------------- the 📥 Grab chapters bookmark ----------------
