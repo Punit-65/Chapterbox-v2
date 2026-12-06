@@ -5,7 +5,8 @@ import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
 import { exportBackup, mergeBackup, summary } from '@/lib/backup';
 import { bookmarklet } from '@/lib/grabber';
-import { fmtDur, isCourse, ownerKey, ownerVideos, progress, removeOwner, resume, ytOwners, type Owner } from '@/lib/model';
+import { deleteOwner } from '@/lib/coach/session';
+import { fmtDur, isCourse, ownerKey, ownerVideos, progress, resume, ytOwners, type Owner } from '@/lib/model';
 import { supabase } from '@/lib/supabase';
 import { decodeGrab, importLectures, splitLectures, type ImportResult, type Share } from '@/lib/youtube';
 
@@ -228,7 +229,7 @@ function OwnerRow({ o }: { o: Owner }) {
           ) : (
             <>
               <span>Remove “{o.title}” and its progress?</span>
-              <button className="danger" onClick={() => update((s) => removeOwner(s, o), { toast: 'Removed' })}>Yes, remove</button>
+              <button className="danger" onClick={() => update((s) => deleteOwner(s, o), { toast: 'Removed' })}>Yes, remove</button>
               <button onClick={() => setSure(false)}>Keep it</button>
             </>
           )}

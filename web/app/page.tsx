@@ -1,58 +1,34 @@
 'use client';
 // 🏠 Home, in the style of YPT (the study-timer app) like the Streamlit app's: today's study time ticking (a running timer
-// included) against your daily goal, 🎯 D-days, today's tasks (your own to-dos), your subjects, the 📆 study calendar and
-// this week.
+// included) against your daily goal, 🎯 D-days, today's tasks (the 🧭 coach's sessions and your own to-dos), your subjects
+// with a ▶ each, the 📆 study calendar, this week, the week in review on Sundays and what the coach has to say.
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
+import { CoachBox, Subjects, Tasks } from '@/components/Board';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
-import { dueCards } from '@/lib/cards';
-import {
-  addDday, addTodo, calendarData, dayDiff, ddayRows, delDday, delTodo, dLabel, fmtDay, hms, LEVEL_NAMES, monthView, myDdays, short, tickTodo,
-  todosFor, type Dday, type Month,
-} from '@/lib/home';
-import {
-  addDays, dueReviews, findOwner, fmtDur, isSelf, localNow, ownerKey, owners, partName, progress, resume, streak, studied, today, tzOf,
-  type Course, type Owner, type Store,
-} from '@/lib/model';
-import { nextTopic, running, startSelf } from '@/lib/selfstudy';
+import { WeekReviewSunday } from '@/components/WeekReview';
+import { addDday, calendarData, dayDiff, ddayRows, delDday, dLabel, fmtDay, hms, LEVEL_NAMES, monthView, myDdays, short, type Dday, type Month } from '@/lib/home';
+import { addDays, fmtDur, localNow, owners, progress, streak, studied, today, tzOf } from '@/lib/model';
+import { running } from '@/lib/selfstudy';
 import { dailyGoal } from '@/lib/social';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const finished = (s: Store, o: Owner) => {
-  const p = progress(s, o);
-  return !!p.total && p.done >= p.total;
-};
-
 export default function Home() {
-  const { store, update } = useStore();
+  const { store } = useStore();
   const k = today(store);
   const subjects = owners(store).filter((o) => progress(store, o).total > 0);
-  const busy = !!running(store);
   const days = Array.from({ length: 7 }, (_, i) => addDays(k, i - 6));
   const most = Math.max(3600, ...days.map((d) => studied(store.stats[d])));
-  const dr = dueReviews(store, k).length, dc = dueCards(store, k).length;
-  const sd = store.stats[k];
 
   return (
     <Page>
       <Top />
       <TodayClock />
 
-      {(dr > 0 || dc > 0) && (
-        <Link className="card due-link" href="/study">
-          <b>🔁 Reviews & flashcards</b>
-          <span className="muted">
-            {[dr ? `${dr} review${dr !== 1 ? 's' : ''} due` : '', dc ? `${dc} card${dc !== 1 ? 's' : ''} due` : ''].filter(Boolean).join(' · ')}
-          </span>
-          <span className="go">Start →</span>
-        </Link>
-      )}
-
       <Tasks />
 
-      <h2>Your subjects</h2>
-      {subjects.length === 0 && (
+      {subjects.length === 0 ? (
         <div className="card">
           <p>No courses yet.</p>
           <p className="muted">Add a YouTube playlist or lecture, your own book or topic list, or bring your data from the ChapterBox app with a backup file.</p>
@@ -61,39 +37,9 @@ export default function Home() {
             <Link className="btn" href="/study?tab=material">📖 Add your own material</Link>
           </div>
         </div>
+      ) : (
+        <Subjects />
       )}
-      <div className="cards">
-        {subjects.map((o) => {
-          const pr = progress(store, o);
-          const own = isSelf(o);
-          const r = own ? null : resume(store, o);
-          const nxt = own ? nextTopic(store, o as Course) : null;
-          const secsToday = (sd?.o?.[ownerKey(o)] || 0) + (sd?.p?.[ownerKey(o)] || 0);
-          return (
-            <div className="card" key={ownerKey(o)}>
-              <div style={{ fontWeight: 600 }}>{own ? '📖 ' : ''}{o.title}</div>
-              <div className="muted small">
-                {pr.done}/{pr.total} done{secsToday > 0 && ` · ${fmtDur(secsToday)} today`}
-              </div>
-              <div className="bar" style={{ margin: '.5rem 0' }}>
-                <i style={{ width: `${pr.total ? (pr.done / pr.total) * 100 : 0}%` }} />
-              </div>
-              {r && (
-                <Link className="btn primary" href={`/watch?v=${encodeURIComponent(r.v.id)}&p=${r.p.idx}`}>
-                  ▶ {pr.done === pr.total && pr.total ? 'Watch again' : 'Continue'}
-                </Link>
-              )}
-              {r && <div className="muted small" style={{ marginTop: '.4rem' }}>Next: {partName(r.v, r.p)}</div>}
-              {nxt && !busy && (
-                <button className="primary" onClick={() => update((s) => void startSelf(s, ownerKey(o), 'read', today(s), { vid: nxt.id }), { toast: '⏱ Timer on. Good luck!' })}>
-                  ⏱ Study next
-                </button>
-              )}
-              {nxt && <div className="muted small" style={{ marginTop: '.4rem' }}>Next: {nxt.title}</div>}
-            </div>
-          );
-        })}
-      </div>
 
       <Calendar />
 
@@ -109,6 +55,8 @@ export default function Home() {
         </div>
         <p className="muted small">Total: {fmtDur(days.reduce((a, d) => a + studied(store.stats[d]), 0))}</p>
       </div>
+      <WeekReviewSunday />
+      <CoachBox />
     </Page>
   );
 }
@@ -202,62 +150,6 @@ function TodayClock() {
         <div><div className="n">🔥 {st}</div><div className="muted small">{st ? `day${st === 1 ? '' : 's'} in a row` : 'study today to start a streak'}</div></div>
         <div><div className="n">{store.stats[k]?.c || 0}</div><div className="muted small">chapters done today</div></div>
       </div>
-    </div>
-  );
-}
-
-/** Today's tasks: your own to-dos (older ones not done yet carry over). */
-function Tasks() {
-  const { store, update, toast } = useStore();
-  const [text, setText] = useState('');
-  const [key, setKey] = useState('');
-  const k = today(store);
-  const xs = todosFor(store, k);
-  const done = xs.filter((x) => x.done).length;
-  const pick = owners(store).filter((o) => !finished(store, o));
-  const add = (e: FormEvent) => {
-    e.preventDefault();
-    if (!text.trim()) return;
-    update((s) => void addTodo(s, text, key || null, today(s), Date.now()), { toast: '✏️ Added to today' });
-    setText('');
-  };
-  return (
-    <div className="card tasks">
-      <div className="row">
-        <h3 className="grow" style={{ margin: 0 }}>Today&apos;s tasks</h3>
-        {xs.length > 0 && <span className="muted small">{done}/{xs.length} done</span>}
-      </div>
-      {!xs.length && <p className="muted small">No tasks yet. Add one below: they carry over to the next day until you tick them.</p>}
-      {xs.map((x) => {
-        const o = x.s ? findOwner(store, x.s) : null;
-        const sub = [o ? o.title : '', x.day && x.day !== k ? 'from ' + fmtDay(x.day) : ''].filter(Boolean).join(' · ');
-        return (
-          <div className={`task${x.done ? ' done' : ''}`} key={x.id}>
-            <button className={`tick${x.done ? ' on' : ''}`} aria-label={(x.done ? 'Not done: ' : 'Done: ') + x.text}
-              title={x.done ? 'Not done after all' : 'Done'}
-              onClick={() => {
-                const got = { on: false };
-                update((s) => void (got.on = !!tickTodo(s, x.id, today(s))?.done));
-                toast(got.on ? '✅ Done!' : '↩ Not done');
-              }}>
-              {x.done ? '✓' : ''}
-            </button>
-            <div className="grow">
-              <div className="t">{x.text}</div>
-              {sub && <div className="muted small">{sub}</div>}
-            </div>
-            <button className="x" title="Remove" aria-label={`Remove ${x.text}`} onClick={() => update((s) => void delTodo(s, x.id), { toast: 'Removed' })}>✕</button>
-          </div>
-        );
-      })}
-      <form className="row add" onSubmit={add}>
-        <input type="text" value={text} maxLength={140} placeholder="＋ Add a task" aria-label="New task" enterKeyHint="done" onChange={(e) => setText(e.target.value)} />
-        <select value={key} aria-label="Subject" onChange={(e) => setKey(e.target.value)}>
-          <option value="">No subject</option>
-          {pick.map((o) => <option key={ownerKey(o)} value={ownerKey(o)}>{Array.from(o.title).slice(0, 40).join('')}</option>)}
-        </select>
-        <button>Add</button>
-      </form>
     </div>
   );
 }

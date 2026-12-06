@@ -140,7 +140,7 @@ def next7(s, days):
     subj: dict[str, list] = {}
     for i, d in enumerate(days):
         for x in d['sessions']:
-            name = '🔁 Review & flashcards' if x.get('rev') else C.subject_title(s, x['s'])
+            name = '🔁 Review & flashcards' if x.get('rev') else '📖 Self study' if x.get('self') else C.subject_title(s, x['s'])
             subj.setdefault(name, [0] * 7)[i] += x['len']
     cols = [('Today' if i == 0 else M.DAYS[M.dow(d['k'])]) + ' ' + M.fmt_day(d['k']) + (' (off)' if d['off'] == 'off' else ' (rest)' if d['off'] == 'rest' else '') for i, d in enumerate(days)]
     rows = [{'Subject': n, **{c: (M.fmt_min(v[i] / 60) if v[i] else '–') for i, c in enumerate(cols)}, 'Total': M.fmt_min(sum(v) / 60)} for n, v in subj.items()]

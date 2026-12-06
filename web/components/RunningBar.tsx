@@ -1,17 +1,32 @@
 'use client';
-// ⏱ What you're studying right now, on every page: a live clock, ✓ Done (then a short form), ⛶ Focus (a full-screen timer,
-// like YPT's) and ✕ Cancel.
+// ⏱ What you're studying right now, on every page: a live clock, ✓ Done (then how it was, or a short form for study
+// without a video), ⛶ Focus (a full-screen timer, like YPT's) and ✕ Cancel. Ported from chapterbox/ui/widgets.py
+// (running_bar, rating_box, finish_box).
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { runHref, runWhat, runWho } from '@/lib/coach/session';
 import { hms } from '@/lib/home';
-import { fmt, studied, today } from '@/lib/model';
-import { finishRun, cancelRun, KINDS, running, runWhat, subjectName, type Run } from '@/lib/selfstudy';
+import { fmt, fmtMin, studied, today } from '@/lib/model';
+import { finishRun, cancelRun, KINDS, running, type Run } from '@/lib/selfstudy';
 import { useStore } from './StoreProvider';
 
 export default function RunningBar() {
   const { store, update } = useStore();
+  const path = usePathname();
   const run = running(store);
   const [, tick] = useState(0);
   const [finishing, setFinishing] = useState(false);
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // ■ on Home's board (and anywhere else that asks): finish here, where it asks how it went
+    const ask = () => {
+      setFinishing(true);
+      bar.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
+    window.addEventListener('cb:finish', ask);
+    return () => window.removeEventListener('cb:finish', ask);
+  }, []);
   const [sure, setSure] = useState(false);
   const [focus, setFocus] = useState(false);
   useEffect(() => {
@@ -22,17 +37,21 @@ export default function RunningBar() {
   if (!run) return null;
   const secs = Math.max(0, Date.now() / 1000 - run.start);
   const goal = run.goal || 0;
+  const own = !!(run.self || run.prac || run.rev); // study without a video: a short form when you're done
+  const href = runHref(store, run);
+  const away = path !== href.split('?')[0]; // not on the page where this session happens
   return (
-    <div className="runbar" role="status">
+    <div className="runbar" role="status" ref={bar}>
       <div className="grow">
         <div>
-          <b className="clockish">⏱ {fmt(secs)}</b> · {run.s ? subjectName(store, run.s) : '📖 Self study'}
+          <b className="clockish">⏱ {fmt(secs)}</b> · {runWho(store, run)}
+          {away && <> · <Link href={href}>↗ Open</Link></>}
         </div>
         <div className="muted small">
-          {runWhat(store, run)}
+          {runWhat(store, run).slice(0, 240)}
           {goal > 0 &&
             (secs >= goal
-              ? ' · 🌱 5 minutes done! Stop here or keep going, both count.'
+              ? ` · 🌱 ${fmtMin(goal / 60)}: done! Stop here or keep going, both count.`
               : ` · 🌱 ${Math.max(1, Math.floor((goal - secs) / 60) + 1)} min to go, that's all you promised.`)}
         </div>
       </div>
@@ -47,11 +66,11 @@ export default function RunningBar() {
       {sure && (
         <div className="row small">
           Throw this timer away (nothing is counted)?
-          <button className="danger" onClick={() => { update((s) => cancelRun(s), { toast: 'Timer cancelled' }); setSure(false); }}>Yes</button>
+          <button className="danger" onClick={() => { update((s) => cancelRun(s), { toast: 'Session cancelled' }); setSure(false); }}>Yes</button>
           <button onClick={() => setSure(false)}>No, keep it</button>
         </div>
       )}
-      {finishing && <FinishBox mins={Math.max(1, Math.round(secs / 60))} onClose={() => setFinishing(false)} />}
+      {finishing && (own ? <FinishBox mins={Math.max(1, Math.round(secs / 60))} onClose={() => setFinishing(false)} /> : <RatingBox onClose={() => setFinishing(false)} />)}
     </div>
   );
 }
@@ -93,7 +112,7 @@ function Focus({ run, onStop, onExit }: { run: Run; onStop: () => void; onExit: 
   const k = today(store);
   return (
     <div className="focus" ref={box} role="dialog" aria-label="Focus timer">
-      <div className="fsub">{run.s ? subjectName(store, run.s) : '📖 Self study'}</div>
+      <div className="fsub">{runWho(store, run)}</div>
       <div className="fwhat">{runWhat(store, run)}</div>
       <div className="ftime">{hms(secs)}</div>
       <div className="ftotal">Today {hms(studied(store.stats[k]) + secs)}</div>
@@ -110,17 +129,38 @@ function Focus({ run, onStop, onExit }: { run: Run; onStop: () => void; onExit: 
   );
 }
 
+/** ✓ Done on a lecture: how was it? (the hard-chapter predictor learns from it, and hard parts come back for review) */
+function RatingBox({ onClose }: { onClose: () => void }) {
+  const { update } = useStore();
+  const done = (rating: number | null) => {
+    update((s) => void finishRun(s, today(s), { rating }), { toast: '✓ Session saved. Nice work!' });
+    onClose();
+  };
+  return (
+    <div className="finish card">
+      <b>How was it?</b>{' '}
+      <span className="muted small">Your answer teaches the hard-chapter predictor and brings hard parts back for review.</span>
+      <div className="row" style={{ marginTop: '.5rem' }}>
+        {([[1, '😀 Easy'], [2, '😐 OK'], [3, '😵 Hard'], [null, 'Skip']] as const).map(([r, label]) => (
+          <button key={label} className={r === null ? '' : 'primary'} onClick={() => done(r)}>{label}</button>
+        ))}
+        <button onClick={onClose}>← Keep going</button>
+      </div>
+    </div>
+  );
+}
+
 function FinishBox({ mins, onClose }: { mins: number; onClose: () => void }) {
   const { store, update } = useStore();
   const run = running(store)!;
   const [minutes, setMinutes] = useState(Math.min(600, mins));
-  const [kind, setKind] = useState(run.kind in KINDS ? run.kind : 'other');
+  const [kind, setKind] = useState(run.kind && run.kind in KINDS ? run.kind : 'other');
   const [note, setNote] = useState('');
   const [partial, setPartial] = useState(false);
   const [rating, setRating] = useState<number | null>(null);
   const topic = !!run.units?.length;
   const save = () => {
-    update((s) => void finishRun(s, today(s), { minutes, note, kind, partial, rating }), { toast: '✓ Saved. Nice work!' });
+    update((s) => void finishRun(s, today(s), { minutes, note, kind, partial, rating }), { toast: '✓ Session saved. Nice work!' });
     onClose();
   };
   return (

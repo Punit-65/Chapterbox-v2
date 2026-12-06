@@ -72,3 +72,10 @@ export function stableJson(x: unknown): string {
   const o = x as Record<string, unknown>;
   return '{' + Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => JSON.stringify(k) + ':' + stableJson(o[k])).join(',') + '}';
 }
+
+/** Python's bool(x): None, False, 0, empty text, an empty list and an empty dict are false; everything else is true. */
+export function pyBool(x: unknown): boolean {
+  if (Array.isArray(x)) return x.length > 0;
+  if (x && typeof x === 'object') return Object.keys(x).length > 0;
+  return !!x;
+}

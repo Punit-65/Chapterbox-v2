@@ -56,3 +56,13 @@ export function ics(s: Store, days: PlanDay[], now: number, opts: { appUrl?: str
   L.push('END:VCALENDAR');
   return [L.join('\r\n') + '\r\n', n];
 }
+
+const CSV_COLS = ['Date', 'Day', 'Start', 'End', 'Subject', 'What to study', 'Video', 'Study time'] as const;
+/** The week as a CSV file (opens in Excel and Google Sheets), the same columns as the Python app's download. */
+export function weekCsv(rows: WeekRow[]): string {
+  const q = (x: unknown) => {
+    const t = String(x ?? '');
+    return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  };
+  return [CSV_COLS.join(','), ...rows.map((r) => CSV_COLS.map((c) => q(r[c])).join(','))].join('\n') + '\n';
+}

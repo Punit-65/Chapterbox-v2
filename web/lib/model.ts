@@ -103,7 +103,8 @@ export const dow = (k: string) => {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 };
 
-const bedMin = (x: number) => {
+/** A bedtime in minutes from that evening's midnight: times before noon mean after midnight (1:00 AM → 1500). */
+export const bedMin = (x: number) => {
   x = pyMod(Math.trunc(x), 1440);
   return x < 720 ? x + 1440 : x;
 };
@@ -316,6 +317,25 @@ export function resume(s: Store, o: Owner): { v: Video; p: Part } | null {
   return vids.length ? { v: vids[0], p: parts(s, vids[0])[0] } : null;
 }
 
+/** What is left of a subject: of its video (or, for your own material, of your time estimates), in seconds. */
+export function leftOf(s: Store, o: Owner): number {
+  let left = 0;
+  for (const v of ownerVideos(s, o)) for (const p of parts(s, v)) if (!v.done?.[p.key]) left += Math.max(0, partLen(v, p) - reachOf(v, p));
+  return left;
+}
+
+/** The next chapter (or topic) to study in a subject: in the lecture you were last on if it's from here and not finished,
+ *  else the first one not done. null when everything is done. */
+export function nextUp(s: Store, o: Owner): { v: Video; p: Part } | null {
+  const vids = ownerVideos(s, o);
+  const cur = vids.filter((v) => v.id === s.currentId);
+  for (const v of [...cur, ...vids.filter((x) => x.id !== s.currentId)]) {
+    const p = parts(s, v).find((x) => !v.done?.[x.key]);
+    if (p) return { v, p };
+  }
+  return null;
+}
+
 // ---------------- study time ----------------
 export const studied = (sd?: DayStat | null) => (sd ? (sd.s || 0) + (sd.x || 0) : 0);
 export function statDay(s: Store, k: string): DayStat {
@@ -328,6 +348,19 @@ function credit(s: Store, k: string, v: Video, secs: number) {
   const per = (sd.o ??= {});
   const ok = ownerKey(ownerOf(s, v));
   per[ok] = (per[ok] || 0) + secs;
+}
+
+/** How long you studied each subject on day k: the video watched in it, practice and self study on it, and the extra time
+ *  of timed lecture sessions (pausing, notes). Time with no subject isn't in here (Home shows it as "Other"). */
+export function subjectSecs(s: Store, k: string): Record<string, number> {
+  const sd: Record<string, any> = s.stats?.[k] || {};
+  const out: Record<string, number> = {};
+  for (const part of ['o', 'p'])
+    for (const [key, secs] of Object.entries(sd[part] || {}))
+      if ((typeof secs === 'number' || typeof secs === 'boolean') && +secs > 0) out[key] = (out[key] ?? 0) + +secs; // (true counts as 1, like in Python)
+  for (const r of (s.py?.sessions as any[]) || [])
+    if (r?.day === k && r.s && r.status === 'done' && !(r.self || r.prac || r.rev)) out[r.s] = (out[r.s] ?? 0) + Math.max(0, (r.elapsed || 0) - (r.video || 0));
+  return out;
 }
 
 /** Days in a row with at least a minute of study. Days off don't break it. */
@@ -362,8 +395,10 @@ export function setDone(s: Store, v: Video, p: Part, done: boolean, k: string) {
     scheduleReview(s, v, p.key, reviewKind(v, p.key, difficulty(s, v, p)), k);
     const run = s.py?.run;
     const inRun = !!run && (run.units || []).some((u: any) => u.vid === v.id && String(u.key) === p.key);
-    const sd = statDay(s, k);
-    if (!inRun) sd.c = (sd.c || 0) + 1;
+    if (!inRun) {
+      const sd = statDay(s, k);
+      sd.c = (sd.c || 0) + 1; // (a part of the running session is counted when it ends)
+    }
     if (!run) {
       const left = Math.max(0, partLen(v, p) - reachOf(v, p));
       if (isSelf(v)) creditSelfTime(s, k, left, ownerKey(ownerOf(s, v)));
@@ -381,11 +416,11 @@ export function watched(s: Store, v: Video, p: Part, upto: number, k: string): b
   const old = reachOf(v, p), now = Math.min(length, Math.max(0, upto));
   let changed = false;
   if (now > old + 1) {
-    (v.reach ??= {})[p.key] = Math.round(now);
+    (v.reach ??= {})[p.key] = roundHalfEven(now);
     if (!v.done[p.key] && !s.py?.run) credit(s, k, v, now - old); // with the ⏱ timer on, the timer counts the time
     changed = true;
   }
-  const lt = Math.round(p.start + now);
+  const lt = roundHalfEven(p.start + now);
   if (v.lastChapter !== p.idx || v.lastTime !== lt || s.currentId !== v.id) {
     v.lastChapter = p.idx;
     v.lastTime = lt;

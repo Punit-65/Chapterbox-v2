@@ -4,10 +4,13 @@ import { useState } from 'react';
 import CardReview from '@/components/CardReview';
 import CardsPanel from '@/components/CardsPanel';
 import Page from '@/components/Page';
+import { DailyBox, IdeasBox, TodayBox } from '@/components/StudyCoach';
+import { coachOn } from '@/lib/coach/schedule';
+import { deleteOwner, replanIfOn } from '@/lib/coach/session';
 import { useStore } from '@/components/StoreProvider';
 import { allCards, cardsCsv, cardsFor, dueCards, type Card } from '@/lib/cards';
 import {
-  addDays, courseVideos, dueReviews, fmtDur, isSelf, ownerKey, ownerOf, partLen, parts, progress, reachOf, removeOwner, reviewed, setDone,
+  addDays, courseVideos, dueReviews, fmtDur, isSelf, ownerKey, ownerOf, partLen, parts, progress, reachOf, reviewed, setDone,
   today, type Course, type Store, type Video,
 } from '@/lib/model';
 import {
@@ -71,9 +74,12 @@ function NowTab({ onReview }: { onReview: Review }) {
         <div><div className="n">{fmtDur(week)}</div><div className="muted small">last 7 days</div></div>
         <div><div className="n">{dueCards(store, k).length}</div><div className="muted small">flashcards due</div></div>
       </div>
-      <DueBox onReview={onReview} />
       {!running(store) && <TimerBox />}
       <AddTime />
+      <TodayBox />
+      <IdeasBox onReview={onReview} />
+      <DueBox onReview={onReview} />
+      <DailyBox />
     </>
   );
 }
@@ -256,17 +262,27 @@ function MaterialTab() {
 }
 
 function AddMaterial({ open }: { open: boolean }) {
-  const { update } = useStore();
+  const { store, update } = useStore();
   const [title, setTitle] = useState('');
   const [mtype, setMtype] = useState('book');
   const [text, setText] = useState('');
   const [dflt, setDflt] = useState(45);
   const [perPage, setPerPage] = useState(4);
+  const [due, setDue] = useState('');
   const topics = parseTopics(text, dflt, perPage || null);
+  const on = coachOn(store);
   const add = () => {
-    update((s) => void newMaterial(s, title.trim(), mtype, topics, Date.now()), { toast: `📖 Added ${title.trim()}` });
+    update((s) => {
+      const o = newMaterial(s, title.trim(), mtype, topics, Date.now());
+      if (due) {
+        const subs = ((s.settings.coach ??= {}).subjects ??= {});
+        subs[ownerKey(o)] = { ...(subs[ownerKey(o)] || {}), due };
+      }
+      replanIfOn(s);
+    }, { toast: `📖 Added ${title.trim()}` + (on ? ': the coach plans it from now' : '') });
     setTitle('');
     setText('');
+    setDue('');
   };
   return (
     <details className="card" open={open}>
@@ -298,6 +314,10 @@ function AddMaterial({ open }: { open: boolean }) {
         <label className="grow">
           Minutes per page (for lines with pages)
           <input type="number" min={0} max={30} step={0.5} value={perPage} onChange={(e) => setPerPage(Math.max(0, Math.min(30, +e.target.value || 0)))} />
+        </label>
+        <label className="grow">
+          Finish by (optional)
+          <input type="date" className="date" value={due} min={today(store)} onChange={(e) => setDue(e.target.value)} />
         </label>
       </div>
       {topics.length > 0 && (
@@ -395,7 +415,7 @@ function TopicRowView({ c, v, busy }: { c: Course; v: Video; busy: boolean }) {
 }
 
 function EditMaterial({ c, vids, onDone }: { c: Course; vids: Video[]; onDone: () => void }) {
-  const { update } = useStore();
+  const { update, toast } = useStore();
   const [title, setTitle] = useState(c.title);
   const [mtype, setMtype] = useState(c.type in MATERIAL_TYPES ? c.type : 'topics');
   const [rows, setRows] = useState<TopicRow[]>(() =>
@@ -404,15 +424,16 @@ function EditMaterial({ c, vids, onDone }: { c: Course; vids: Video[]; onDone: (
   const [sure, setSure] = useState(false);
   const set = (i: number, patch: Partial<TopicRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const save = () => {
-    let res = { added: 0, removed: 0 };
+    const res = { added: 0, removed: 0 };
     update((s: Store) => {
       const cc = s.courses.find((x) => x.id === c.id);
       if (!cc) return;
       cc.title = (title.trim() || cc.title).slice(0, 120);
       cc.type = mtype;
-      res = updateMaterial(s, cc, rows, Date.now());
-    }, { toast: '💾 Saved' });
-    void res;
+      Object.assign(res, updateMaterial(s, cc, rows, Date.now()));
+      replanIfOn(s);
+    });
+    toast('💾 Saved' + (res.added ? ` · ${res.added} added` : '') + (res.removed ? ` · ${res.removed} removed` : ''));
     onDone();
   };
   return (
@@ -453,7 +474,7 @@ function EditMaterial({ c, vids, onDone }: { c: Course; vids: Video[]; onDone: (
         ) : (
           <>
             <span className="small">Delete “{c.title}” and its topics? Your study time stays in your history.</span>
-            <button className="danger" onClick={() => update((s) => removeOwner(s, c), { toast: '🗑 Deleted' })}>Yes, delete it</button>
+            <button className="danger" onClick={() => update((s) => deleteOwner(s, c), { toast: '🗑 Deleted' })}>Yes, delete it</button>
             <button onClick={() => setSure(false)}>Keep it</button>
           </>
         )}

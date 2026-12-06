@@ -288,7 +288,7 @@ ok(!db.groups.some((x) => x.id === g.id) && !db.members.some((m) => m.group_id =
 
 // ---- your data comes back from the account; signing out leaves nothing behind ----
 await page.goto(BASE + '/');
-await page.getByText('Your subjects').waitFor();
+await page.locator('.hboard .sub').first().waitFor();
 ok(true, 'after a reload your courses come back from the account');
 await page.goto(BASE + '/settings');
 await page.getByRole('button', { name: 'Sign out' }).click();

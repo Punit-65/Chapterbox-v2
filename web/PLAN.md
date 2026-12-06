@@ -35,7 +35,7 @@ Choices (guesses are marked):
   row is there (it checks required fields first), so they now go up as an update of your row
 - ✅ ❓ confusing moments on Watch, and on Home: today's tasks (your own to-dos), 🎯 D-days, the 📆 study calendar and
   your daily goal, plus the ⛶ focus timer (checked against the Streamlit app in `tests/home.test.ts`). The coach's
-  planned sessions in today's tasks come with 🧭 Coach in phase 3
+  planned sessions in today's tasks came with 🧭 Coach in phase 3
 
 ## Phase 3: the planner and the models
 - ✅ 🧭 Coach's planner (`lib/coach/`, ported from `chapterbox/coach/`): settings, free time, sleep, the day-by-day
@@ -43,7 +43,11 @@ Choices (guesses are marked):
   against the Streamlit app in 23 situations, every day of each full plan (`tests/coach.test.ts`; the fixture is made
   by `tests/fixtures/coach_fixture.py`). Same arithmetic as Python (its rounding, its float sums), so both apps make
   the same plan to the minute
-- 🧭 Coach's page and its 5-step setup, and the coach's sessions in Home's today's tasks
+- ✅ 🧭 Coach's page and its 5-step setup; Home's today's tasks with the coach's sessions and a ▶ on every subject
+  (checked against the Streamlit app's board in `tests/session.test.ts`); a coach session on Watch plays just its part;
+  📖 Self study gets today's self-study sessions, 💡 ideas and the daily self-study time; the week review. *On purpose:
+  until 🤖 Insights comes in, the coach plans from your settings and the title rules (no learned pace or difficulty
+  yet), like the Streamlit app's coach without its models, and its messages leave out the forecast chances*
 - 🤖 Insights and the four models (`chapterbox/ml.py`); *guess: they run fine in the browser, since they only
   train on your own data*
 - 🧠 Quiz me and 🏷 topic names with Claude (a Pages Function with the Anthropic key as a Secret)
