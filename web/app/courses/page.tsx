@@ -63,7 +63,9 @@ function Courses() {
       const r = await fetch('/api/youtube?url=' + encodeURIComponent(link), { headers: token ? { authorization: `Bearer ${token}` } : {} });
       const j = await r.json().catch(() => ({}));
       if (r.status === 501)
-        setErr('This site has no YouTube API key yet, so it can’t read YouTube by itself. Use the 📥 bookmark below, or add YOUTUBE_API_KEY in Vercel (see web/README.md).');
+        setErr('This site has no YouTube API key yet, so it can’t read YouTube by itself. Use the 📥 bookmark below, or add YOUTUBE_API_KEY in the Cloudflare Pages settings (see web/README.md).');
+      else if (r.status === 404 && !j.error)
+        setErr('Reading YouTube by link only works on the Cloudflare site (not with npm run dev). Use the 📥 bookmark below.');
       else if (!r.ok) setErr(j.error || `Something went wrong (${r.status})`);
       else {
         add(j);

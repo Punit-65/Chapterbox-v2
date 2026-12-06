@@ -1,8 +1,11 @@
-# 🎬 ChapterBox website (Next.js, for Vercel)
+# 🎬 ChapterBox website (Next.js, on Cloudflare Pages)
 
-The ChapterBox Streamlit app, rebuilt as a website that Vercel can host: faster pages, a real Google sign-in, and your
-data saved to your account so it follows you to every device. It uses the **same JSON as a ChapterBox backup**, so you
-can move your data between this site, the Streamlit app and the old website at any time.
+The ChapterBox Streamlit app, rebuilt as a website: faster pages, a real Google sign-in, and your data saved to your
+account so it follows you to every device. It uses the **same JSON as a ChapterBox backup**, so you can move your data
+between this site, the Streamlit app and the old website at any time.
+
+It's a static site (every page runs in your browser and talks to Supabase directly) plus one small Cloudflare Pages
+Function that reads YouTube with your API key. So it runs on Cloudflare Pages' free plan with nothing to keep running.
 
 The Streamlit app in the folder above keeps working as before. Nothing here changes it.
 
@@ -12,56 +15,66 @@ The Streamlit app in the folder above keeps working as before. Nothing here chan
 |---|---|
 | 🏠 Home | Today's study time, your streak, every subject with its progress and ▶ Continue, and this week's study time |
 | ▶️ Watch | Plays one chapter at a time (from its start to its end, then the next one by itself), the course's chapters beside it with ✓ ticks, All / To do, ⏮ ⏭ (Shift+P / Shift+N), notes per chapter, 😀😐😵 ratings, ✂️ split a lecture with no chapters |
-| 📚 Courses | Add a playlist or lecture by its link (needs a YouTube API key, below), the 📥 Grab chapters bookmark (no key needed), split lectures into parts, import a backup (adds only, never removes), download a backup |
+| 📚 Courses | Add a playlist or lecture by its link (needs a YouTube API key, step 5), the 📥 Grab chapters bookmark (no key needed), split lectures into parts, import a backup (adds only, never removes), download a backup |
 | ⚙️ Settings | Your account, where your data is, your time zone, a copy of your data kept in the browser as a safety net |
 
 Coming next (still in the Streamlit app for now): 🧭 Coach, 📖 Self study, 🤖 Insights, 🔎 Search, 👥 Friends,
 flashcards and reviews. See [PLAN.md](PLAN.md).
 
-## Put it online (Vercel + Supabase + Google): about 15 minutes
+## Put it online (Cloudflare Pages + Supabase + Google): about 15 minutes
 
-You need three free accounts. If you already set up 👥 Friends for the Streamlit app, you have the Supabase project
-and Google sign-in already: skip to step 2 and only do the parts marked **new**.
+You need three free accounts: Cloudflare, Supabase and Google Cloud. If you already set up 👥 Friends for the Streamlit
+app, you have the Supabase project and Google sign-in already: start at step 2.
 
 ### 1. Supabase and Google sign-in
 
 Follow [supabase/README.md](../supabase/README.md) steps 1 to 3 (make the project, run `setup.sql`, turn on Google).
 
-### 2. Supabase: the table for your data (**new**)
+### 2. Supabase: the table for your data
 
-1. In Supabase: **SQL Editor → New query** → paste all of [`supabase/web.sql`](../supabase/web.sql) → **Run**.
-   It makes one table, `stores`, where each person can only read and write their own row.
+In Supabase: **SQL Editor → New query** → paste all of [`supabase/web.sql`](../supabase/web.sql) → **Run**. It makes
+one table, `stores`, where each person can only read and write their own row.
 
-### 3. Vercel
+### 3. Cloudflare Pages
 
-1. Sign in at [vercel.com](https://vercel.com) with your GitHub account → **Add New… → Project** → import
-   `Chapterbox-v2`.
-2. **Root Directory: `web`** (click Edit next to it). The framework is found by itself (Next.js).
-3. **Environment Variables**, add:
+1. Sign up or log in at [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** → **Create
+   application** → choose **Pages** (if it offers a Worker first, pick the Pages option) → **Import an existing Git
+   repository** → connect GitHub, pick `Chapterbox-v2` → **Begin setup**.
+2. **Project name**: this becomes your address, `https://<name>.pages.dev` (for example `chapterbox`).
+3. **Production branch**: `main`. **Framework preset**: **Next.js (Static HTML Export)**. Then check:
+   - **Build command**: `npx next build`
+   - **Build output directory**: `out`
+   - **Root directory (advanced)** → **Path**: `web`
+4. **Environment variables (advanced)** → add these two (as plain text, not secrets: the build needs to read them, and
+   they are safe to be public):
    - `NEXT_PUBLIC_SUPABASE_URL` = `https://<project>.supabase.co`
    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` = `sb_publishable_...` (the **publishable** key; never the secret one)
-   - `YOUTUBE_API_KEY` (optional, step 5)
-4. **Deploy**. Your site is at `https://<name>.vercel.app`.
+5. **Save and Deploy**. After a minute or two your site is at `https://<name>.pages.dev`.
 
-### 4. Supabase: let Google send people back to your site (**new**)
+Every push to `main` deploys again by itself. If you change a variable later, redeploy so it takes effect
+(**Deployments** → the latest one → **⋯** → **Retry deployment**).
+
+### 4. Supabase: let Google send people back to your site
 
 In Supabase: **Authentication → URL Configuration**:
-- **Site URL**: `https://<name>.vercel.app`
-- **Redirect URLs → Add URL**: `https://<name>.vercel.app/**` (and `http://localhost:3000/**` if you run it on a laptop).
-  Keep the `*.streamlit.app` one if the Streamlit app also signs in.
+- **Site URL**: `https://<name>.pages.dev`
+- **Redirect URLs → Add URL**: `https://<name>.pages.dev/**` (and `http://localhost:3000/**` if you run it on a laptop).
+  Keep the `https://*.streamlit.app/**` one if the Streamlit app also signs in.
 
-Google itself needs no change: it sends people to Supabase, and Supabase sends them to your site.
+Google itself needs no change: it sends people to Supabase, and Supabase sends them to your site. Using your own domain
+later? Add it in the Pages project under **Custom domains**, and add `https://your.domain/**` here too.
 
 ### 5. Optional: a YouTube API key, so "Add" can read playlists by itself
 
-YouTube blocks most requests from servers like Vercel's, so without a key, add courses with the 📥 bookmark.
+YouTube blocks most requests that come from servers, so without a key, add courses with the 📥 bookmark.
 1. [console.cloud.google.com](https://console.cloud.google.com) (the same Google project as the sign-in is fine) →
    **APIs & Services → Library → YouTube Data API v3 → Enable**.
 2. **Credentials → Create credentials → API key**. Click it → **API restrictions → Restrict key → YouTube Data API v3**.
-3. Add it in Vercel as `YOUTUBE_API_KEY`, then **Deployments → ⋯ → Redeploy**.
+3. In the Pages project: **Settings → Variables and Secrets → Add** → type **Secret**, name `YOUTUBE_API_KEY`, paste the
+   key → **Save**. Then redeploy (step 3, last paragraph).
 
-The free quota (10,000 units a day) is about 100 playlists a day. Only signed-in people can use it. The API gives the
-chapters written in video descriptions; for YouTube's automatic chapters, use the 📥 bookmark.
+The free quota (10,000 units a day) is about 100 playlists a day. Only people signed in to your site can use it. The
+API gives the chapters written in video descriptions; for YouTube's automatic chapters, use the 📥 bookmark.
 
 ### 6. Bring your data
 
@@ -78,13 +91,17 @@ npm run dev                     # http://localhost:3000
 ```
 
 With no Supabase values, the site skips sign-in and keeps your data in the browser (handy for trying it out).
+`npm run dev` doesn't run the Cloudflare function, so adding by link only works on Cloudflare; to try everything the
+way Cloudflare runs it: `npm run build`, then `npx wrangler pages dev out` (http://localhost:8788).
 
 ## Tests
 
 ```bash
-npm test             # the data model, backups, the 📥 bookmark's format, saving from two devices at once
+npm test             # the data model, backups, the 📥 bookmark's format, saving from two devices, the YouTube function
 npx tsc --noEmit     # types
-npm run build && npx next start -p 3100 & npm run e2e     # a real browser: import, tick, reload (needs Playwright)
+npm run build        # the static site in out/
+npx wrangler pages dev out --port 3100 &   # serve it like Cloudflare does (needs wrangler)
+npm run e2e          # a real browser: import, tick, reload, play, the bookmark (needs Playwright)
 ```
 
 GitHub runs the first three on every push.

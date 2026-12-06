@@ -54,7 +54,7 @@ describe('the 📥 bookmark', () => {
   const share = { p: { id: 'PLabcdefghijk', t: 'Course' }, v: [{ y: 'aaaaaaaaaaa', t: 'L1', d: 3000, c: [[0, 'Intro'], [600, 'Two']] }, { y: 'bbbbbbbbbbb', t: 'L2', d: 1800, c: [], dl: '0:00 a\n5:00 b\n9:00 c' }], bv: 2 };
   it('reads a link, copied text and plain JSON', async () => {
     const code = await deflate(JSON.stringify(share));
-    for (const t of [`https://x.vercel.app/courses?addz=${code}`, `chapterbox:${code}`, JSON.stringify(share)]) {
+    for (const t of [`https://chapterbox.pages.dev/courses?addz=${code}`, `chapterbox:${code}`, JSON.stringify(share)]) {
       const d = await decodeGrab(t);
       expect(d.p?.t).toBe('Course');
       expect(d.v[1].c).toEqual([[0, 'a'], [300, 'b'], [540, 'c']]);
