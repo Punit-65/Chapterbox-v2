@@ -7,6 +7,7 @@ const PAGES = [
   ['/', '🏠', 'Home'],
   ['/watch', '▶️', 'Watch'],
   ['/study', '📖', 'Self study'],
+  ['/search', '🔎', 'Search'],
   ['/courses', '📚', 'Courses'],
   ['/settings', '⚙️', 'Settings'],
 ] as const;

@@ -53,9 +53,9 @@ label.row { color: var(--muted); }
 .nav .links a.on, .nav .links a:hover { color: var(--text); background: var(--panel2); }
 .nav .save { font-size: .8rem; color: var(--muted); white-space: nowrap; }
 .nav .save.error { color: #ff8a80; }
-@media (max-width: 640px) {
+@media (max-width: 900px) { .nav .brand { display: none; } }
+@media (max-width: 760px) {
   .nav { gap: .5rem; padding: .5rem .6rem; }
-  .nav .brand { display: none; }
   .nav .links .name { display: none; }
   .nav .links a { font-size: 1.2rem; padding: .3rem .6rem; }
 }
@@ -110,8 +110,8 @@ button.google { background: #fff; color: #1f1f1f; border-color: #dadce0; font-we
 }
 .tick.on { background: var(--ok); border-color: var(--ok); }
 .lecture-title { font-size: .8rem; color: var(--muted); padding: .5rem .8rem .2rem; text-transform: uppercase; letter-spacing: .04em; }
-.tabs { display: flex; gap: .3rem; margin-top: .5rem; }
-.tabs button { padding: .2rem .6rem; font-size: .85rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .5rem; }
+.tabs button { padding: .2rem .6rem; font-size: .85rem; white-space: nowrap; }
 .tabs button.on { background: var(--text); color: var(--bg); }
 
 /* courses */
@@ -159,3 +159,7 @@ details.flash[open] summary { margin-bottom: .4rem; }
 .due-link { display: flex; gap: .4rem 1rem; align-items: center; flex-wrap: wrap; text-decoration: none; }
 .due-link:hover { border-color: var(--accent); }
 .due-link .go { margin-left: auto; color: var(--accent); font-weight: 600; }
+
+/* 🔎 search */
+.result .snippet { margin-top: .5rem; color: #c9cdd8; overflow-wrap: anywhere; }
+.result details { margin-top: .4rem; }

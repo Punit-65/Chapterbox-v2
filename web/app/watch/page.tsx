@@ -30,7 +30,7 @@ function Watch() {
 
   const initial = (): Sel | null => {
     const v = store.videos.find((x) => x.id === q.get('v')) ?? store.videos.find((x) => x.id === store.currentId);
-    if (v) return { vid: v.id, idx: Math.max(0, +(q.get('p') ?? v.lastChapter ?? 0) || 0), nonce: 0, play: !!q.get('v') };
+    if (v) return { vid: v.id, idx: Math.max(0, +(q.get('p') ?? v.lastChapter ?? 0) || 0), nonce: 0, play: !!q.get('v') && q.get('play') !== '0' };
     const r = subjects[0] && resume(store, subjects[0]);
     return r ? { vid: r.v.id, idx: r.p.idx, nonce: 0, play: false } : null;
   };
