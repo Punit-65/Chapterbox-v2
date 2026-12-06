@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import CardsPanel from '@/components/CardsPanel';
+import { Quiz, useNameParts } from '@/components/Claude';
 import Page from '@/components/Page';
 import Player, { type PlayerControl } from '@/components/Player';
 import { useBrain } from '@/components/Coach';
@@ -41,6 +42,7 @@ const FACES = [[1, '😀 Easy'], [2, '😐 OK'], [3, '😵 Hard']] as const;
 function Watch() {
   const { store, rev, update, toast } = useStore();
   const brain = useBrain();
+  const nameSplit = useNameParts();
   const q = useSearchParams();
   const groups = useMemo(() => lectureGroups(store), [rev]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -264,6 +266,7 @@ function Watch() {
               <button disabled={!v.duration} onClick={() => {
                 update((s) => { void s; splitLectures([v], 20); }, { toast: '✂️ Split into 20-minute parts' });
                 go(v.id, 0, false, 0);
+                void nameSplit([v], (note) => toast(note.trim()));
               }}>
                 ✂️ Split into 20-minute parts
               </button>
@@ -280,6 +283,7 @@ function Watch() {
             <summary>🃏 Flashcards for this {ps.length > 1 ? 'chapter' : 'video'}{nCards ? ` (${nCards})` : ''}</summary>
             <CardsPanel key={`${v.id}|${p.key}`} v={v} p={p} />
           </details>
+          <Quiz key={`q|${v.id}|${p.key}`} v={v} p={p} parts={ps} />
         </div>
 
         <aside className="chapters">

@@ -10,6 +10,7 @@
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
+import { deflateRawSync } from 'node:zlib';
 import path from 'node:path';
 
 // playwright: from this folder's node_modules, or a global install (NODE_PATH=$(npm root -g))
@@ -286,6 +287,75 @@ await page.getByRole('button', { name: 'Yes, delete it' }).click();
 await page.getByText("You aren't in a group yet.").waitFor();
 ok(!db.groups.some((x) => x.id === g.id) && !db.members.some((m) => m.group_id === g.id), 'group deleted');
 
+// ---- 🧠 Claude: topic names for split parts, and a quiz (the site's /api/ai is pretend too: Claude isn't asked) ----
+const TX = Array.from({ length: 160 }, (_, i) => [i * 30, `words about topic ${Math.floor((i * 30) / 1200)} at ${i * 30}`]);
+const asked = [];
+let failNext = '';
+await context.route(BASE + '/api/ai', async (route) => {
+  const r = route.request();
+  const send = (status, body) => route.fulfill({ status, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.headers().authorization !== `Bearer ${session.access_token}`) return send(401, { error: 'Sign in first' });
+  if (r.method() === 'GET') return send(200, { ok: true });
+  const b = JSON.parse(r.postData());
+  asked.push(b);
+  if (failNext) return send(429, { error: failNext });
+  if (b.do === 'names') return send(200, { names: b.parts.map((_, i) => `Topic ${i}`) });
+  return send(200, { questions: Array.from({ length: 5 }, (_, i) => ({ q: `Question ${i}?`, choices: ['A', 'B', 'C', 'D'], answer: i % 4, why: `Because ${i}.` })) });
+});
+await page.goto(BASE + '/settings');
+await page.getByText('✅ On. Topic names need').waitFor();
+ok(true, '🧠 Settings: Claude is on for this account');
+
+// a lecture with no chapters comes with what is said in it (the 📥 bookmark's copy), and is split into 20-minute parts
+const grab = { v: [{ y: 'cbLecture02', t: 'Continuity', d: 4800, c: [], tx: TX }], bv: 2 };
+await page.goto(BASE + '/courses');
+await page.locator('label', { hasText: 'Split lectures with no chapters' }).locator('input[type=checkbox]').check();
+const pasteBox = page.locator('details', { hasText: 'Big playlist?' });
+await pasteBox.locator('summary').click();
+await pasteBox.locator('textarea').fill('chapterbox:' + deflateRawSync(Buffer.from(JSON.stringify(grab))).toString('base64url'));
+await pasteBox.getByRole('button', { name: 'Add' }).click();
+await page.getByText('✓ Added 1 lecture, 1 split into parts. 🏷 Named the parts of 1 lecture by topic.').waitFor();
+const lec = () => db.stores[0].data.videos.find((x) => x.ytId === 'cbLecture02');
+await until(() => lec()?.chapters.map((c) => c.title).join() === 'Topic 0,Topic 1,Topic 2,Topic 3', '🏷 the parts got topic names, and they are saved');
+ok(asked.length === 1 && asked[0].do === 'names' && asked[0].title === 'Continuity' && asked[0].parts.map((p) => p.start).join() === '0,1200,2400,3600'
+  && asked[0].parts[1].text.startsWith('words about topic 1 at 1200') && !asked[0].parts[1].text.includes('topic 2'), 'Claude was sent what is said in each part');
+ok(!JSON.stringify(db.stores[0].data).includes('words about'), 'what is said in a lecture is never saved with your data');
+
+// 🧠 a quiz on its second part
+await page.goto(BASE + `/watch?v=${lec().id}&p=1&play=0`);
+const quiz = page.locator('details.quiz');
+await quiz.locator('summary', { hasText: '🧠 Quiz me on this chapter' }).click();
+ok((await quiz.innerText()).includes('Claude writes 5 questions on this chapter from what is said in it (from its subtitles).'), 'the quiz uses what is said in this part');
+await quiz.getByRole('button', { name: '🧠 Make 5 questions' }).click();
+await quiz.locator('fieldset').nth(4).waitFor();
+const qa = asked.at(-1);
+ok(qa.do === 'quiz' && qa.course === 'Continuity' && qa.lecture === 'Continuity' && qa.chapter === 'Topic 1' && qa.others.join() === 'Topic 0,Topic 2,Topic 3'
+  && qa.transcript.startsWith('words about topic 1 at 1200') && !qa.transcript.includes('topic 2'), 'Claude was asked about this part, with what is said in it');
+await quiz.locator('fieldset').nth(0).getByLabel('A', { exact: true }).check(); // right: the answer is A
+await quiz.locator('fieldset').nth(1).getByLabel('A', { exact: true }).check(); // wrong: the answer is B
+ok((await quiz.locator('fieldset').nth(0).innerText()).includes('✅ Right. Because 0.') && (await quiz.locator('fieldset').nth(1).innerText()).includes("❌ It's B. Because 1."), 'answers say right or wrong, and why');
+ok((await quiz.locator('.score').innerText()) === '1 of 2 right · 3 to go', 'the score so far');
+await page.screenshot({ path: `${shots}/quiz.png`, fullPage: true });
+await quiz.getByRole('button', { name: '🃏 Keep the ones I missed as flashcards' }).click();
+await page.getByText('🃏 Made 1 card', { exact: true }).waitFor();
+await until(() => (db.stores[0].data.cards || []).some((c) => c.q === 'Question 1?' && c.a === 'B\n\nBecause 1.' && c.src === 'ai' && c.v === lec().id && c.k === '1200'), 'the missed one became a flashcard of this part, saved');
+await quiz.getByRole('button', { name: '🃏 Keep all as flashcards' }).click();
+await page.getByText('🃏 Made 4 cards').waitFor();
+ok(true, 'keeping all adds only the new ones');
+failNext = 'Claude is busy right now (rate limit). Try again in a minute';
+await quiz.getByRole('button', { name: '↻ New questions' }).click();
+await quiz.getByText('🧠 Claude is busy right now (rate limit). Try again in a minute').waitFor();
+ok((await quiz.locator('fieldset').count()) === 5, 'a problem is said, and the questions stay');
+failNext = '';
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(300);
+ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the quiz fits on a phone');
+await quiz.screenshot({ path: `${shots}/quiz-phone.png` });
+await page.setViewportSize({ width: 1280, height: 860 });
+await page.reload();
+await page.locator('details.quiz summary').click();
+ok((await page.locator('details.quiz').innerText()).includes('from what is said in it'), 'reloading the tab keeps what is said (for this visit only)');
+
 // ---- your data comes back from the account; signing out leaves nothing behind ----
 await page.goto(BASE + '/');
 await page.locator('.hboard .sub').first().waitFor();
@@ -295,6 +365,7 @@ await page.getByRole('button', { name: 'Sign out' }).click();
 await page.getByText('Continue with Google').waitFor();
 const left = await page.evaluate(() => Object.keys(localStorage));
 ok(!left.some((x) => x.startsWith('chapterbox:') || x.startsWith('sb-')), 'signed out: none of your data is left in this browser');
+ok(!(await page.evaluate(() => Object.keys(sessionStorage))).some((x) => x.startsWith('chapterbox:')), '…nor what was said in lectures');
 ok(!errors.length, 'no errors on the page' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close();
 console.log('cloud check passed');

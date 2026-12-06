@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
+import { ClaudeCard } from '@/components/Claude';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
 import { brainOf, forgetBrain } from '@/lib/ml';
@@ -93,13 +94,7 @@ export default function Settings() {
         }}>Retrain now</button>
       </div>
 
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>Coming to this site next</h3>
-        <p className="small muted">
-          Still only in the ChapterBox Streamlit app for now: 🧠 quiz questions about a chapter, and 🏷 topic names for long videos split into
-          parts. Your data from here opens there too (📚 Courses → Download backup).
-        </p>
-      </div>
+      <ClaudeCard />
     </Page>
   );
 }

@@ -6,8 +6,8 @@ Why: the Streamlit app needs a server that stays on. This folder is the same app
 Choices (guesses are marked):
 - **Next.js in `/web`** of the same repo, built as a **static site** (`output: 'export'`): every page runs in the
   browser. Cloudflare Pages serves the files; Cloudflare lists static Next.js on Pages as a supported way to run it.
-- **Server parts are Cloudflare Pages Functions** in `web/functions/` (today only `/api/youtube`, which needs the
-  YouTube API key). Later ones (Claude features) go there too. *Guess: if the app ever needs real server rendering,
+- **Server parts are Cloudflare Pages Functions** in `web/functions/`: `/api/youtube` (needs the YouTube API key) and
+  `/api/ai` (🧠 and 🏷, needs the Anthropic API key). *Guess: if the app ever needs real server rendering,
   the move is Cloudflare Workers with vinext or the OpenNext adapter.*
 - **Supabase** for Google sign-in and data, the same free project as 👥 Friends. Each person's data is one JSON row
   (`supabase/web.sql`), the same shape as a backup, so nothing needs converting. *Guess: one row is fine up to a few
@@ -56,7 +56,13 @@ Choices (guesses are marked):
   future; pace and difficulty match to 1e-9. Two small differences: the best-times model is solved exactly (Newton's
   method) where scikit-learn's solver stops a little early, so a chance can differ by about 0.002; and chapters that
   look equally similar can be listed in another order (numpy's own order for ties depends on the computer)
-- 🧠 Quiz me and 🏷 topic names with Claude (a Pages Function with the Anthropic key as a Secret)
+- ✅ 🧠 Quiz me and 🏷 topic names with Claude (`lib/ai.ts`, `lib/aiapi.ts` and `lib/aiclient.ts`, ported from
+  `chapterbox/ai.py`): the Pages Function `functions/api/ai.ts` asks Claude with the Anthropic key (a Secret) and the
+  official SDK, for signed-in accounts listed in `AI_USERS` only, and builds the requests itself (browsers send only a
+  chapter's details), with the same words, model, effort and checks as the Streamlit app. The 📥 bookmark's subtitles
+  are kept in the open tab only, never saved; they are forgotten on sign-out. Checked in `tests/ai.test.ts`,
+  `tests/aiapi.test.ts` (through the real SDK against a pretend API) and `e2e/cloud.mjs`. Small differences: the
+  site needs that `AI_USERS` list (the Streamlit app has one owner), and a reload of the tab keeps the subtitles
 - Optional: keep the Streamlit app and this site in sync automatically (today you move data with a backup file)
 
 ## Phase 4: retire Streamlit (only when you say so)

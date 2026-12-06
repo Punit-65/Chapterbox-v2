@@ -253,6 +253,20 @@ button.big { width: 100%; justify-content: center; padding: .7rem; margin-top: 1
 .cardsbox form textarea { min-height: 60px; margin: .4rem 0; }
 details.flash { padding: .7rem 1rem; }
 details.flash[open] summary { margin-bottom: .4rem; }
+
+/* 🧠 quiz from Claude */
+details.quiz { padding: .7rem 1rem; }
+details.quiz[open] summary { margin-bottom: .5rem; }
+.quiz .qs { display: grid; gap: .9rem; margin-bottom: .8rem; }
+.quiz fieldset.q { border: 0; margin: 0; padding: 0; min-width: 0; }
+.quiz fieldset.q + fieldset.q { border-top: 1px solid var(--line); padding-top: .9rem; }
+.quiz legend { float: left; width: 100%; font-weight: 600; padding: 0; margin: 0 0 .3rem; overflow-wrap: anywhere; }
+.quiz legend + * { clear: both; }
+.quiz .choice { display: flex; gap: .55rem; align-items: flex-start; margin: 0; padding: .2rem 0; color: var(--text); font-size: 1rem; cursor: pointer; overflow-wrap: anywhere; }
+.quiz .choice input { margin: .3rem 0 0; flex: none; }
+.quiz .info { margin: .4rem 0 0; }
+.quiz .score { margin: 0; }
+.info.bad { border-left-color: #eb6263; }
 .due-link { display: flex; gap: .4rem 1rem; align-items: center; flex-wrap: wrap; text-decoration: none; }
 .due-link:hover { border-color: var(--accent); }
 .due-link .go { margin-left: auto; color: var(--accent); font-weight: 600; }
