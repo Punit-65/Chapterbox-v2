@@ -7,3 +7,5 @@ next-env.d.ts
 *.tsbuildinfo
 .vercel
 e2e/shots/
+.wrangler/
+.dev.vars

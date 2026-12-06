@@ -1,19 +1,22 @@
-# Plan: ChapterBox on Vercel
+# Plan: ChapterBox as a website
 
-Why: Vercel runs short-lived functions, not a server that stays on, so the Streamlit app can't run there. This folder
-is the same app rebuilt in Next.js. It keeps the backup JSON format, so data moves both ways at any time.
+Why: the Streamlit app needs a server that stays on. This folder is the same app rebuilt in Next.js, hosted on
+**Cloudflare Pages** (Punit's choice, Dec 2026). It keeps the backup JSON format, so data moves both ways at any time.
 
 Choices (guesses are marked):
-- **Next.js in `/web`** of the same repo; Vercel builds only that folder. The Streamlit app stays as it is.
+- **Next.js in `/web`** of the same repo, built as a **static site** (`output: 'export'`): every page runs in the
+  browser. Cloudflare Pages serves the files; Cloudflare lists static Next.js on Pages as a supported way to run it.
+- **Server parts are Cloudflare Pages Functions** in `web/functions/` (today only `/api/youtube`, which needs the
+  YouTube API key). Later ones (Claude features) go there too. *Guess: if the app ever needs real server rendering,
+  the move is Cloudflare Workers with vinext or the OpenNext adapter.*
 - **Supabase** for Google sign-in and data, the same free project as 👥 Friends. Each person's data is one JSON row
   (`supabase/web.sql`), the same shape as a backup, so nothing needs converting. *Guess: one row is fine up to a few
   MB of data, which is years of study. If it ever gets slow, we split it into tables.*
-- **Pages run in the browser** and talk to Supabase directly; the server only does what needs a secret (the YouTube
-  API key).
 - **Two devices at once**: the same three-way merge as the Streamlit app's gist storage, ported to TypeScript.
 
 ## Phase 1: a usable core (this PR)
 - Google sign-in, data saved to your account, a browser copy as a safety net
+- Hosting on Cloudflare Pages: a static site plus the `/api/youtube` Pages Function
 - 🏠 Home (today, streak, subjects, this week), ▶️ Watch (chapter player, ticks, notes, ratings, split),
   📚 Courses (add by link with a YouTube API key, 📥 bookmark, split, import/download backups), ⚙️ Settings
 - Tests: model, backups, bookmark format, two-device saves; a browser check; GitHub runs them
@@ -28,7 +31,7 @@ Choices (guesses are marked):
 - 🧭 Coach: the 5-step setup and the planner (`chapterbox/coach/`, about 1,000 lines of Python to port with its tests)
 - 🤖 Insights and the four models (`chapterbox/ml.py`); *guess: they run fine in the browser, since they only
   train on your own data*
-- 🧠 Quiz me and 🏷 topic names with Claude (a server route with the Anthropic key)
+- 🧠 Quiz me and 🏷 topic names with Claude (a Pages Function with the Anthropic key as a Secret)
 - Optional: keep the Streamlit app and this site in sync automatically (today you move data with a backup file)
 
 ## Phase 4: retire Streamlit (only when you say so)

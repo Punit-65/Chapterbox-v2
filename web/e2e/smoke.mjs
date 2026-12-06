@@ -1,7 +1,9 @@
 // A quick check of the real app in a browser (the site with no Supabase settings, so data stays in the browser):
 // import the test backup, open a lecture, tick a chapter, reload, and see it's still ticked.
-// Run: npm run build && (npx next start -p 3100 &) && npm run e2e
+// Run: npm run build, then serve out/ the way Cloudflare does: npx wrangler pages dev out --port 3100 (in another
+// terminal), then npm run e2e
 import { createRequire } from 'node:module';
+import { deflateRawSync } from 'node:zlib';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
@@ -98,6 +100,16 @@ await page.waitForTimeout(2500);
 ok(/p=0$/.test(page.url()), 'Previous plays the earlier chapter instead of skipping straight past it');
 s = await saved();
 ok(!lec2().done['300'], 'the chapter left early is not ticked');
+
+// the 📥 bookmark opens Courses with the chapters in the address
+const share = { p: { id: 'PLbookmarktest1', t: 'From the bookmark' }, v: [{ y: 'bmbmbmbmbm1', t: 'Lecture A', d: 1800, c: [[0, 'Start'], [900, 'Middle']] }], bv: 2 };
+const code = deflateRawSync(Buffer.from(JSON.stringify(share))).toString('base64url');
+await page.goto(BASE + '/courses?addz=' + code);
+await page.getByText('Added “From the bookmark”: 1 lecture').waitFor();
+ok(!page.url().includes('addz'), 'bookmark chapters added, and the address cleaned up');
+await page.waitForTimeout(1500); // saved after 0.8 s
+s = await saved();
+ok(JSON.stringify(s.videos.find((v) => v.ytId === 'bmbmbmbmbm1').chapters) === JSON.stringify([{ start: 0, title: 'Start' }, { start: 900, title: 'Middle' }]), 'with its chapters');
 
 // phone size
 await page.setViewportSize({ width: 390, height: 800 });
