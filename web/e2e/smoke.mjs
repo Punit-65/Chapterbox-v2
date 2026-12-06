@@ -22,7 +22,7 @@ page.on('pageerror', (e) => errors.push(String(e)));
 
 // A pretend YouTube player (no YouTube needed): plays at 60× speed, and like the real one it still reports the old
 // chapter's time for a moment after being told to load another.
-await page.addInitScript(() => {
+const fakeYouTube = () => {
   window.YT = { Player: class {
     constructor(el, o) {
       window.__ytVars = o.playerVars;
@@ -53,7 +53,8 @@ await page.addInitScript(() => {
     unMute() { this.muted = false; }
     destroy() { clearInterval(this.iv); }
   } };
-});
+};
+await page.addInitScript(fakeYouTube);
 const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('chapterbox:data') || '{}'));
 
 await page.goto(BASE + '/');
@@ -71,14 +72,28 @@ await page.screenshot({ path: `${shots}/courses.png`, fullPage: true });
 const href = await page.locator('a.bookmark').getAttribute('href');
 ok(href?.startsWith('javascript:'), 'bookmark has its address');
 
+// the backup has the 🧭 coach switched on: its page plans today. Turned off here, so what follows doesn't depend on the
+// time of day (the coach gets its own check at the end, on a set clock)
+await page.goto(BASE + '/coach');
+await page.getByRole('tab', { name: '📍 Today' }).waitFor();
+ok(await page.getByRole('tab', { name: '🎯 Deadlines' }).count() === 1, "the coach's page plans today");
+await page.getByRole('button', { name: '⚙ Settings' }).click();
+await page.getByRole('button', { name: '⏸ Turn the coach off' }).click();
+await page.getByText("Let's make your study plan.").waitFor();
+ok(true, 'the coach turned off: its setup steps show instead');
+
 await page.goto(BASE + '/');
-await page.getByText('Your subjects').waitFor();
+await page.locator('.hboard .sub').first().waitFor();
 await page.screenshot({ path: `${shots}/home.png`, fullPage: true });
-ok(await page.locator('.card .btn.primary').count() >= 5, 'home shows 5 subjects with ▶');
+ok(await page.locator('.hboard .sub .play').count() === 6, 'home lists the 5 subjects and Other study, each with ▶');
+ok((await page.locator('.hboard .sub').first().innerText()).includes('Up next'), 'each says what ▶ starts');
 
 // open Calculus (no chapters → one "Full video" part per lecture)
-await page.locator('.card', { hasText: 'Calculus 1' }).getByRole('link').first().click();
+// ▶ on a subject: a timer on its next chapter, which opens in the player
+await page.getByRole('button', { name: 'Start Calculus 1 (Prof. Leonard)' }).click();
 await page.waitForURL(/\/watch\?v=/);
+await page.locator('.runbar').waitFor();
+ok((await page.locator('.runbar').innerText()).includes('Calculus 1'), '▶ on a subject starts a timer and opens its next chapter');
 await page.locator('.cbl-item').first().waitFor();
 const first = page.locator('.cbl-item').first();
 const title = await first.locator('.cbl-title').innerText();
@@ -89,6 +104,10 @@ await page.screenshot({ path: `${shots}/watch.png` });
 await page.reload();
 await page.locator('.cbl-item').first().waitFor();
 ok(await page.locator('.cbl-item').first().locator('.cbl-tick-on').count() === 1, 'still ticked after reload');
+await page.locator('.runbar').getByRole('button', { name: '✓ Done' }).click();
+await page.locator('.runbar').getByRole('button', { name: 'Skip' }).click();
+await page.locator('.runbar').waitFor({ state: 'detached' });
+ok(true, '✓ Done asks how it went, and the timer is finished');
 
 await page.goto(BASE + '/');
 ok(/[1-9]/.test(await page.locator('.clock').innerText()), 'ticking counted as study time today');
@@ -274,8 +293,8 @@ await page.evaluate((d) => {
 await page.goto(BASE + '/');
 await page.getByText('1 review due · 1 card due').waitFor();
 await page.screenshot({ path: `${shots}/home-due.png`, fullPage: true });
-await page.getByRole('link', { name: /Reviews & flashcards/ }).click();
-await page.getByText('🔁 1 review due').waitFor();
+await page.locator('.hboard.tasks .task', { hasText: 'Reviews & flashcards' }).getByRole('link', { name: 'Open' }).click();
+await page.getByText('🔁 1 review due', { exact: true }).waitFor();
 await page.screenshot({ path: `${shots}/study-due.png`, fullPage: true });
 await page.getByRole('button', { name: '✓ Yes' }).click();
 await page.getByText('✓ Next review in 3 days').waitFor();
@@ -349,6 +368,66 @@ await page.locator('.cal .day.today').waitFor();
 await page.screenshot({ path: `${shots}/phone-home.png`, fullPage: true });
 ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Home fits on a phone');
 ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the menu fits on a phone');
+
+// 🧭 the coach, on a set clock (Monday 7 December 2026, 6:30 in the morning in India), with the backup's coach settings
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true });
+const cp = await ctx.newPage();
+cp.on('pageerror', (e) => errors.push(String(e)));
+await cp.addInitScript(fakeYouTube);
+await cp.clock.install({ time: new Date('2026-12-07T06:30:00+05:30') });
+await cp.goto(BASE + '/courses');
+await cp.locator('input[type=file]').setInputFiles(backup);
+await cp.getByRole('button', { name: 'Import it' }).click();
+await cp.getByText('76 lectures added').waitFor();
+await cp.goto(BASE + '/');
+const plan = cp.locator('.hboard.tasks .task.next, .hboard.tasks .task.now');
+await plan.first().waitFor();
+ok(/\d{1,2}:\d\d (AM|PM) – \d{1,2}:\d\d (AM|PM)/.test(await cp.locator('.hboard.tasks .task').first().innerText()), "today's tasks: the coach's sessions on the clock");
+ok(await cp.locator('.hboard.tasks .task.hl').count() === 1 && (await cp.locator('.hboard.tasks .task.hl').innerText()).includes('▶ Start'), 'the one to do now stands out');
+ok(/^(Now|\d{1,2}:\d\d (AM|PM)) · /.test(await cp.locator('.hboard .sub .ss').first().innerText()), 'subjects in the plan say when');
+await cp.screenshot({ path: `${shots}/coach-home.png`, fullPage: true });
+await cp.goto(BASE + '/coach');
+await cp.locator('.timeline .tl-s').first().waitFor();
+ok((await cp.locator('h2').first().innerText()).startsWith('Today · Mon'), 'the Coach page: today on the clock');
+await cp.screenshot({ path: `${shots}/coach-today.png`, fullPage: true });
+await cp.getByRole('tab', { name: '📆 Next days' }).click();
+await cp.getByText('Total study').waitFor();
+const ics = cp.waitForEvent('download');
+await cp.getByRole('button', { name: /phone calendar/ }).click();
+ok((await ics).suggestedFilename() === 'chapterbox-coach.ics', 'the next 4 weeks download as a calendar file');
+await cp.screenshot({ path: `${shots}/coach-days.png`, fullPage: true });
+await cp.getByRole('tab', { name: '🎯 Deadlines' }).click();
+await cp.getByText('Subjects & deadlines').waitFor();
+ok(await cp.locator('table.grid tbody tr').count() >= 5, 'every subject with what is left and when it finishes');
+await cp.getByRole('tab', { name: '🗓 Week review' }).click();
+await cp.getByText('What slipped').waitFor();
+await cp.getByRole('tab', { name: '📍 Today' }).click();
+await cp.locator('.energy').getByRole('radio').first().click();
+await cp.getByText(/Today is planned as/).waitFor();
+ok(true, 'how your energy is today plans the day again');
+await cp.goto(BASE + '/');
+const next = await cp.locator('.hboard.tasks .task.hl').innerText();
+await cp.locator('.hboard.tasks .task.hl').getByRole('button', { name: '▶ Start' }).click();
+await cp.locator('.runbar').waitFor();
+ok(true, '▶ Start on a planned session starts its timer');
+if (!/Practice|Review|Self study/.test(next)) {
+  await cp.waitForURL(/\/watch\?v=/);
+  await cp.locator('.cbp-time').waitFor();
+  ok((await cp.locator('.runbar').innerText()).includes(next.split('\n')[0].trim()), 'a lecture session opens in the player');
+}
+await cp.locator('.runbar').getByRole('button', { name: '✓ Done' }).click();
+const rate = cp.locator('.runbar').getByRole('button', { name: '😐 OK' });
+if (await rate.count()) await rate.click();
+else await cp.locator('.runbar').getByRole('button', { name: '💾 Save' }).click();
+await cp.locator('.runbar').waitFor({ state: 'detached' });
+await cp.goto(BASE + '/');
+await cp.locator('.hboard.tasks .task.done').first().waitFor();
+ok(true, 'finished: the session is ticked off in today’s tasks');
+await cp.goto(BASE + '/study');
+await cp.getByText('💡 Ideas for your self-study time').waitFor();
+await cp.screenshot({ path: `${shots}/coach-study.png`, fullPage: true });
+ok(true, 'Self study has ideas for your self-study time');
+await ctx.close();
 
 ok(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close();

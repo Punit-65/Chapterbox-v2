@@ -3,10 +3,12 @@
 // chapterbox/model.py (material, credit_self) and chapterbox/ui/state.py (start_self, finish_session, log_self).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
-  courseVideos, difficulty, findOwner, isSelf, ownerKey, ownerOf, owners, partLen, parts, progress, rate, reachOf, reviewKind, scheduleReview,
-  statDay, type Course, type Part, type Store, type Video,
+  courseVideos, findOwner, isSelf, ownerKey, ownerOf, owners, partLen, parts, progress, rate, reachOf, reviewKind, scheduleReview,
+  localNow, statDay, tzOf, type Course, type Part, type Store, type Video,
 } from './model';
-import { roundHalfEven } from './py';
+import { makeDiff, todayPlan } from './coach/planner';
+import type { Brain } from './coach/schedule';
+import { pySum, roundHalfEven } from './py';
 
 export const MATERIAL_TYPES: Record<string, string> = { book: '📘 Book', notes: '📝 Notes or PDF', questions: '🧩 Question bank', topics: '📋 Topic list' };
 export const KINDS: Record<string, string> = {
@@ -147,16 +149,17 @@ export function subjectName(s: Store, key: string | null | undefined): string {
 
 // ---------------- the timer ----------------
 export type Unit = { vid: string; key: string; from: number; to: number; vlen: number; cut: boolean; est: boolean };
+/** A running timer (py.run): a 📖 self-study timer, a planned session of the 🧭 coach, or ⏱ a chapter you time yourself. */
 export type Run = {
-  id: string; start: number; s: string | null; units: Unit[]; prac: boolean; rev: boolean; self: boolean; kind: string;
-  goal: number; day: string; free: boolean; start_reach: Record<string, number>; already_done: string[]; [k: string]: any;
+  id: string; start: number; s: string | null; units: Unit[]; prac: boolean; rev: boolean; self?: boolean; kind?: string;
+  goal?: number; day: string; free?: boolean; start_reach: Record<string, number>; already_done: string[]; [k: string]: any;
 };
 export const running = (s: Store): Run | null => (s.py?.run as Run) || null;
 const nowTs = () => Date.now() / 1000;
 const rid = (prefix: string) => prefix + Math.random().toString(16).slice(2, 10).padEnd(8, '0');
 
 /** Where each part stood when the timer started: how far you had got, and whether it was already done. */
-function snapshot(s: Store, units: Unit[]) {
+export function snapshot(s: Store, units: Unit[]) {
   const reach: Record<string, number> = {}, done: string[] = [];
   for (const u of units) {
     const v = s.videos.find((x) => x.id === u.vid);
@@ -187,7 +190,6 @@ export function startSelf(s: Store, key: string | null, kind: string, today: str
     kind: kind in KINDS ? kind : 'other', goal: Math.trunc(opts.goal || 0), day: today, free: true, ...snapshot(s, units),
   };
   (s.py ??= {}).run = run;
-  s.py.sessions ??= [];
   return run;
 }
 
@@ -195,20 +197,35 @@ export function cancelRun(s: Store) {
   if (s.py) s.py.run = null;
 }
 
-/** ✓ Done: count the time as self study, tick the topic (or move it on by the time studied when `partial`).
- *  minutes fixes a timer you forgot to stop. */
+/** ✓ Done. Ported from chapterbox/ui/state.py finish_session: tick the parts the session finished, count the time, and
+ *  keep a record (the 🤖 pace model learns from it). What counts is measured from where each part stood when the timer
+ *  started (the player moves 'reach' while you watch). Study without a video (📖 self study, ✍️ practice, 🔁 reviews,
+ *  your own material) counts as self study; a lecture session counts its video as watched and the rest (pausing,
+ *  notes) as extra. minutes fixes a timer you forgot to stop; partial: a topic you didn't finish moves on by the time
+ *  studied; rating: how it was (1 easy, 2 OK, 3 hard). A planned session without parts is ticked off in today's plan. */
 export function finishRun(
   s: Store, today: string,
-  opts: { minutes?: number | null; note?: string; kind?: string | null; partial?: boolean; rating?: number | null; now?: number } = {},
+  opts: { minutes?: number | null; note?: string; kind?: string | null; partial?: boolean; rating?: number | null; now?: number; brain?: Brain | null } = {},
 ) {
   const run = running(s);
   if (!run) return null;
   const end = opts.now ?? nowTs();
-  const elapsed = opts.minutes == null ? Math.max(60, end - run.start) : Math.max(60, Math.round(opts.minutes * 60));
+  const elapsed = opts.minutes == null ? Math.max(60, end - run.start) : Math.max(60, roundHalfEven(opts.minutes * 60));
+  const own = !!(run.self || run.prac || run.rev);
+  const t = todayPlan(s, new Date(end * 1000), opts.brain ?? null); // the Python app re-plans today here too (if a setting changed)
+  const snap = 'start_reach' in run; // timers started before this was kept count the old way
   const startReach = run.start_reach || {}, before = new Set(run.already_done || []);
   const units = (run.units || []).map((u) => ({ ...u }));
+  // how hard each part is, as it was when you pressed ✓ Done (your rating below changes it only for the next time)
+  const diffOf = makeDiff(s, opts.brain ?? null);
+  for (const u of units) {
+    const v = s.videos.find((x) => x.id === u.vid);
+    const p = v && parts(s, v).find((x) => x.key === String(u.key));
+    if (v && p) diffOf(v, p);
+  }
   let video = 0, chaptersDone = 0;
-  if (opts.partial) {
+  const diffs: number[] = [];
+  if (opts.partial && own) {
     // part of a topic: it moves on by the time studied (your estimate is in study time)
     const share = elapsed / Math.max(1, units.length);
     for (const u of units) {
@@ -224,26 +241,49 @@ export function finishRun(
     const p: Part | undefined = v && parts(s, v).find((x) => x.key === String(u.key));
     if (!v || !p) continue;
     const uk = `${v.id}:${p.key}`, full = partLen(v, p), reach = reachOf(v, p);
+    const wasDone = snap ? before.has(uk) : !!v.done[p.key];
     if (!u.cut || u.to >= full - 5) {
       if (!v.done[p.key]) {
         v.done[p.key] = true;
-        scheduleReview(s, v, p.key, reviewKind(v, p.key, difficulty(s, v, p)), today);
+        scheduleReview(s, v, p.key, reviewKind(v, p.key, diffOf(v, p)), today);
       }
-      if (!before.has(uk)) chaptersDone++;
+      if (!wasDone) chaptersDone++; // finished in this session (even if the player ticked it already)
     } else (v.reach ??= {})[p.key] = Math.max(reach, u.to);
     if (opts.rating === 1 || opts.rating === 2 || opts.rating === 3) rate(s, v, p, opts.rating, today);
-    video += Math.max(0, u.to - Math.max(u.from, startReach[uk] ?? u.from));
+    const from = snap ? (startReach[uk] ?? u.from) : reach < u.to ? reach : u.from;
+    video += Math.max(0, u.to - Math.max(u.from, from));
+    diffs.push(diffOf(v, p));
   }
-  if (!units.length || opts.partial) video = 0;
+  if (run.prac || run.rev || (run.self && !run.units?.length) || opts.partial) {
+    video = 0; // (a part of a topic, measured by the time you studied, would teach the pace model nothing)
+    if (t.sessions.some((x) => x.id === run.id)) (t.marks ??= {})[run.id] = true;
+  }
   const sd = statDay(s, today);
   sd.c = (sd.c || 0) + chaptersDone;
   const kind = opts.kind && opts.kind in KINDS ? opts.kind : run.kind || 'other';
-  creditSelf(s, today, elapsed, run.s, kind);
+  if (own) creditSelf(s, today, elapsed, run.s, kind); // no video: all of it is self study
+  else {
+    sd.s = (sd.s || 0) + video;
+    sd.x = (sd.x || 0) + Math.max(0, elapsed - video);
+    if (run.s && video) {
+      const o = (sd.o ??= {});
+      o[run.s] = (o[run.s] || 0) + video;
+    }
+    if (!Array.isArray(s.hours)) s.hours = Array(24).fill(0);
+    const h = Math.floor(localNow(tzOf(s), new Date(run.start * 1000)).min / 60);
+    s.hours[h] = (s.hours[h] || 0) + video;
+    (s.blk ??= []).push([Math.trunc(run.start * 1000), Math.trunc(end * 1000), Math.trunc(video)]); // the website learns from sittings too
+  }
   const rec: Record<string, any> = {
     id: run.id, day: run.day || today, s: run.s, start: run.start, end: opts.minutes == null ? end : run.start + elapsed, elapsed, video,
-    status: 'done', prac: !!run.prac, rev: !!run.rev, planned_a: run.a ?? null, d: 2.5, rating: opts.rating ?? null, self: true, kind,
+    status: 'done', prac: !!run.prac, rev: !!run.rev, planned_a: run.a ?? null, d: diffs.length ? pySum(diffs) / diffs.length : 2.5,
+    rating: opts.rating ?? null,
   };
-  if (opts.note?.trim()) rec.note = opts.note.trim().slice(0, 300);
+  if (own) {
+    rec.self = true;
+    rec.kind = kind;
+    if (opts.note?.trim()) rec.note = opts.note.trim().slice(0, 300);
+  }
   ((s.py ??= {}).sessions ??= []).push(rec);
   s.py.run = null;
   return rec;
@@ -251,7 +291,7 @@ export function finishRun(
 
 /** Self study you did without the timer: it counts on that day like timed study. */
 export function logSelf(s: Store, day: string, minutes: number, key: string | null, kind: string, note = '') {
-  const secs = Math.max(60, Math.round(minutes * 60));
+  const secs = Math.max(60, roundHalfEven(minutes * 60));
   kind = kind in KINDS ? kind : 'other';
   creditSelf(s, day, secs, key, kind);
   const rec: Record<string, any> = { id: rid('log-'), day, s: key, start: null, end: null, elapsed: secs, video: 0, status: 'done', self: true, kind, manual: true };
@@ -275,15 +315,6 @@ export const selfLog = (s: Store, since: string) =>
   ((s.py?.sessions as any[]) || [])
     .filter((x) => x?.self && (x.day || '') >= since)
     .sort((a, b) => ((b.day || '') + String(b.start ?? 0).padStart(14, '0')).localeCompare((a.day || '') + String(a.start ?? 0).padStart(14, '0')));
-
-/** What the running timer is about, in a line. */
-export function runWhat(s: Store, run: Run): string {
-  if (run.units?.length) {
-    const v = s.videos.find((x) => x.id === run.units[0].vid);
-    return (KINDS[run.kind] || '📖') + ' · ' + (v ? v.title : 'a removed topic');
-  }
-  return (KINDS[run.kind] || '') + (run.s ? ' · ' + subjectName(s, run.s).replace(/^\S+ /, '') : ' · on my own');
-}
 
 /** The topic of your material to study next. */
 export const nextTopic = (s: Store, c: Course) => courseVideos(s, c).find((v) => !v.done['0']) ?? null;

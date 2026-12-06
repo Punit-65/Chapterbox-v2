@@ -11,6 +11,7 @@ import Player, { type PlayerControl } from '@/components/Player';
 import { useStore } from '@/components/StoreProvider';
 import { ChapterList, LectureList } from '@/components/WatchLists';
 import { cardsFor } from '@/lib/cards';
+import { runRange, startFree } from '@/lib/coach/session';
 import { addDoubt, doubtNote, doubtsIn, sameDoubt, setDoubtNote, type Doubt } from '@/lib/home';
 import {
   autoNext, difficulty, findPart, fmt, fmtDur, isCourse, lectureNum, ownerKey, ownerOf, ownerVideos, partLen, partName, parts, rate, setDone,
@@ -19,6 +20,7 @@ import {
 import {
   chapterItems, firstOpen, lectureGroups, lectureProgress, lectureToOpen, level, neighbours, nextLecture, playable, resumeAt, thumb, type Spot,
 } from '@/lib/watch';
+import { running } from '@/lib/selfstudy';
 import { splitLectures } from '@/lib/youtube';
 
 export default function WatchPage() {
@@ -45,7 +47,9 @@ function Watch() {
       const ps = parts(store, asked);
       const pi = q.get('p');
       const p = pi !== null && /^\d+$/.test(pi) && ps[+pi] ? ps[+pi] : firstOpen(store, asked);
-      return { vid: asked.id, idx: p.idx, from: resumeAt(asked, p), nonce: 0, play: q.get('play') !== '0' };
+      const t = q.get('t'); // a moment in it (seconds into the part), e.g. a confusing moment to watch again
+      const at = t !== null && /^\d+$/.test(t) ? Math.min(+t, Math.max(0, partLen(asked, p) - 1)) : resumeAt(asked, p);
+      return { vid: asked.id, idx: p.idx, from: at, nonce: 0, play: q.get('play') !== '0' };
     }
     // where you were last, else your first lecture: at the first part not done yet (where you stopped in it)
     const last = store.videos.find((x) => x.id === store.currentId);
@@ -88,6 +92,12 @@ function Watch() {
 
   const { prev, next } = useMemo(() => (v && p ? neighbours(store, v, p) : { prev: null, next: null }), [v, p, rev]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // a coach session that plans only a stretch of this chapter: the player plays that stretch (from where you start it)
+  const run = running(store);
+  const rr = v && p ? runRange(run, v.id, p.key) : null;
+  const to = rr && rr.to != null && rr.to > 0 ? rr.to : null;
+  const from = sel ? (to == null || sel.from < to - 1 ? sel.from : Math.min(rr!.from, to - 1)) : 0;
+
   // how far you got: kept every 5 seconds of video, saved a little later
   const lastKept = useRef(-1);
   useEffect(() => {
@@ -100,9 +110,14 @@ function Watch() {
     lastKept.current = secs;
     update((s) => void watched(s, v, p, secs, today(s)), { delay: 15000 });
   };
-  /** the chapter played to its end: it's done, and the next one starts by itself (if you want that) */
+  /** the chapter played to its end: it's done, and the next one starts by itself (if you want that). The end of a
+   *  session's stretch only counts as watched: you finish the session on its bar. */
   const onEnd = () => {
     if (!v || !p) return;
+    if (to != null) {
+      update((s) => void watched(s, v, p, to, today(s)), { toast: '✅ Part finished. Press ✓ Done on the session bar when you are done studying' });
+      return;
+    }
     update((s) => {
       watched(s, v, p, partLen(v, p), today(s));
       if (!v.done[p.key]) setDone(s, v, p, true, today(s));
@@ -184,7 +199,7 @@ function Watch() {
               {nextLec && <button onClick={() => openLecture(nextLec.id)} title="The first part not done yet in the next lecture">Next lecture ⏭</button>}
             </div>
           </div>
-          <Player ytId={v.ytId} a={p.start} b={p.end} at={p.start + sel!.from} nonce={sel!.nonce} play={sel!.play}
+          <Player ytId={v.ytId} a={to != null ? p.start + from : p.start} b={to != null ? p.start + to : p.end} at={p.start + from} nonce={sel!.nonce} play={sel!.play}
             onPos={onPos} onEnd={onEnd} onConfused={confused} onNav={(g) => goTo(g === 'next' ? next : prev)} control={control} />
 
           <div className="card winfo">
@@ -192,7 +207,7 @@ function Watch() {
               <h2 className="grow">{ps.length > 1 ? `${p.idx + 1}. ${p.title}` : v.title}</h2>
               <div className="row wbtns">
                 <button disabled={!prev} onClick={() => goTo(prev)} title="The part before (Shift+P)">⏮ Prev</button>
-                <button onClick={() => go(v.id, p.idx, true, 0)} title="Play this part from its start">↺ Restart</button>
+                <button onClick={() => go(v.id, p.idx, true, 0)} title={to != null ? 'Play this part of your session from the chapter’s start' : 'Play this part from its start'}>↺ Restart</button>
                 <button className={v.stars?.[p.key] ? 'starred' : ''} onClick={() => star(v, p)}
                   title="Your revise list: a starred chapter comes back for spaced reviews after you finish it">
                   {v.stars?.[p.key] ? '★ Revise' : '☆ Revise'}
@@ -206,8 +221,9 @@ function Watch() {
               </div>
             </div>
             <p className="muted small">
-              Part {p.idx + 1} of {ps.length}{len ? ` · ${fmt(len)} long` : ''} · {level(difficulty(store, v, p))} ·{' '}
-              <a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.ytId)}&t=${Math.trunc(p.start + resumeAt(v, p))}s`} target="_blank" rel="noreferrer">
+              Part {p.idx + 1} of {ps.length}{len ? ` · ${fmt(len)} long` : ''}{to != null ? ` · playing ${fmt(from)}–${fmt(to)} of it` : ''} ·{' '}
+              {level(difficulty(store, v, p))} ·{' '}
+              <a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.ytId)}&t=${Math.trunc(p.start + (to != null ? from : resumeAt(v, p)))}s`} target="_blank" rel="noreferrer">
                 Open on YouTube ↗
               </a>
             </p>
@@ -232,6 +248,11 @@ function Watch() {
               Keys: <kbd>Space</kbd> play/pause · <kbd>←</kbd> <kbd>→</kbd> 5 s · <kbd>Shift</kbd>+<kbd>N</kbd> / <kbd>Shift</kbd>+<kbd>P</kbd> next/prev ·{' '}
               <kbd>F</kbd> full screen
             </p>
+            {!run && !done && (
+              <button className="wide" onClick={() => update((s) => void startFree(s, v.id, p.key), { toast: '⏱ Timer on. Good luck!' })}>
+                ⏱ Time my study of this chapter (teaches the coach my real pace)
+              </button>
+            )}
           </div>
           {!v.chapters.length && (
             <div className="card small">
