@@ -57,8 +57,11 @@ def turn_on(s: dict, f: dict, hub: FR.Hub):
                     code = f['code']
                 else:
                     code = hub.create(c)
+            except FR.FriendError as e:
+                st.error(str(e))
+                return
             except Exception as e:
-                st.error(f'GitHub said no: {e}. The token needs **Gists: Read and write**.')
+                st.error(f'Couldn’t reach GitHub: {e}')
                 return
             s['py']['friends'] = {**f, 'on': True, 'name': name.strip()[:30], 'code': code, 'list': f.get('list') or []}
             st.session_state.friend_card, st.session_state.friend_card_t = c, time.time()

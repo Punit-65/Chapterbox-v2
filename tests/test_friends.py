@@ -210,3 +210,20 @@ def test_opening_the_page_shares_your_card_once(data_file):
     n = sum(1 for m, _ in gh.calls if m == 'PATCH')
     a.run()
     assert sum(1 for m, _ in gh.calls if m == 'PATCH') == n                     # nothing changed: nothing sent again
+
+
+def test_a_token_without_gist_rights_gets_a_plain_fix():
+    class NoGists(FakeGists):
+        def post(self, url, headers=None, json=None, timeout=None):
+            return self.R(403, {'message': 'Resource not accessible by personal access token', 'status': '403'})
+    with pytest.raises(FR.FriendError) as e:
+        FR.Hub('t', NoGists()).create({})
+    assert 'Gists' in str(e.value) and 'Read and write' in str(e.value) and '403' not in str(e.value)
+
+
+def test_other_github_errors_still_say_what_github_said():
+    class Down(FakeGists):
+        def post(self, url, headers=None, json=None, timeout=None):
+            return self.R(502, {'message': 'Bad gateway'})
+    with pytest.raises(FR.FriendError, match='502'):
+        FR.Hub('t', Down()).create({})
