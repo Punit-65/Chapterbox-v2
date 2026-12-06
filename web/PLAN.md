@@ -38,7 +38,12 @@ Choices (guesses are marked):
   planned sessions in today's tasks come with 🧭 Coach in phase 3
 
 ## Phase 3: the planner and the models
-- 🧭 Coach: the 5-step setup and the planner (`chapterbox/coach/`, about 1,000 lines of Python to port with its tests)
+- ✅ 🧭 Coach's planner (`lib/coach/`, ported from `chapterbox/coach/`): settings, free time, sleep, the day-by-day
+  plan, today's plan, deadlines, the coach's messages, fix options, the week table and the calendar file. Checked
+  against the Streamlit app in 23 situations, every day of each full plan (`tests/coach.test.ts`; the fixture is made
+  by `tests/fixtures/coach_fixture.py`). Same arithmetic as Python (its rounding, its float sums), so both apps make
+  the same plan to the minute
+- 🧭 Coach's page and its 5-step setup, and the coach's sessions in Home's today's tasks
 - 🤖 Insights and the four models (`chapterbox/ml.py`); *guess: they run fine in the browser, since they only
   train on your own data*
 - 🧠 Quiz me and 🏷 topic names with Claude (a Pages Function with the Anthropic key as a Secret)

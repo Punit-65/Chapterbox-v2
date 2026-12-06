@@ -6,6 +6,7 @@ import {
   courseVideos, difficulty, findOwner, isSelf, ownerKey, ownerOf, owners, partLen, parts, progress, rate, reachOf, reviewKind, scheduleReview,
   statDay, type Course, type Part, type Store, type Video,
 } from './model';
+import { roundHalfEven } from './py';
 
 export const MATERIAL_TYPES: Record<string, string> = { book: '📘 Book', notes: '📝 Notes or PDF', questions: '🧩 Question bank', topics: '📋 Topic list' };
 export const KINDS: Record<string, string> = {
@@ -18,12 +19,7 @@ const b36 = (n: number) => Math.max(0, Math.trunc(n)).toString(36);
 export const newId = (prefix: string, nowMs: number) =>
   prefix + b36(nowMs) + Array.from({ length: 5 }, () => B36[Math.floor(Math.random() * 36)]).join('');
 
-/** Python's round(): halves go to the even number (22.5 → 22), so both apps make the same minutes. */
-export function roundHalfEven(x: number): number {
-  const f = Math.floor(x), d = x - f;
-  if (Math.abs(d - 0.5) > 1e-9) return Math.round(x);
-  return f % 2 === 0 ? f : f + 1;
-}
+export { roundHalfEven }; // Python's round(), so both apps make the same minutes
 const clampMin = (m: number) => Math.trunc(Math.max(5, Math.min(600, roundHalfEven(m))));
 
 // ---------------- your own material ----------------
