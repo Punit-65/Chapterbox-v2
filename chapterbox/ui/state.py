@@ -13,9 +13,9 @@ import streamlit as st
 
 from .. import ai as AI
 from .. import coach as C
-from .. import friends as FR
 from .. import ml
 from .. import model as M
+from .. import social as SO
 from .. import storage as S
 
 
@@ -115,6 +115,7 @@ def save(msg: str | None = None):
             st.toast('🔄 Also kept what you did in your other tab or device')
         if msg:
             st.toast(msg)
+        share_card()
         return
     try:
         merged = getattr(storage(), 'merged', 0)
@@ -129,21 +130,57 @@ def save(msg: str | None = None):
     share_card()
 
 
-# ---------------- 👥 study with friends: your card ----------------
-SHARE_EVERY = 120        # seconds between card updates (starting or stopping a timer goes out at once)
+# ---------------- 👥 study groups (an account on the friends' shared Supabase project) ----------------
+SHARE_EVERY = 120        # seconds between updates of your numbers (starting or stopping a timer goes out at once)
 
 
-def friends_hub() -> FR.Hub | None:
-    """GitHub, with the token the app already has for your data (tests put a fake one in st.session_state['_friends_http'])."""
-    fake = st.session_state.get('_friends_http')
-    if fake is not None:
-        return FR.Hub('test-token', fake)
-    token = (secrets().get('storage') or {}).get('github_token')
-    return FR.Hub(token) if token else None
+def social_cfg() -> dict:
+    """[social] url and key in the secrets: the Supabase project you and your friends share."""
+    c = secrets().get('social') or {}
+    return c if c.get('url') and c.get('key') else {}
 
 
-def friends_cfg() -> dict:
-    return store()['py'].get('friends') or {}
+def social() -> SO.Client | None:
+    """The shared project, logged in if you are (tests put a fake one in st.session_state['_social_http'])."""
+    cfg = social_cfg()
+    fake = st.session_state.get('_social_http')
+    if not cfg and fake is None:
+        return None
+    cl = st.session_state.get('social')
+    if cl is None:
+        cl = SO.Client(cfg.get('url') or 'https://test.supabase.co', cfg.get('key') or 'sb_publishable_test', http=fake)
+        cl.on_refresh = _keep_login
+        st.session_state.social = cl
+        acc = store()['py'].get('account') or {}
+        if acc.get('rt'):                   # logged in before (on any of your devices): carry on without a password
+            try:
+                cl.resume(acc['rt'])
+            except Exception as e:
+                st.session_state.social_error = f'Please log in again ({e})'
+                if 'account' in store()['py']:
+                    store()['py']['account'] = {'email': acc.get('email')}
+                    _save_quietly()
+    return cl
+
+
+def _keep_login(sess: dict):
+    """A new refresh token (each one works once): keep the newest with your data, so you stay logged in."""
+    s = store()
+    s['py']['account'] = {'rt': sess['refresh'], 'uid': sess.get('uid'), 'email': sess.get('email')}
+    _save_quietly()
+
+
+def _save_quietly():
+    st.session_state._syncing = True
+    try:
+        save()
+    finally:
+        st.session_state._syncing = False
+
+
+def logged_in() -> bool:
+    cl = social()
+    return bool(cl and cl.session)
 
 
 def daily_goal(s: dict, k: str) -> float:
@@ -152,31 +189,36 @@ def daily_goal(s: dict, k: str) -> float:
 
 
 def share_card(force: bool = False) -> bool:
-    """Send your card to your friend gist if sharing is on and something changed. Never gets in the way of saving:
-    a failure is kept in st.session_state.friend_error and shown on the 👥 Friends page."""
-    f = friends_cfg()
-    if not f.get('on') or not f.get('code'):
+    """Send your numbers to the shared project if you're logged in and something changed. Never gets in the way of
+    saving: a failure is kept in st.session_state.social_error and shown on the 👥 Friends page."""
+    if st.session_state.get('_syncing'):
         return False
-    hub = friends_hub()
-    if hub is None:
+    cl = social()
+    if not cl or not cl.session:
         return False
     s = store()
     k, _ = today_now()
-    c = FR.card(s, f.get('name') or '', k, daily_goal(s, k), now_ts())
-    last, when = st.session_state.get('friend_card'), st.session_state.get('friend_card_t', 0.0)
+    c = SO.my_card(s, k, daily_goal(s, k))
+    last, when = st.session_state.get('social_card'), st.session_state.get('social_card_t', 0.0)
     if not force:
-        if FR.same_card(last, c):
+        if last == c:
             return False
         if (last or {}).get('since') == c['since'] and time.time() - when < SHARE_EVERY:
             return False
+    st.session_state._syncing = True
     try:
-        hub.publish(f['code'], c)
-        st.session_state.friend_card, st.session_state.friend_card_t = c, time.time()
-        st.session_state.friend_error = None
+        cl.save_profile(c)
+        back = not st.session_state.get('social_backfilled')
+        cl.save_days(SO.my_days(s, k, SO.BACKFILL if back else 2))
+        st.session_state.social_backfilled = True
+        st.session_state.social_card, st.session_state.social_card_t = c, time.time()
+        st.session_state.social_error = None
         return True
-    except Exception as e:           # no network, GitHub down, token without gist rights...
-        st.session_state.friend_error = str(e)
+    except Exception as e:           # no network, the project paused, logged out somewhere else...
+        st.session_state.social_error = str(e)
         return False
+    finally:
+        st.session_state._syncing = False
 
 
 def restore(data: dict, msg: str = '⏪ Restored') -> bool:

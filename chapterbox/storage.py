@@ -34,8 +34,8 @@ _GONE = object()
 COUNTERS = {('stats', '*', 's'), ('stats', '*', 'c'), ('stats', '*', 'x'), ('stats', '*', 'o', '*'), ('stats', '*', 'p', '*'),
             ('stats', '*', 'ss'), ('stats', '*', 'sk', '*')}
 FARTHEST = {('videos', '*', 'reach', '*'), ('videos', '*', 'wt', '*')}
-WHOLE = {('py', 'today'), ('py', 'run'), ('py', 'energy'), ('py', 'plans', '*')}       # never mixed: yours wins
-BY_ID = {('videos',), ('courses',), ('cards',), ('py', 'sessions'), ('py', 'todos'), ('py', 'ddays'), ('py', 'friends', 'list')}
+WHOLE = {('py', 'today'), ('py', 'run'), ('py', 'energy'), ('py', 'plans', '*'), ('py', 'account')}       # never mixed: yours wins
+BY_ID = {('videos',), ('courses',), ('cards',), ('py', 'sessions'), ('py', 'todos'), ('py', 'ddays')}
 
 
 def _is(path: tuple, rules: set) -> bool:
@@ -432,6 +432,8 @@ def summary(store: dict) -> dict:
 def export_backup(store: dict) -> str:
     """A backup the website can open too. Your own material (📖 self study) isn't something the website can play, so it
     travels in the Python-only part (py.material) and comes back when the backup is imported here."""
+    if (store.get('py') or {}).get('account'):      # 👥 your login stays with your data, never in a backup file
+        store = dict(store, py={k: v for k, v in store['py'].items() if k != 'account'})
     mats = M.materials(store)
     if not mats:
         return json.dumps(store, ensure_ascii=False)

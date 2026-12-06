@@ -1,191 +1,315 @@
-"""👥 Study with friends: today's study time for you and your friends, side by side (off until you turn it on).
-
-How it works is in chapterbox/friends.py: each of you shares a small card through a secret GitHub gist, and its id is
-your friend code."""
+"""👥 Friends, like YPT's groups: log in, make a group or join one with its code, and see everyone's study time today
+(this week, this month), who is studying right now, goals and streaks. How it works: chapterbox/social.py."""
 from __future__ import annotations
 
 import time
 
 import streamlit as st
 
-from .. import friends as FR
 from .. import model as M
+from .. import social as SO
 from . import state as S
 
-FRESH = 60               # seconds a friend's card is kept before it is read again
+FRESH = 60               # seconds a group's board is kept before it is read again
+COLS = 3                 # tiles in a row (a phone stacks them)
+FORGET = ('social_error', 'social_profile', 'social_groups', 'social_board', 'social_card', 'social_backfilled')
 
 
 def page():
-    s = S.store()
-    st.title('👥 Study with friends')
-    hub = S.friends_hub()
-    if hub is None:
-        st.info('Study with friends shares your study time through GitHub, with the same token the online app uses for your data. '
-                'Add `github_token` under `[storage]` in the app’s secrets (see README → *Put it online*), then come back here.')
+    st.title('👥 Friends')
+    cl = S.social()
+    if cl is None:
+        setup_note()
         return
-    f = S.friends_cfg()
-    if not f.get('on'):
-        turn_on(s, f, hub)
+    if st.session_state.get('social_error'):
+        st.warning(st.session_state.social_error)
+    if not cl.session:
+        login(cl)
         return
-    if st.session_state.get('friend_error'):
-        st.warning(f"Your card couldn't be updated just now: {st.session_state.friend_error}")
-    S.share_card()               # keep your card current while the page is open
-    board()
-    add_friend(s, hub)
-    with st.expander('⚙️ Sharing settings'):
-        settings(s, f, hub)
+    me = my_profile(cl)
+    if me is None:
+        return
+    S.share_card()                   # keep your numbers current while the page is open
+    groups = my_groups(cl)
+    top(me)
+    if not groups:
+        st.info('You aren’t in a group yet. Make one and send its code to your friends, or join theirs with the code they sent you.')
+        new_or_join(cl, open_=True)
+    else:
+        names = {g['id']: g['name'] for g in groups}
+        if st.session_state.get('so_next_pick') in names:        # a group you just made or joined
+            st.session_state.group_pick = st.session_state.pop('so_next_pick')
+        pick = st.session_state.get('group_pick')
+        if pick not in names:
+            pick = groups[0]['id']
+        if len(groups) > 1:
+            pick = st.segmented_control('Group', list(names), format_func=names.get, default=pick, key='group_pick',
+                                        label_visibility='collapsed') or pick
+        g = next(x for x in groups if x['id'] == pick)
+        board(g['id'])
+        group_box(cl, g)
+        new_or_join(cl)
+    account(cl, me)
 
 
-# ---------------- turning it on ----------------
-def turn_on(s: dict, f: dict, hub: FR.Hub):
-    st.markdown('See how long your friends studied today, and let them see yours. It’s off until you turn it on.')
-    st.markdown('- Only your **name, today’s study time, your daily goal, your streak and whether a timer is running** are shared. '
-                'Never your courses, notes or anything else.\n'
-                '- You get a **friend code**. Anyone you give it to can see your card, so give it only to friends.\n'
-                '- Your friends give you their codes, and they show up on your board.')
-    with st.form('friends_on'):
-        name = st.text_input('Your name on the board', value=f.get('name') or '', max_chars=30, placeholder='e.g. Punit')
-        if st.form_submit_button('👥 Turn on study with friends', type='primary'):
-            if not name.strip():
-                st.error('Pick a name your friends will recognise')
-                return
-            k, _ = S.today_now()
-            c = FR.card(s, name, k, S.daily_goal(s, k), S.now_ts())
-            try:
-                if f.get('code'):                 # turned on again: the same code, so friends don't need a new one
-                    hub.publish(f['code'], c)
-                    code = f['code']
+def setup_note():
+    st.info('**Study with friends, like YPT:** an account for each of you, groups you join with a code, and a board of '
+            'everyone’s study time.\n\nIt needs a free Supabase project that you and your friends share. One person makes it '
+            '(about 5 minutes, see `supabase/README.md`), then everyone adds the same two lines to their app’s secrets:\n\n'
+            '```toml\n[social]\nurl = "https://xxxx.supabase.co"\nkey = "sb_publishable_..."\n```')
+
+
+# ---------------- logging in ----------------
+def login(cl: SO.Client):
+    st.markdown('Log in to study with your friends: groups, a live board of everyone’s study time, streaks.')
+    st.caption('Shared with people in your groups: your name, a status line, your study time per day, your daily goal, your streak and '
+               'whether a timer is running. Never your courses or notes.')
+    a, b = st.tabs(['Log in', 'Create account'])
+    acc = S.store()['py'].get('account') or {}
+    with a:
+        with st.form('so_login'):
+            email = st.text_input('Email', value=acc.get('email') or '', key='so_email')
+            pw = st.text_input('Password', type='password', key='so_pw')
+            if st.form_submit_button('Log in', type='primary'):
+                try:
+                    sess = cl.sign_in(email, pw)
+                except Exception as e:
+                    st.error(str(e))
                 else:
-                    code = hub.create(c)
-            except FR.FriendError as e:
-                st.error(str(e))
-                return
-            except Exception as e:
-                st.error(f'Couldn’t reach GitHub: {e}')
-                return
-            s['py']['friends'] = {**f, 'on': True, 'name': name.strip()[:30], 'code': code, 'list': f.get('list') or []}
-            st.session_state.friend_card, st.session_state.friend_card_t = c, time.time()
-            S.save('👥 Sharing is on. Send your friend code to your friends')
+                    logged_in(sess)
+        st.caption('Forgot your password? Ask the person who set up your group’s Supabase project: they can help '
+                   'from Supabase → Authentication → Users.')
+    with b:
+        with st.form('so_signup'):
+            name = st.text_input('Your name (what friends see)', max_chars=30, key='so_new_name')
+            email = st.text_input('Email', key='so_new_email')
+            pw = st.text_input('Password (at least 6 characters)', type='password', key='so_new_pw')
+            if st.form_submit_button('Create account', type='primary'):
+                if not name.strip():
+                    st.error('Pick a name your friends will recognise')
+                elif len(pw) < 6:
+                    st.error('The password needs at least 6 characters')
+                else:
+                    try:
+                        sess = cl.sign_up(email, pw, name)
+                    except Exception as e:
+                        st.error(str(e))
+                    else:
+                        st.session_state.so_pending_name = name.strip()[:30]
+                        if sess:
+                            logged_in(sess)
+                        else:
+                            st.success('Account made. Open the link in the email you just got, then log in here.')
+
+
+def logged_in(sess: dict):
+    S._keep_login(sess)
+    for k in FORGET:
+        st.session_state.pop(k, None)
+    st.rerun()
+
+
+def my_profile(cl: SO.Client) -> dict | None:
+    """Your row; made the first time you come here (the name you signed up with, or the start of your email)."""
+    p = st.session_state.get('social_profile')
+    if p:
+        return p
+    try:
+        p = cl.profile()
+        if p is None:
+            name = st.session_state.pop('so_pending_name', None) or (cl.session.get('email') or 'me').split('@')[0][:30]
+            s = S.store()
+            k, _ = S.today_now()
+            cl.save_profile({'name': name, **SO.my_card(s, k, S.daily_goal(s, k))})
+            p = cl.profile() or {'id': cl.uid, 'name': name}
+    except Exception as e:
+        st.error(f'Couldn’t reach your study groups: {e}')
+        if st.button('Try again'):
             st.rerun()
+        return None
+    st.session_state.social_profile = p
+    return p
 
 
-# ---------------- the board ----------------
-def read_friend(hub: FR.Hub, code: str, refresh: bool = False) -> dict:
-    cache = st.session_state.setdefault('friend_cache', {})
-    hit = cache.get(code)
+def my_groups(cl: SO.Client, refresh: bool = False) -> list[dict]:
+    hit = st.session_state.get('social_groups')
     if hit and not refresh and time.time() - hit[0] < FRESH:
         return hit[1]
     try:
-        c = hub.fetch(code)
+        gs = cl.groups()
     except Exception as e:
-        c = {'error': str(e)}
-    cache[code] = (time.time(), c)
-    return c
+        st.error(str(e))
+        return hit[1] if hit else []
+    st.session_state.social_groups = (time.time(), gs)
+    return gs
 
 
-def rows(s: dict, refresh: bool = False) -> list[dict]:
-    """You and each friend as they stand right now, most studied today first."""
-    f = S.friends_cfg()
-    hub = S.friends_hub()
+def forget_groups():
+    st.session_state.pop('social_groups', None)
+    st.session_state.pop('social_board', None)
+
+
+# ---------------- the top: you, today ----------------
+def top(me: dict):
+    s = S.store()
     k, _ = S.today_now()
-    now = S.clock()
     run = S.running()
-    me_today = M.studied(s['stats'].get(k)) + (max(0.0, S.now_ts() - run['start']) if run and run.get('start') else 0)
-    out = [{'me': True, 'name': f.get('name') or 'You', 'today': me_today, 'goal': S.daily_goal(s, k), 'streak': M.streak(s, k),
-            'studying': bool(run), 'week': sum(M.studied(s['stats'].get(M.add_days(k, -i))) for i in range(7))}]
-    for x in f.get('list') or []:
-        c = read_friend(hub, x['id'], refresh)
-        row = {'id': x['id'], 'name': x.get('name') or c.get('name') or 'A friend', 'login': c.get('login', '')}
-        if c.get('error'):
-            row['error'] = c['error']
-        elif c.get('off'):
-            row['off'] = True
-        else:
-            row.update(FR.live(c, now))
-        out.append(row)
-    return sorted(out, key=lambda r: (r.get('error') is not None or r.get('off', False), -r.get('today', 0)))
+    today = M.studied(s['stats'].get(k)) + (max(0.0, S.now_ts() - run['start']) if run and run.get('start') else 0)
+    with st.container(border=True):
+        a, b = st.columns([3, 2])
+        a.markdown(f"### {'🟢' if run else '⚪'} {me.get('name') or 'You'}")
+        if me.get('status'):
+            a.caption(me['status'])
+        b.metric('You today', clock(today), help='Counts the timer that is running now too')
+
+
+def clock(sec: float) -> str:
+    """Study time like YPT shows it: 0:00:00."""
+    sec = max(0, int(sec or 0))
+    return f'{sec // 3600}:{sec % 3600 // 60:02d}:{sec % 60:02d}'
+
+
+# ---------------- a group's board ----------------
+def read_board(gid: str, period: str, refresh: bool = False):
+    cl = S.social()
+    k, _ = S.today_now()
+    since = M.add_days(SO.period_start(k, period), -1)       # a day early: friends in other time zones
+    key = (gid, since)
+    hit = st.session_state.get('social_board')
+    if hit and hit[0] == key and not refresh and time.time() - hit[1] < FRESH:
+        return hit[2]
+    data = cl.board(gid, since)
+    st.session_state.social_board = (key, time.time(), data)
+    return data
 
 
 @st.fragment(run_every=FRESH)
-def board():
-    s = S.store()
-    head, btn = st.columns([4, 1])
-    head.markdown('**🏆 Today**')
-    refresh = btn.button('🔄 Refresh', width='stretch')
-    rs = rows(s, refresh)
-    rank = 0
-    for r in rs:
-        with st.container(border=True):
-            who = f"**{r['name']}**" + (' (you)' if r.get('me') else f" · @{r['login']}" if r.get('login') else '')
-            if r.get('error'):
-                st.markdown(f'{who}  \n⚠️ {r["error"]}')
-                continue
-            if r.get('off'):
-                st.markdown(f'{who}  \n⏸ Stopped sharing')
-                continue
-            rank += 1
-            medal = {1: '🥇', 2: '🥈', 3: '🥉'}.get(rank, f'{rank}.')
-            live = ' · 🟢 studying now' if r['studying'] else ''
-            st.markdown(f'{medal} {who}{live}')
-            goal = r.get('goal') or 0
-            bits = [f"{M.fmt_dur(r['today'])}" + (f" of {M.fmt_dur(goal)}" if goal else ''), f"🔥 {r['streak']} day{'s' if r['streak'] != 1 else ''}",
-                    f"{M.fmt_dur(r['week'])} this week"]
-            st.progress(min(1.0, r['today'] / goal) if goal else 0.0, text=' · '.join(bits))
-    if len(rs) == 1:
-        st.caption('Nobody here yet. Send your friend code (below) to a friend, and add theirs.')
+def board(gid: str):
+    a, b = st.columns([4, 1])
+    period = a.segmented_control('Period', list(SO.PERIODS), format_func=SO.PERIODS.get, default='today', key='so_period',
+                                 label_visibility='collapsed') or 'today'
+    refresh = b.button('🔄', help='Refresh now', width='stretch')
+    try:
+        people, days = read_board(gid, period, refresh)
+    except Exception as e:
+        st.error(f'Couldn’t read the group: {e}')
+        return
+    cl = S.social()
+    now = S.clock()
+    rows = SO.ranking(people, days, period, now, cl.uid if cl else None)
+    on = sum(r['studying'] for r in rows)
+    st.caption(f"{len(rows)} member{'s' if len(rows) != 1 else ''} · 🟢 {on} studying now")
+    for i in range(0, len(rows), COLS):
+        cols = st.columns(COLS)
+        for c, (n, r) in zip(cols, enumerate(rows[i:i + COLS], start=i + 1)):
+            with c.container(border=True):
+                tile(n, r, period, now.timestamp())
 
 
-# ---------------- adding and removing friends ----------------
-def add_friend(s: dict, hub: FR.Hub):
-    f = S.friends_cfg()
-    with st.container(border=True):
-        st.markdown('**Your friend code** · send it to friends so they can add you')
-        st.code(f['code'], language=None)
-        with st.form('friend_add', clear_on_submit=True):
-            a, b = st.columns([3, 2])
-            text = a.text_input('Their friend code', placeholder='Paste the code your friend sent you')
-            nick = b.text_input('Name (optional)', max_chars=30, placeholder='Shown instead of theirs')
-            if st.form_submit_button('➕ Add friend'):
-                code = FR.parse_code(text)
-                if not code:
-                    st.error("That doesn't look like a friend code")
-                elif code == f['code']:
-                    st.error("That's your own code")
-                elif any(x['id'] == code for x in f.get('list') or []):
-                    st.info('They’re already on your board')
+def tile(n: int, r: dict, period: str, now: float):
+    medal = {1: '🥇', 2: '🥈', 3: '🥉'}.get(n, f'{n}.')
+    you = ' (you)' if r['me'] else ''
+    st.markdown(f"{medal} {'🟢' if r['studying'] else '⚪'} **{r['name']}**{you}")
+    st.markdown(f"## {clock(r['total'])}")
+    if period == 'today' and r['goal']:
+        st.progress(min(1.0, r['today'] / r['goal']), text=f"{int(100 * r['today'] / r['goal'])}% of {M.fmt_dur(r['goal'])}")
+    bits = [f"🔥 {r['streak']}"] + (['studying now'] if r['studying'] else [SO.ago(r['seen'], now)])
+    st.caption(' · '.join(bits) + (f"  \n{r['status']}" if r['status'] else ''))
+
+
+# ---------------- groups: make, join, invite, leave ----------------
+def group_box(cl: SO.Client, g: dict):
+    mine = g.get('owner') == cl.uid
+    with st.expander(f"ℹ️ {g['name']}: invite code, {'settings' if mine else 'leave'}"):
+        if g.get('about'):
+            st.markdown(g['about'])
+        st.markdown('**Invite code** · friends join with it (👥 Friends → Make a group or join one)')
+        st.code(g['code'], language=None)
+        if mine:
+            with st.form(f"so_edit_{g['id']}"):
+                name = st.text_input('Name', value=g['name'], max_chars=40)
+                about = st.text_area('About', value=g.get('about') or '', max_chars=200)
+                if st.form_submit_button('Save'):
+                    act(lambda: cl.edit_group(g['id'], {'name': name.strip()[:40] or g['name'], 'about': about.strip()[:200]}), 'Saved')
+            hit = st.session_state.get('social_board')
+            people = hit[2][0] if hit and hit[0][0] == g['id'] else []
+            others = {p['id']: p.get('name') or 'Someone' for p in people if p['id'] != cl.uid}
+            if others:
+                who = st.selectbox('Take someone out of the group', [''] + list(others), format_func=lambda i: others.get(i, '…'))
+                if who and st.button('Take out'):
+                    act(lambda: cl.leave_group(g['id'], who), 'Taken out of the group')
+            if st.button('🗑 Delete this group', help='For everyone in it. Their own study time stays.'):
+                st.session_state.so_confirm_delete = g['id']
+            if st.session_state.get('so_confirm_delete') == g['id']:
+                st.warning(f"Delete **{g['name']}** for everyone?")
+                if st.button('Yes, delete it', type='primary'):
+                    st.session_state.pop('so_confirm_delete', None)
+                    act(lambda: cl.delete_group(g['id']), 'Group deleted')
+        elif st.button('🚪 Leave this group'):
+            act(lambda: cl.leave_group(g['id']), 'You left the group')
+
+
+def new_or_join(cl: SO.Client, open_: bool = False):
+    with st.expander('➕ Make a group or join one', expanded=open_):
+        a, b = st.columns(2)
+        with a.form('so_new_group', clear_on_submit=True):
+            st.markdown('**Make a group**')
+            name = st.text_input('Group name', max_chars=40, placeholder='e.g. JEE 2027 night owls')
+            about = st.text_input('About (optional)', max_chars=200)
+            if st.form_submit_button('Make it', type='primary'):
+                if not name.strip():
+                    st.error('Give it a name')
                 else:
-                    c = read_friend(hub, code, refresh=True)
-                    if c.get('error'):
-                        st.error(c['error'])
-                    else:
-                        f.setdefault('list', []).append({'id': code, 'name': nick.strip()[:30]})
-                        S.save(f"👥 Added {nick.strip() or c.get('name') or 'your friend'}")
-                        st.rerun()
+                    def mk():
+                        g = cl.create_group(name.strip()[:40], about.strip()[:200])
+                        st.session_state.so_next_pick = (g or {}).get('id')
+                    act(mk, '👥 Group made. Send its invite code to your friends')
+        with b.form('so_join', clear_on_submit=True):
+            st.markdown('**Join a group**')
+            code = st.text_input('Invite code', max_chars=20, placeholder='8 letters and numbers')
+            if st.form_submit_button('Join'):
+                if not code.strip():
+                    st.error('Paste the code your friend sent you')
+                else:
+                    def jn():
+                        g = cl.join_group(code)
+                        st.session_state.so_next_pick = (g or {}).get('id')
+                    act(jn, '👥 You joined')
 
 
-def settings(s: dict, f: dict, hub: FR.Hub):
-    name = st.text_input('Your name on the board', value=f.get('name') or '', max_chars=30, key='friends_name')
-    if name.strip() and name.strip() != f.get('name'):
-        f['name'] = name.strip()[:30]
-        S.save('Name saved')
-        S.share_card(force=True)
-    for x in list(f.get('list') or []):
-        a, b = st.columns([4, 1])
-        c = (st.session_state.get('friend_cache') or {}).get(x['id'], (0, {}))[1]
-        a.markdown(f"{x.get('name') or c.get('name') or 'A friend'} · `{x['id'][:8]}…`")
-        if b.button('Remove', key=f"fr_rm_{x['id']}"):
-            f['list'] = [y for y in f['list'] if y['id'] != x['id']]
-            S.save('Removed from your board')
+def act(fn, msg: str):
+    try:
+        fn()
+    except Exception as e:
+        st.error(str(e))
+        return
+    forget_groups()
+    st.toast(msg)
+    st.rerun()
+
+
+# ---------------- you ----------------
+def account(cl: SO.Client, me: dict):
+    with st.expander('🙂 Your profile'):
+        with st.form('so_me'):
+            name = st.text_input('Name', value=me.get('name') or '', max_chars=30)
+            status = st.text_input('Status (a short line friends see)', value=me.get('status') or '', max_chars=80, placeholder='e.g. Boards in 40 days 💪')
+            if st.form_submit_button('Save'):
+                try:
+                    cl.save_profile({'name': name.strip()[:30] or me.get('name') or 'me', 'status': status.strip()[:80]})
+                except Exception as e:
+                    st.error(str(e))
+                else:
+                    st.session_state.pop('social_profile', None)
+                    forget_groups()
+                    st.toast('Saved')
+                    st.rerun()
+        st.caption(f"Logged in as {cl.session.get('email') or 'you'}")
+        if st.button('Log out'):
+            cl.sign_out()
+            s = S.store()
+            s['py']['account'] = {'email': (s['py'].get('account') or {}).get('email')}
+            for k in FORGET:
+                st.session_state.pop(k, None)
+            S.save('Logged out')
             st.rerun()
-    st.divider()
-    st.caption('Stopping sharing replaces your card with a “stopped sharing” note. Your friend code stays the same if you turn it on again.')
-    if st.button('⏸ Stop sharing'):
-        try:
-            hub.publish(f['code'], {'v': 1, 'off': True, 'name': f.get('name') or ''})
-        except Exception as e:
-            st.error(f"Couldn't reach GitHub, so your card is still up: {e}")
-            return
-        f['on'] = False
-        st.session_state.pop('friend_card', None)
-        S.save('⏸ Sharing stopped')
-        st.rerun()
