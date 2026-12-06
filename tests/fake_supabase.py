@@ -17,8 +17,9 @@ class R:
 
 
 class FakeSupabase:
-    def __init__(self, confirm_email=False):
-        self.confirm_email = confirm_email
+    def __init__(self, confirm_email=False, google=True):
+        self.confirm_email, self.google = confirm_email, google
+        self.codes = {}                       # Google sign-ins waiting: code -> (uid, email, code_challenge)
         self.users = {}                       # email -> {'id', 'password', 'name', 'confirmed'}
         self.access, self.refresh = {}, {}    # token -> uid
         self.profiles, self.daily, self.groups, self.members = {}, {}, {}, {}
@@ -66,12 +67,39 @@ class FakeSupabase:
                 return R(400, {'code': 400, 'error_code': 'refresh_token_not_found', 'msg': 'Invalid Refresh Token: Refresh Token Not Found'})
             email = next(e for e, u in self.users.items() if u['id'] == uid)
             return R(200, self._session(uid, email))
+        if path == 'token?grant_type=pkce':
+            got = self.codes.pop(json['auth_code'], None)              # each code works once
+            if not got:
+                return R(404, {'code': 404, 'error_code': 'flow_state_not_found', 'msg': 'invalid flow state, no valid flow state found'})
+            uid, email, ch = got
+            from chapterbox.social import challenge
+            if challenge(json['code_verifier']) != ch:
+                return R(400, {'code': 400, 'error_code': 'bad_code_verifier', 'msg': 'code challenge does not match previously saved code verifier'})
+            return R(200, self._session(uid, email))
         if path == 'recover':
             return R(200, {})
         if path == 'logout':
             self.access.pop(headers['Authorization'].split()[1], None)
             return R(204)
         return R(404, {'msg': 'no such route'})
+
+    def get(self, url, headers=None, timeout=None):
+        self.calls.append(('GET', url.split('/v1/', 1)[1]))
+        if url.endswith('/auth/v1/settings'):
+            return R(200, {'external': {'email': True, 'google': self.google}})
+        return R(404, {'msg': 'no such route'})
+
+    def google_says_yes(self, authorize_url, email, name='Google person'):
+        """What happens in the browser: Google signs the person in (making the account the first time), and Supabase
+        sends them back to redirect_to?code=..."""
+        from urllib.parse import parse_qs, urlsplit
+        q = {k: v[0] for k, v in parse_qs(urlsplit(authorize_url).query).items()}
+        assert q['provider'] == 'google' and q['code_challenge_method'] == 's256'
+        if email not in self.users:
+            self.add_user(email, password=None, name=name)
+        code = f'code-{next(self.n)}'
+        self.codes[code] = (self.users[email]['id'], email, q['code_challenge'])
+        return q['redirect_to'], code
 
     # ---------------- the database ----------------
     def _mates(self, uid):

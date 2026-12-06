@@ -10,8 +10,12 @@ running started, your time zone, and one number per day (seconds studied). Never
 """
 from __future__ import annotations
 
+import base64
 import datetime as dt
+import hashlib
+import secrets
 import time
+import urllib.parse
 from zoneinfo import ZoneInfo
 
 import requests
@@ -89,6 +93,27 @@ class Client:
         r = self._auth('token?grant_type=password', {'email': email.strip(), 'password': password})
         if r.status_code >= 300:
             raise _err(r, 'Logging in')
+        return self._took(r.json())
+
+    def providers(self) -> dict:
+        """Which ways to log in the project has turned on: {'google': True, 'email': True, ...} (empty if unknown)."""
+        try:
+            r = self.http.get(f'{self.url}/auth/v1/settings', headers={'apikey': self.key}, timeout=10)
+            return dict((r.json() or {}).get('external') or {}) if r.status_code < 300 else {}
+        except (requests.RequestException, ValueError, AttributeError):
+            return {}
+
+    # --- Google (Supabase does the Google part; we get a one-time code back on our own address) ---
+    def google_url(self, back_to: str, verifier: str) -> str:
+        """Where 'Continue with Google' goes. Google sends you to Supabase, and Supabase back to back_to?code=..."""
+        q = urllib.parse.urlencode({'provider': 'google', 'redirect_to': back_to, 'code_challenge': challenge(verifier), 'code_challenge_method': 's256'})
+        return f'{self.url}/auth/v1/authorize?{q}'
+
+    def google_done(self, code: str, verifier: str) -> dict:
+        """Swap the code Supabase sent back (with the secret only this app knows) for a login."""
+        r = self._auth('token?grant_type=pkce', {'auth_code': code, 'code_verifier': verifier})
+        if r.status_code >= 300:
+            raise _err(r, 'Signing in with Google')
         return self._took(r.json())
 
     def resume(self, refresh: str) -> dict:
@@ -174,6 +199,26 @@ class Client:
         people = self._call('GET', 'profiles', {'id': inn, 'select': '*'}, doing='Reading the group') or []
         days = self._call('GET', 'daily', {'user_id': inn, 'day': f'gte.{since_day}', 'select': 'user_id,day,secs'}, doing='Reading the group') or []
         return people, days
+
+
+def new_verifier() -> str:
+    """The secret half of a Google sign-in (PKCE): it stays in the app, only its fingerprint goes to Google."""
+    return secrets.token_urlsafe(48)
+
+
+def challenge(verifier: str) -> str:
+    return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+
+
+def back_address(url: str) -> str:
+    """This app's 👥 Friends page, from the address the browser has open (whatever page, whatever ?query)."""
+    u = urllib.parse.urlsplit(url or '')
+    base = u.path.replace('/~/+', '').rstrip('/')                # Streamlit Cloud serves the app itself under /~/+/
+    base = base[:base.rfind('/')] if base.rsplit('/', 1)[-1] in PAGES else base
+    return urllib.parse.urlunsplit((u.scheme, u.netloc, f'{base}/friends', '', ''))
+
+
+PAGES = {'friends', 'watch', 'self-study', 'coach', 'insights', 'courses', 'search', 'settings', 'home'}
 
 
 def _iso(ts: float) -> str:
