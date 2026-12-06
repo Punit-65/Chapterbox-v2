@@ -44,6 +44,13 @@ def page():
             st.rerun()
     restore_box(s)
     with st.container(border=True):
+        st.markdown('**🧠 Help from Claude** (optional): quiz questions under each chapter on ▶ Watch, and topic names for lectures split into equal parts.')
+        if S.ai_key():
+            st.caption('✅ On. Topic names need the lecture\'s subtitles, which come with the 📥 Grab chapters bookmark.')
+        else:
+            st.caption('Off. To turn it on, make an API key at console.anthropic.com and add it to the app’s secrets, then reboot the app:')
+            st.code('[ai]\nanthropic_api_key = "sk-ant-..."', language='toml')
+    with st.container(border=True):
         st.markdown('**🕐 Time zone** (the app may run on a server in another country)')
         cur = (s.get('py') or {}).get('tz') or 'Asia/Kolkata'
         z = st.selectbox('Time zone', ZONES if cur in ZONES else [cur] + ZONES, index=(ZONES if cur in ZONES else [cur] + ZONES).index(cur), label_visibility='collapsed')

@@ -6,6 +6,7 @@ import re
 
 import streamlit as st
 
+from .. import ai as AI
 from .. import coach as C
 from .. import model as M
 from . import state as S
@@ -222,6 +223,67 @@ def cards_panel(v: dict, c: dict, key: str, notes: str = ''):
     if cards and b.button(f'▶ Practise these ({len(cards)})', key=f'{key}_rev', width='stretch'):
         start_review([x['id'] for x in cards])
         st.switch_page(st.session_state.pages['self'])
+
+
+def quiz_panel(v: dict, c: dict, chs: list[dict], notes: str = ''):
+    """🧠 Claude asks a few questions about this chapter (only when the app has an Anthropic API key). Answer them here, and keep
+    the ones worth remembering as 🃏 flashcards. The questions last until you leave the app; the cards are saved."""
+    key = S.ai_key()
+    if not key:
+        return
+    s = S.store()
+    qk = f"quiz_{v['id']}_{c['key']}"
+    qz = st.session_state.get(qk)
+    tx = S.transcripts().get(v['ytId'])
+    said = AI.transcript_between(tx, c['start'], c.get('end')) if tx else ''
+    with st.expander('🧠 Quiz me on this chapter', expanded=bool(qz)):
+        if not qz:
+            src = ('what is said in it (from its subtitles)' if said else
+                   'its title' + (' and your notes' if notes.strip() else '') + '. Grab the lecture with the 📥 bookmark first and I can use what is said in it')
+            st.caption(f'Claude writes 5 questions on this chapter from {src}.')
+            if not said and not notes.strip() and AI.PART_RE.match(c['title']):
+                st.caption('⚠️ This part has no name and no notes yet, so the questions can only follow the lecture\'s title.')
+        if st.button('↻ New questions' if qz else '🧠 Make 5 questions', key=f'{qk}_go', width='stretch'):
+            try:
+                with st.spinner('Claude is writing questions…'):
+                    qs = AI.quiz(key, M.owner_of(s, v)['title'], v['title'], c['title'], [x['title'] for x in chs if x is not c], notes, said)
+                st.session_state[qk] = {'gen': (qz or {}).get('gen', 0) + 1, 'qs': qs}
+                st.rerun()
+            except AI.AIError as e:
+                st.error(f'🧠 {e}')
+        if not qz:
+            return
+        missed = []
+        answered = 0
+        for i, x in enumerate(qz['qs']):
+            st.markdown(f"**{i + 1}. {md(x['q'])}**")
+            pick = st.radio(f'Question {i + 1}', range(len(x['choices'])), index=None, key=f"{qk}_{qz['gen']}_{i}",
+                            format_func=lambda j, x=x: x['choices'][j], label_visibility='collapsed')
+            if pick is None:
+                continue
+            answered += 1
+            why = f" {md(x['why'])}" if x.get('why') else ''
+            if pick == x['answer']:
+                st.success('✅ Right.' + why)
+            else:
+                missed.append(x)
+                st.error(f"❌ It's **{md(x['choices'][x['answer']])}**." + why)
+        if answered:
+            st.caption(f'{answered - len(missed)} of {answered} right' + (f" · {len(qz['qs']) - answered} to go" if answered < len(qz['qs']) else ''))
+        a, b = st.columns(2)
+        k, now = S.today_now()[0], int(S.now_ts() * 1000)
+        if a.button('🃏 Keep the ones I missed as flashcards', key=f'{qk}_miss', width='stretch', disabled=not missed):
+            n = M.add_cards(s, v, c['key'], [AI.as_card(x) for x in missed], 'ai', k, now)
+            if n:
+                S.save(f"🃏 Made {n} card{'s' if n != 1 else ''}")
+                st.rerun()
+            st.toast('Those cards are already here')
+        if b.button('🃏 Keep all as flashcards', key=f'{qk}_all', width='stretch'):
+            n = M.add_cards(s, v, c['key'], [AI.as_card(x) for x in qz['qs']], 'ai', k, now)
+            if n:
+                S.save(f"🃏 Made {n} card{'s' if n != 1 else ''}")
+                st.rerun()
+            st.toast('Those cards are already here')
 
 
 def start_review(ids: list[str]):

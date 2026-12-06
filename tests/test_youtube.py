@@ -233,7 +233,7 @@ def test_reading_a_playlist_reuses_one_connection_per_worker(monkeypatch):
 
 def test_the_bookmark_is_a_javascript_link_to_this_app():
     b = Y.bookmarklet('https://chapterbox.streamlit.app/courses')
-    assert b.startswith('javascript:') and 'chapterbox.streamlit.app%2Fcourses' in b and len(b) < 12000
+    assert b.startswith('javascript:') and 'chapterbox.streamlit.app%2Fcourses' in b and len(b) < 16000   # far under the 65,536 characters Firefox allows in a bookmark
 
 
 # ---------------- splitting, and keeping progress when chapters change ----------------

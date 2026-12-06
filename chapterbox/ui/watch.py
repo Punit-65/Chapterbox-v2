@@ -289,6 +289,7 @@ def info(s, v, c, b, chs, prev, nxt, length, to, frm):
     n_cards = len(M.cards_for(s, v, c['key']))
     with st.expander('🃏 Flashcards for this chapter' + (f' ({n_cards})' if n_cards else '')):
         W.cards_panel(v, c, f"wcards_{v['id']}_{c['key']}", note)
+    W.quiz_panel(v, c, chs, note)
     if whole and not v.get('chapters') and (v.get('duration') or 0) > 1800:
         x1, x2 = st.columns([3, 2], vertical_alignment='center')
         x1.caption('This lecture has no chapters. Split it into equal parts, or get the real chapters with the 📥 bookmark in 📚 Courses.')
@@ -296,7 +297,7 @@ def info(s, v, c, b, chs, prev, nxt, length, to, frm):
         if x2.button(f'✂️ Split into {mins}-min parts', key=f"wsplit_{v['id']}", width='stretch'):
             Y.split_lectures([v], mins)
             S.select_unit(v['id'], '0', 0)
-            S.save('✂️ Split into parts')
+            S.save('✂️ Split into parts' + S.name_parts([v]))
             st.rerun()
 
 

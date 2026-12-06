@@ -77,9 +77,11 @@ def receive_grab():
         return
     s = S.store()
     try:
-        res = Y.import_lectures(s, Y.decode_grab(code), auto_split_min=split_pref(s) or None)
+        data = Y.decode_grab(code)
+        res = Y.import_lectures(s, data, auto_split_min=split_pref(s) or None)
         M.ensure(s)
-        st.session_state.grab_note = ('success', '📥 ' + summary(res))
+        S.keep_transcripts(data)
+        st.session_state.grab_note = ('success', '📥 ' + summary(res) + S.name_parts(res['videos']))
         S.save('📥 Chapters added from YouTube')
     except ValueError as e:
         st.session_state.grab_note = ('error', f'📥 {e}')
@@ -122,7 +124,7 @@ def page():
                            f"or split {'them' if len(bare) > 1 else 'it'} into {split_pref(s)}-min parts.")
                 if c2.button(f'✂️ Split into {split_pref(s)}-min parts', key=f'split_{key}', width='stretch'):
                     n, skipped = Y.split_lectures(bare, split_pref(s))
-                    S.save(f'✂️ Split {n} lecture(s)' + (f'. {skipped} had no length: add it in ✂️ Chapters' if skipped else ''))
+                    S.save(f'✂️ Split {n} lecture(s)' + (f'. {skipped} had no length: add it in ✂️ Chapters' if skipped else '') + S.name_parts(bare))
                     st.rerun()
             with st.expander('✂️ Chapters, rename, delete'):
                 vi = st.selectbox('Lecture', range(len(vids)), format_func=lambda i, vids=vids: f'L{i + 1} · {vids[i]["title"]}', key=f'ed_l_{key}') if len(vids) > 1 else 0
@@ -268,9 +270,11 @@ def grab_section(s):
         pasted = a.text_input('Paste', key='grab_paste', placeholder='chapterbox:…', label_visibility='collapsed')
         if b.button('Add', key='grab_add', width='stretch', disabled=not pasted.strip()):
             try:
-                res = Y.import_lectures(s, Y.decode_grab(pasted), auto_split_min=split_pref(s) or None)
+                data = Y.decode_grab(pasted)
+                res = Y.import_lectures(s, data, auto_split_min=split_pref(s) or None)
                 M.ensure(s)
-                st.session_state.grab_note = ('success', '📥 ' + summary(res))
+                S.keep_transcripts(data)
+                st.session_state.grab_note = ('success', '📥 ' + summary(res) + S.name_parts(res['videos']))
                 S.save('📥 Chapters added')
                 st.rerun()
             except ValueError as e:

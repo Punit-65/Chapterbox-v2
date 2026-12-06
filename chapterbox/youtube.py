@@ -380,7 +380,7 @@ def fetch(url: str, with_chapters: bool = True, progress=None, workers: int = 4,
 
 
 # ---------------- the 📥 Grab chapters bookmark ----------------
-MAX_GRAB_BYTES = 2_000_000          # a playlist of 500 lectures with chapters is far less; more is not from the bookmark
+MAX_GRAB_BYTES = 8_000_000          # 500 lectures with chapters are far less, and subtitles are capped at 60 KB a lecture
 
 
 def _inflate(raw: bytes) -> bytes:
@@ -394,7 +394,8 @@ def _inflate(raw: bytes) -> bytes:
 def decode_grab(text: str) -> dict:
     """What the bookmark sends (a link with ?addz=…, the copied 'chapterbox:…' text, or plain JSON) → the share format.
     A lecture whose page had no chapter list comes with the timestamp lines of its description ('dl'): they count as
-    chapters the way YouTube counts them."""
+    chapters the way YouTube counts them. One with no chapters at all may come with its subtitles ('tx', [[sec, text], …]):
+    they go to data['tx'][ytId]."""
     t = (text or '').strip()
     m = re.search(r'addz=([\w-]+)', t)
     t = m.group(1) if m else t[len('chapterbox:'):] if t.startswith('chapterbox:') else t
@@ -423,6 +424,9 @@ def decode_grab(text: str) -> dict:
             dl = it.pop('dl', None)
             if not it.get('c') and isinstance(dl, str):
                 it['c'] = official_chapters(dl)
+            tx = it.pop('tx', None)
+            if not it.get('c') and isinstance(tx, list) and isinstance(it.get('y'), str):
+                data.setdefault('tx', {})[it['y']] = tx          # what is said in it: for 🏷 topic names and 🧠 quizzes (never saved)
     return data
 
 
@@ -438,6 +442,24 @@ GRABBER = r"""async function grabber(APP){
   const find = (o, key, out) => { out = out || []; if(o && typeof o === 'object'){ if(o[key]) out.push(o[key]); for(const k in o) find(o[k], key, out); } return out; };
   const txt = t => !t ? '' : typeof t === 'string' ? t : (t.content || t.simpleText || (t.runs || []).map(r => r.text).join(''));
   const page = async path => (await fetch(path, {credentials: 'include'})).text();
+  const chunks = segs => { const out = []; let total = 0;       /* what is said, in 30-second pieces (for 🏷 topic names and 🧠 quizzes) */
+    for(const [ms, t] of segs){ const s = Math.floor(ms / 1000), w = (t || '').replace(/\s+/g, ' ').trim(); if(!w || total > 60000) continue;
+      const last = out[out.length - 1];
+      if(last && s - last[0] < 30){ if(last[1].length < 600){ last[1] += ' ' + w; total += w.length + 1; } } else { out.push([s, w]); total += w.length; } }
+    return out; };
+  const speech = async (html, wd) => {                         /* the lecture's subtitles: the transcript panel, else the caption track */
+    const ep = find(wd, 'getTranscriptEndpoint')[0], cfg = window.ytcfg && window.ytcfg.get ? window.ytcfg : null;
+    if(ep && ep.params){ try{
+      const key = cfg && cfg.get('INNERTUBE_API_KEY'), ctx = (cfg && cfg.get('INNERTUBE_CONTEXT')) || {client: {clientName: 'WEB', clientVersion: '2.20250101.00.00', hl: 'en'}};
+      const r = await fetch('/youtubei/v1/get_transcript?prettyPrint=false' + (key ? '&key=' + key : ''), {method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({context: ctx, params: ep.params})});
+      const segs = find(await r.json(), 'transcriptSegmentRenderer').map(s => [+s.startMs || 0, txt(s.snippet)]);
+      if(segs.length) return chunks(segs); }catch(e){} }
+    const pr = grab(html, 'ytInitialPlayerResponse'), tracks = (find(pr, 'captionTracks')[0] || []).filter(t => t && t.baseUrl);
+    const en = t => /^en/.test(t.languageCode || ''), pick = tracks.find(t => en(t) && t.kind !== 'asr') || tracks.find(en) || tracks.find(t => t.kind !== 'asr') || tracks[0];
+    if(!pick) return [];
+    const j = await (await fetch(pick.baseUrl + '&fmt=json3', {credentials: 'include'})).json();
+    return chunks((j.events || []).filter(e => e.segs).map(e => [e.tStartMs || 0, e.segs.map(x => x.utf8 || '').join('')]));
+  };
   try{
     let items = [], ptitle = '';
     if(list && !/^RD/.test(list)){
@@ -459,6 +481,7 @@ GRABBER = r"""async function grabber(APP){
       it.c = it.c.filter(c => !seen[c[0]] && (seen[c[0]] = 1)).sort((a, b) => a[0] - b[0]);
       if(!it.c.length){ const dm = html.match(/"shortDescription"\s*:\s*"((?:[^"\\]|\\.)*)"/); let ds = ''; try{ ds = dm ? JSON.parse('"' + dm[1] + '"') : ''; }catch(e){ ds = ''; }
         const ls = ds.split('\n'), st = l => /\d:\d\d/.test(l || ''); const dl = ls.filter((l, i) => st(l) || st(ls[i + 1])).join('\n'); if(dl) it.dl = dl.slice(0, 4000); }
+      if(!it.c.length){ try{ const t = await speech(html, wd); if(t.length) it.tx = t; }catch(e){} }
       const len = html.match(/"lengthSeconds":"(\d+)"/); it.d = len ? +len[1] : 0;
       if(!it.t){ const tm = html.match(/"videoDetails"\s*:\s*\{\s*"videoId"\s*:\s*"[^"]*"\s*,\s*"title"\s*:\s*"((?:[^"\\]|\\.)*)"/); try{ it.t = tm ? JSON.parse('"' + tm[1] + '"') : ''; }catch(e){ it.t = ''; } }
       n++; say('getting chapters ' + n + '/' + items.length + '…');
