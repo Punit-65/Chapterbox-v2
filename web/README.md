@@ -16,7 +16,7 @@ The Streamlit app in the folder above keeps working as before. Nothing here chan
 |---|---|
 | 🏠 Home | Like YPT: today's study time ticking (a running timer included) against your daily goal, your streak, 🎯 D-days to count down to (exams, goal dates, and the coach's subject deadlines), today's tasks (the coach's sessions on the clock, the one to do now with ▶ Start, reviews and flashcards that are due, and your own to-dos; ones not done carry over to the next day), every subject with ▶ to start its timer on what comes next (the coach's session for it, the next chapter or the next topic), the 📆 study calendar (a month at a time, ✓ on days you reached your goal), this week's study time, the week review on Sundays and what the coach says |
 | ▶️ Watch | Like the old ChapterBox website: each chapter plays as its own clip (its own 0:00 → end and progress bar, our own controls instead of YouTube's: play, ❓, speed, mute, full screen; keys Space, ← →, Shift+N / Shift+P, F), then the next one by itself. Beside it the lecture's chapters (thumbnail, part number, length, how hard, ✓ done, ☆ revise; All / To do / ⭐ Revise) and, on wide screens, your playlists with their lectures. Under it ⏮ Prev, ↺ Restart, ☆ Revise, Mark done, Next ⏭, 😀😐😵 ratings, ❓ confusing moments (say what it was, jump back to it later, clear it), notes and 🃏 flashcards per chapter, 🧠 *Quiz me on this chapter* (with Claude, step 6), ✂️ split a lecture with no chapters. A coach session plays just its planned part of a chapter, and ⏱ *Time my study of this chapter* teaches the coach your real pace |
-| 📖 Self study | Study without a video: a ⏱ timer (with a 🌱 *Just 5 minutes* start) that keeps running on your other devices, your own books, notes, question banks and topic lists (one topic per line, with times like `45m`, `1:15` or pages `p. 12-40`), adding time you already studied, and a log. It counts towards your study time and streak, and the timer shows on every page, with ⛶ Focus for a full-screen timer that keeps the screen on. The coach's self-study sessions for today, 💡 ideas for your self-study time (confusing moments to clear up, practice, hard chapters, due reviews) and how much self-study time a day the coach should plan |
+| 📖 Self study | Study without a video: a ⏱ timer (with a 🌱 *Just 5 minutes* start) that keeps running on your other devices, your own books, notes, question banks and topic lists (one topic per line, with times like `45m`, `1:15` or pages `p. 12-40`), 📎 PDFs and pictures kept with each of them (open them from there; big phone photos are made smaller first), adding time you already studied, and a log. It counts towards your study time and streak, and the timer shows on every page, with ⛶ Focus for a full-screen timer that keeps the screen on. The coach's self-study sessions for today, 💡 ideas for your self-study time (confusing moments to clear up, practice, hard chapters, due reviews) and how much self-study time a day the coach should plan |
 | 🧭 Coach | Plans your study to the minute, the same plan as the Streamlit app's coach (checked in tests): five steps to set it up (😴 sleep, 📅 your week, ⏱ study time, 📚 subjects with deadlines and priorities, ✅ check & save), then 📍 today on a clock (how your energy is today, a day off, ↻ re-plan from now, busy times), 📆 the next days and the week as a table (download it as a calendar file or a CSV), 🎯 each subject's deadline with what is left and when it will finish, 🤖 its chance to make it from your real habits, with 🛠 ways to fix one that runs late, and the 🗓 week review |
 | 🤖 Insights | Four small models trained on your own history, the same as the Streamlit app's (checked in tests): ⏱ how long an hour of video really takes you per subject, 🕐 the hours you really study (a week heatmap and your best 2-hour windows), 📈 hundreds of possible futures for each subject's finish date and its chance to make its deadline, 🔴 which coming chapters will be hard for you (from your 😀😐😵 ratings), and 📖 watching vs studying on your own over the last 30 days. Switches for whether the plan uses your learned pace and best times. Every chart can show its numbers as a table |
 | 🃏 Flashcards and 🔁 reviews | Cards under any chapter or topic: write them, or turn `Q: …` / `A: …` lines and `term :: meaning` in your notes into cards in one click. Practise them (keys: Space, then 1 to 4) on the same schedule as the ChapterBox app, so cards move both ways in a backup, and download them for Anki. Chapters you rate 😵 Hard or star come back for quick reviews after 1, 3, 7, 16 and 35 days (switch it off in ⚙️ Settings) |
@@ -44,6 +44,12 @@ Follow [supabase/README.md](../supabase/README.md) steps 1 to 3 (make the projec
 
 In Supabase: **SQL Editor → New query** → paste all of [`supabase/web.sql`](../supabase/web.sql) → **Run**. It makes
 one table, `stores`, where each person can only read and write their own row.
+
+Then a new query with all of [`supabase/storage.sql`](../supabase/storage.sql) → **Run**, for the 📎 PDFs and pictures
+people keep with their material. It makes a private storage bucket, `materials`, where each person can only see, add
+and delete their own files: 25 MB a file, 100 MB an account, and 800 MB for everyone together, so the free plan's 1 GB
+is never passed (change the numbers in the file and run it again for more). Without it the site works, and adding a
+file says it isn't switched on yet.
 
 ### 3. Cloudflare Pages
 
@@ -130,11 +136,12 @@ npm test             # the data model, backups, the 📥 bookmark's format, savi
 npx tsc --noEmit     # types
 npm run build        # the static site in out/
 npx wrangler pages dev out --port 3100 &   # serve it like Cloudflare does (needs wrangler)
-npm run e2e          # a real browser: import, tick, reload, play, ❓, the bookmark, self study, ⛶ focus, Home, flashcards, search, the coach (needs Playwright)
+npm run e2e          # a real browser: import, tick, reload, play, ❓, the bookmark, self study, 📎 files, ⛶ focus, Home, flashcards, search, the coach (needs Playwright)
 ```
 
-The signed-in site (Google sign-in, saving to your account, 👥 Friends, 🧠 quizzes and 🏷 topic names) has its own
-browser check, against a pretend Supabase and a pretend Claude inside the script, so nothing real is touched:
+The signed-in site (Google sign-in, saving to your account, 👥 Friends, 🧠 quizzes and 🏷 topic names, 📎 files in
+your own folder) has its own browser check, against a pretend Supabase and a pretend Claude inside the script, so
+nothing real is touched:
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=https://fakeproj.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_test npm run build
@@ -149,3 +156,5 @@ GitHub runs the first three on every push.
 Each change is saved about a second later (watch time every 15 seconds). Every save carries the version it started
 from; if your phone saved in the meantime, the site brings the phone's changes in first (ticks from both stay, study
 time adds up, the farthest point watched wins) and saves again. The same rules as the Streamlit app's gist storage.
+📎 Files go straight to your own folder in Supabase Storage when you add them: your data only lists them, and a backup
+lists them without holding them.

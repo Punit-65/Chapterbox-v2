@@ -65,5 +65,14 @@ Choices (guesses are marked):
   site needs that `AI_USERS` list (the Streamlit app has one owner), and a reload of the tab keeps the subtitles
 - Optional: keep the Streamlit app and this site in sync automatically (today you move data with a backup file)
 
+## Beyond the Streamlit app
+- ✅ 📎 PDFs and pictures kept with your own material (📖 Self study → My material; `lib/files.ts`,
+  `components/Files.tsx`, `supabase/storage.sql`). Signed in, they go to your own folder in a private Supabase Storage
+  bucket that only you can read, add to or delete from; the site without Supabase keeps them in the browser
+  (IndexedDB). Your data only lists them, so backups and saves stay small. 25 MB a file, 100 MB an account and 800 MB
+  for everyone together (checked by the database, so the free plan's 1 GB is never passed); big phone photos are made
+  smaller (2400 pixels on the long side) before they go up. Checked in `tests/files.test.ts`, `e2e/smoke.mjs` and
+  `e2e/cloud.mjs` (a pretend Storage), and the rules on a real Postgres
+
 ## Phase 4: retire Streamlit (only when you say so)
 - Once every page is here and you've used it for a while, the Streamlit app can be archived. Not before.

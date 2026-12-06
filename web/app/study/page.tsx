@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import CardReview from '@/components/CardReview';
 import CardsPanel from '@/components/CardsPanel';
+import Files, { PickFiles, removeAll, useAddFiles, useShelf } from '@/components/Files';
 import Page from '@/components/Page';
 import { DailyBox, IdeasBox, TodayBox } from '@/components/StudyCoach';
 import { coachOn } from '@/lib/coach/schedule';
@@ -10,6 +11,7 @@ import { deleteOwner, replanIfOn } from '@/lib/coach/session';
 import { brainOf } from '@/lib/ml';
 import { useStore } from '@/components/StoreProvider';
 import { allCards, cardsCsv, cardsFor, dueCards, type Card } from '@/lib/cards';
+import { filesOf, size } from '@/lib/files';
 import {
   addDays, courseVideos, dueReviews, fmtDur, isSelf, ownerKey, ownerOf, partLen, parts, progress, reachOf, reviewed, setDone,
   today, type Course, type Store, type Video,
@@ -270,69 +272,100 @@ function AddMaterial({ open }: { open: boolean }) {
   const [dflt, setDflt] = useState(45);
   const [perPage, setPerPage] = useState(4);
   const [due, setDue] = useState('');
+  const [picked, setPicked] = useState<File[]>([]);
+  const [busy, setBusy] = useState('');
+  const [note, setNote] = useState('');
+  const addFiles = useAddFiles();
+  const shelf = useShelf();
   const topics = parseTopics(text, dflt, perPage || null);
   const on = coachOn(store);
-  const add = () => {
+  const add = async () => {
+    const name = title.trim();
+    // only files: the material is one topic to study, named after it
+    const list = topics.length ? topics : [{ title: name, min: dflt, pages: '' }];
+    let cid = '';
     update((s) => {
-      const o = newMaterial(s, title.trim(), mtype, topics, Date.now());
+      const o = newMaterial(s, name, mtype, list, Date.now());
+      cid = o.id;
       if (due) {
         const subs = ((s.settings.coach ??= {}).subjects ??= {});
         subs[ownerKey(o)] = { ...(subs[ownerKey(o)] || {}), due };
       }
       replanIfOn(s, new Date(), brainOf(s));
-    }, { toast: `📖 Added ${title.trim()}` + (on ? ': the coach plans it from now' : '') });
+    }, { toast: `📖 Added ${name}` + (on ? ': the coach plans it from now' : '') });
     setTitle('');
     setText('');
     setDue('');
+    const files = picked;
+    setPicked([]);
+    setNote('');
+    if (cid && files.length) {
+      const r = await addFiles(cid, files, setBusy);
+      if (r.problems.length) setNote(`“${name}” was added${r.added ? ` with ${r.added} of its files` : ''}. ${r.problems.map((p) => p.replace(/\.?$/, '.')).join(' ')}`);
+    }
   };
   return (
-    <details className="card" open={open}>
-      <summary>➕ Add your own material: a book, notes, a question bank or a list of topics</summary>
-      <p className="muted small">
-        One topic per line. Add how long it takes you if you know (45m, 1h 30m, 1:15), or the pages (p. 12-40).
-      </p>
-      <div className="row">
-        <label className="grow">
-          Name
-          <input type="text" value={title} maxLength={120} placeholder="e.g. NCERT Physics Part 1" onChange={(e) => setTitle(e.target.value)} />
-        </label>
-        <label>
-          Type
-          <select value={mtype} onChange={(e) => { setMtype(e.target.value); setPerPage(e.target.value === 'book' ? 4 : 0); }}>
-            {Object.entries(MATERIAL_TYPES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-          </select>
-        </label>
-      </div>
-      <label>
-        Topics, one per line
-        <textarea value={text} placeholder={EXAMPLE} rows={6} onChange={(e) => setText(e.target.value)} />
-      </label>
-      <div className="row">
-        <label className="grow">
-          Minutes for a topic without a time
-          <input type="number" min={5} max={600} step={5} value={dflt} onChange={(e) => setDflt(Math.max(5, Math.min(600, +e.target.value || 45)))} />
-        </label>
-        <label className="grow">
-          Minutes per page (for lines with pages)
-          <input type="number" min={0} max={30} step={0.5} value={perPage} onChange={(e) => setPerPage(Math.max(0, Math.min(30, +e.target.value || 0)))} />
-        </label>
-        <label className="grow">
-          Finish by (optional)
-          <input type="date" className="date" value={due} min={today(store)} onChange={(e) => setDue(e.target.value)} />
-        </label>
-      </div>
-      {topics.length > 0 && (
-        <div className="small" style={{ margin: '.6rem 0' }}>
-          <div className="muted">{topics.length} topic{topics.length > 1 ? 's' : ''} · about {fmtDur(topics.reduce((a, t) => a + t.min, 0) * 60)} in all</div>
-          <table className="topics">
-            <tbody>
-              {topics.slice(0, 50).map((t, i) => <tr key={i}><td>{t.title}</td><td>{t.min} min</td><td>{t.pages}</td></tr>)}
-            </tbody>
-          </table>
+    <>
+      <details className="card" open={open}>
+        <summary>➕ Add your own material: a book, notes, a question bank or a list of topics</summary>
+        <p className="muted small">
+          One topic per line. Add how long it takes you if you know (45m, 1h 30m, 1:15), or the pages (p. 12-40).
+        </p>
+        <div className="row">
+          <label className="grow">
+            Name
+            <input type="text" value={title} maxLength={120} placeholder="e.g. NCERT Physics Part 1" onChange={(e) => setTitle(e.target.value)} />
+          </label>
+          <label>
+            Type
+            <select value={mtype} onChange={(e) => { setMtype(e.target.value); setPerPage(e.target.value === 'book' ? 4 : 0); }}>
+              {Object.entries(MATERIAL_TYPES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            </select>
+          </label>
         </div>
-      )}
-      <button className="primary" disabled={!title.trim() || !topics.length} onClick={add}>➕ Add it</button>
-    </details>
+        <label>
+          Topics, one per line
+          <textarea value={text} placeholder={EXAMPLE} rows={6} onChange={(e) => setText(e.target.value)} />
+        </label>
+        <div className="row">
+          <label className="grow">
+            Minutes for a topic without a time
+            <input type="number" min={5} max={600} step={5} value={dflt} onChange={(e) => setDflt(Math.max(5, Math.min(600, +e.target.value || 45)))} />
+          </label>
+          <label className="grow">
+            Minutes per page (for lines with pages)
+            <input type="number" min={0} max={30} step={0.5} value={perPage} onChange={(e) => setPerPage(Math.max(0, Math.min(30, +e.target.value || 0)))} />
+          </label>
+          <label className="grow">
+            Finish by (optional)
+            <input type="date" className="date" value={due} min={today(store)} onChange={(e) => setDue(e.target.value)} />
+          </label>
+        </div>
+        <div className="row" style={{ margin: '.6rem 0' }}>
+          {shelf && <PickFiles label={picked.length ? '＋ More files' : '＋ PDFs or pictures (optional)'} onPick={(f) => setPicked([...picked, ...f])} disabled={!!busy} />}
+          {picked.map((f, i) => (
+            <span key={i} className="chip">
+              {f.name} <span className="muted">{size(f.size)}</span>
+              <button className="x" aria-label={`Leave out ${f.name}`} onClick={() => setPicked(picked.filter((_, j) => j !== i))}>✕</button>
+            </span>
+          ))}
+        </div>
+        {topics.length > 0 && (
+          <div className="small" style={{ margin: '.6rem 0' }}>
+            <div className="muted">{topics.length} topic{topics.length > 1 ? 's' : ''} · about {fmtDur(topics.reduce((a, t) => a + t.min, 0) * 60)} in all</div>
+            <table className="topics">
+              <tbody>
+                {topics.slice(0, 50).map((t, i) => <tr key={i}><td>{t.title}</td><td>{t.min} min</td><td>{t.pages}</td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {!topics.length && picked.length > 0 && <p className="muted small">No topics: it will be one topic to study, “{title.trim() || 'its name'}”.</p>}
+        <button className="primary" disabled={!title.trim() || (!topics.length && !picked.length) || !!busy} onClick={add}>➕ Add it</button>
+      </details>
+      {busy && <div className="info small">{busy}</div>}
+      {note && <div className="info bad small">{note}</div>}
+    </>
   );
 }
 
@@ -344,13 +377,15 @@ function MaterialBox({ c }: { c: Course }) {
   const nxt = nextTopic(store, c);
   const busy = !!running(store);
   const [showTopics, setShowTopics] = useState(false);
+  const [showFiles, setShowFiles] = useState(false);
   const [editing, setEditing] = useState(false);
+  const nFiles = filesOf(c).length;
   return (
     <div className="card">
       <div className="row">
         <div className="grow">
           <b>{(MATERIAL_TYPES[c.type] || '📖').slice(0, 2)} {c.title}</b>
-          <div className="muted small">{pr.done}/{pr.total} topics · {fmtDur(left)} left</div>
+          <div className="muted small">{pr.done}/{pr.total} topics · {fmtDur(left)} left{nFiles ? ` · ${nFiles} file${nFiles > 1 ? 's' : ''}` : ''}</div>
         </div>
         {nxt && !busy && (
           <button className="primary" title={nxt.title} onClick={() => update((s) => void startSelf(s, ownerKey(c), 'read', today(s), { vid: nxt.id }), { toast: '⏱ Timer on. Good luck!' })}>
@@ -361,8 +396,10 @@ function MaterialBox({ c }: { c: Course }) {
       <div className="bar" style={{ margin: '.5rem 0' }}><i style={{ width: `${pr.total ? (pr.done / pr.total) * 100 : 0}%` }} /></div>
       <div className="row small">
         <button className="link" onClick={() => setShowTopics(!showTopics)}>{showTopics ? 'Hide topics' : 'Topics'}</button>
+        <button className="link" onClick={() => setShowFiles(!showFiles)}>{showFiles ? 'Hide files' : `Files${nFiles ? ` (${nFiles})` : ''}`}</button>
         <button className="link" onClick={() => setEditing(!editing)}>{editing ? 'Close editing' : '✏️ Edit'}</button>
       </div>
+      {showFiles && <Files c={c} />}
       {showTopics && vids.map((v) => <TopicRowView key={v.id} c={c} v={v} busy={busy} />)}
       {editing && <EditMaterial c={c} vids={vids} onDone={() => setEditing(false)} />}
     </div>
@@ -417,6 +454,19 @@ function TopicRowView({ c, v, busy }: { c: Course; v: Video; busy: boolean }) {
 
 function EditMaterial({ c, vids, onDone }: { c: Course; vids: Video[]; onDone: () => void }) {
   const { update, toast } = useStore();
+  const shelf = useShelf();
+  const [deleting, setDeleting] = useState('');
+  const nFiles = filesOf(c).length;
+  const deleteIt = async () => {
+    setDeleting('Deleting…');
+    try {
+      await removeAll(shelf, c);
+    } catch (e) {
+      setDeleting(`Its files couldn't be deleted, so it's still here: ${(e as Error).message}`);
+      return;
+    }
+    update((s) => deleteOwner(s, c, new Date(), brainOf(s)), { toast: '🗑 Deleted' });
+  };
   const [title, setTitle] = useState(c.title);
   const [mtype, setMtype] = useState(c.type in MATERIAL_TYPES ? c.type : 'topics');
   const [rows, setRows] = useState<TopicRow[]>(() =>
@@ -474,11 +524,14 @@ function EditMaterial({ c, vids, onDone }: { c: Course; vids: Video[]; onDone: (
           <button className="link" onClick={() => setSure(true)}>Delete this material…</button>
         ) : (
           <>
-            <span className="small">Delete “{c.title}” and its topics? Your study time stays in your history.</span>
-            <button className="danger" onClick={() => update((s) => deleteOwner(s, c, new Date(), brainOf(s)), { toast: '🗑 Deleted' })}>Yes, delete it</button>
-            <button onClick={() => setSure(false)}>Keep it</button>
+            <span className="small">
+              Delete “{c.title}”, its topics{nFiles ? ` and its ${nFiles} file${nFiles > 1 ? 's' : ''}` : ''}? Your study time stays in your history.
+            </span>
+            <button className="danger" disabled={deleting === 'Deleting…'} onClick={deleteIt}>Yes, delete it</button>
+            <button onClick={() => { setSure(false); setDeleting(''); }}>Keep it</button>
           </>
         )}
+        {deleting && <span className={`small${deleting === 'Deleting…' ? ' muted' : ' error'}`} style={{ flexBasis: '100%' }}>{deleting}</span>}
       </div>
     </div>
   );

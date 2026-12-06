@@ -128,6 +128,52 @@ function table(method, name, params, body, prefer) {
   return { status: 204 };
 }
 
+// the pretend Supabase Storage: the private bucket "materials" of supabase/storage.sql (off until "the SQL is run")
+const storage = { on: false, full: false, objects: new Map() }; // path → { type, bytes }
+const ALLOWED = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+function filePart(buf, ctype) {
+  const boundary = /boundary=(.+)$/.exec(ctype || '')?.[1];
+  for (const part of buf.toString('latin1').split('--' + boundary)) {
+    const i = part.indexOf('\r\n\r\n');
+    const type = i > 0 && /content-type:\s*([^\r\n]+)/i.exec(part.slice(0, i))?.[1].trim();
+    if (type) return { type, bytes: Buffer.from(part.slice(i + 4, part.length - 2), 'latin1') };
+  }
+  return null;
+}
+function pretendStorage(route, req, url, method, send) {
+  const p = url.pathname.slice('/storage/v1/'.length);
+  const fail = (statusCode, error, message) => send({ status: 400, body: { statusCode, error, message } });
+  if (method === 'GET' && p.startsWith('object/sign/materials/')) { // a signed link: no sign-in needed, the token is the key
+    const o = storage.objects.get(decodeURIComponent(p.slice('object/sign/materials/'.length)));
+    if (!o || url.searchParams.get('token') !== 'ok') return fail('404', 'not_found', 'Object not found');
+    return route.fulfill({ status: 200, headers: { 'content-type': o.type }, body: o.bytes });
+  }
+  if (req.headers().authorization !== `Bearer ${session.access_token}`) return fail('403', 'Unauthorized', 'invalid signature');
+  storageCalls.push([method, p]);
+  if (!storage.on) return fail('404', 'Bucket not found', 'Bucket not found');
+  if (method === 'POST' && p === 'object/sign/materials') {
+    const { paths, expiresIn } = JSON.parse(req.postData());
+    return send({ status: 200, body: paths.map((x) => (storage.objects.has(x) && x.startsWith(ME + '/') && expiresIn <= 3600
+      ? { path: x, signedURL: `/object/sign/materials/${x}?token=ok`, error: null }
+      : { path: x, signedURL: null, error: 'Either the object does not exist or you do not have access to it' })) });
+  }
+  if (method === 'POST' && p.startsWith('object/materials/')) {
+    const key = p.slice('object/materials/'.length);
+    if (!key.startsWith(ME + '/') || storage.full) return fail('403', 'Unauthorized', 'new row violates row-level security policy');
+    if (req.headers()['x-upsert'] !== 'false' || storage.objects.has(key)) return fail('409', 'Duplicate', 'The resource already exists');
+    const f = filePart(req.postDataBuffer(), req.headers()['content-type']);
+    if (!f || !ALLOWED.includes(f.type)) return fail('415', 'invalid_mime_type', `mime type ${f?.type} is not supported`);
+    storage.objects.set(key, f);
+    return send({ status: 200, body: { Id: randomUUID(), Key: 'materials/' + key } });
+  }
+  if (method === 'DELETE' && p === 'object/materials') {
+    const gone = JSON.parse(req.postData()).prefixes.filter((x) => x.startsWith(ME + '/') && storage.objects.delete(x));
+    return send({ status: 200, body: gone.map((name) => ({ name })) });
+  }
+  return fail('404', 'not_found', 'not here');
+}
+const storageCalls = [];
+
 async function pretendSupabase(route) {
   const req = route.request(), url = new URL(req.url()), method = req.method(), h = req.headers();
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS', 'access-control-expose-headers': '*' };
@@ -138,6 +184,7 @@ async function pretendSupabase(route) {
   if (p === '/auth/v1/user') return send({ status: 200, body: user });
   if (p === '/auth/v1/token') return send({ status: 200, body: session });
   if (p === '/auth/v1/logout') return route.fulfill({ status: 204, headers: cors });
+  if (p.startsWith('/storage/v1/')) return pretendStorage(route, req, url, method, send);
   if (!p.startsWith('/rest/v1/')) return send(err(404, 'PGRST000', 'not here'));
   if (h.authorization !== `Bearer ${session.access_token}`) return send(err(401, 'PGRST301', 'JWT expired'));
   const body = req.postData() ? JSON.parse(req.postData()) : undefined;
@@ -355,6 +402,50 @@ await page.setViewportSize({ width: 1280, height: 860 });
 await page.reload();
 await page.locator('details.quiz summary').click();
 ok((await page.locator('details.quiz').innerText()).includes('from what is said in it'), 'reloading the tab keeps what is said (for this visit only)');
+
+// ---- 📎 PDFs and pictures with your material: your own private folder in Supabase Storage ----
+const PDF = Buffer.from('%PDF-1.4\n1 0 obj <</Type/Catalog>> endobj\ntrailer <</Root 1 0 R>>\n%%EOF\n');
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+await page.goto(BASE + '/study?tab=material');
+await page.getByPlaceholder('e.g. NCERT Physics Part 1').fill('Biology');
+await page.locator('textarea').first().fill('Cells — 45m\nGenetics 1h');
+await page.getByLabel('＋ PDFs or pictures (optional)').setInputFiles([{ name: 'cells.pdf', mimeType: 'application/pdf', buffer: PDF }]);
+await page.getByRole('button', { name: '➕ Add it' }).click();
+await page.getByText("“Biology” was added. Adding files isn't switched on for this site yet.").waitFor();
+ok(storage.objects.size === 0, "📎 before the site's storage is set up (supabase/storage.sql), adding a file says so, and the material is still added");
+storage.on = true; // the SQL is run
+const bio = page.locator('.card', { hasText: 'Biology' }).last();
+await bio.getByRole('button', { name: 'Files', exact: true }).click();
+await bio.locator('.files input[type=file]').setInputFiles([
+  { name: 'cells.pdf', mimeType: 'application/pdf', buffer: PDF },
+  { name: 'diagram.png', mimeType: 'image/png', buffer: PNG },
+]);
+await page.getByText('📎 Added 2 files.').waitFor();
+const bioId = () => db.stores[0].data.courses.find((c) => c.title === 'Biology')?.id;
+await until(() => db.stores[0].data.courses.find((c) => c.title === 'Biology')?.files?.length === 2, 'the 2 files are on the material, saved in the account');
+const keys = [...storage.objects.keys()];
+ok(keys.length === 2 && keys.every((k) => k.startsWith(`${ME}/${bioId()}/`)), 'the files went to your own folder, under the material');
+ok(storage.objects.get(keys[0]).type === 'application/pdf' && storage.objects.get(keys[0]).bytes.equals(PDF) && storage.objects.get(keys[1]).type === 'image/png',
+  'each with its own type, byte for byte');
+await page.waitForFunction(() => { const i = document.querySelector('.files .pics img'); return i && i.complete && i.naturalWidth > 0; });
+ok((await bio.locator('.files .frow a.fname').getAttribute('href')).startsWith(SB + `/storage/v1/object/sign/materials/${ME}/`),
+  'the picture shows, and the PDF opens, by a link that works for an hour');
+await bio.screenshot({ path: `${shots}/files.png` });
+storage.full = true; // 100 MB used, or the site's 800 MB
+await bio.locator('.files input[type=file]').setInputFiles([{ name: 'more.pdf', mimeType: 'application/pdf', buffer: PDF }]);
+await page.getByText('No room for more files: each account can keep 100 MB, and the site has a limit for everyone together.').waitFor();
+ok(storage.objects.size === 2, 'when there is no room left, it says so');
+storage.full = false;
+await bio.getByRole('button', { name: 'Delete diagram.png' }).click();
+await bio.locator('.files .sure').getByRole('button', { name: 'Delete', exact: true }).click();
+await page.getByText('🗑 Deleted diagram.png').waitFor();
+ok(storage.objects.size === 1 && storageCalls.some(([m, x]) => m === 'DELETE' && x === 'object/materials'), 'deleting a file deletes it from your folder');
+await bio.getByRole('button', { name: '✏️ Edit' }).click();
+await bio.getByRole('button', { name: 'Delete this material…' }).click();
+await bio.getByRole('button', { name: 'Yes, delete it' }).click();
+await page.getByText('🗑 Deleted', { exact: true }).waitFor();
+ok(storage.objects.size === 0, 'deleting the material deletes its files too');
+await until(() => !db.stores[0].data.courses.some((c) => c.title === 'Biology'), 'and the material is gone from the account');
 
 // ---- your data comes back from the account; signing out leaves nothing behind ----
 await page.goto(BASE + '/');
