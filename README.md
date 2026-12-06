@@ -14,6 +14,12 @@ ChapterBox splits long YouTube lectures and playlists into chapter videos, and i
 | 👥 Friends | Like YPT's groups: an account, groups you make or join with an invite code, a live board of everyone's study time (today, this week, this month), who's studying right now, goals and streaks |
 | ⚙️ Settings | Where your data lives, ⏪ restore an earlier copy (the end of any earlier day: the gist keeps every version; on your laptop one copy a day is kept for 30 days), time zone, spaced review |
 
+## 🌐 The website version (Next.js, for Vercel)
+
+A rebuild of this app as a website that Vercel can host, with Google sign-in and your data saved to your account, is in
+[`web/`](web/README.md) (setup steps there; what comes next in [web/PLAN.md](web/PLAN.md)). It uses the same backup
+format, so you can move your data between the two with **Download backup** and **Import**.
+
 ## Run it on your laptop
 
 You need Python 3.11 or newer.
