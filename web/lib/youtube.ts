@@ -81,7 +81,12 @@ export function isoSeconds(s: string): number {
 }
 
 // ---------------- what the 📥 bookmark sends ----------------
-export type Share = { p?: { id: string; t?: string } | null; v: { y: string; t?: string; d?: number; c?: any[]; ok?: boolean }[] };
+export type Share = {
+  p?: { id: string; t?: string } | null;
+  v: { y: string; t?: string; d?: number; c?: any[]; ok?: boolean }[];
+  /** What is said in lectures that have no chapters, by YouTube id (for 🏷 topic names and 🧠 quizzes; never saved). */
+  tx?: Record<string, unknown>;
+};
 const MAX_GRAB = 8_000_000;
 
 async function inflate(b64: string): Promise<string> {
@@ -101,7 +106,8 @@ async function inflate(b64: string): Promise<string> {
   return new TextDecoder().decode(await new Blob(chunks as BlobPart[]).arrayBuffer());
 }
 
-/** What the bookmark sends (a link with ?addz=…, the copied 'chapterbox:…' text, or plain JSON) → the share format. */
+/** What the bookmark sends (a link with ?addz=…, the copied 'chapterbox:…' text, or plain JSON) → the share format.
+ *  Lectures with no chapters may come with what is said in them: that goes to .tx, by YouTube id. */
 export async function decodeGrab(text: string): Promise<Share> {
   let t = (text || '').trim();
   const m = t.match(/addz=([\w-]+)/);
@@ -124,13 +130,17 @@ export async function decodeGrab(text: string): Promise<Share> {
     }
   }
   if (!data || typeof data !== 'object' || !Array.isArray(data.v)) throw new Error("That isn't what the 📥 bookmark copies");
+  const said: Record<string, unknown> = {};
   for (const it of data.v) {
     if (!it || typeof it !== 'object') continue;
     it.ok = true;
     if (!it.c?.length && typeof it.dl === 'string') it.c = officialChapters(it.dl);
     delete it.dl;
-    delete it.tx; // subtitles are for the Claude features, not here yet
+    const tx = it.tx;
+    delete it.tx;
+    if (!it.c?.length && Array.isArray(tx) && typeof it.y === 'string') said[it.y] = tx;
   }
+  data.tx = said;
   return data;
 }
 

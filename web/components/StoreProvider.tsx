@@ -4,6 +4,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { forgetTranscripts } from '@/lib/aiclient';
 import { type Store } from '@/lib/model';
 import { cloudOn, supabase } from '@/lib/supabase';
 import { BrowserPlace, CloudPlace, forgetCopy, type Place } from '@/lib/sync';
@@ -197,6 +198,7 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
     const id = session?.user.id;
     await supabase()?.auth.signOut();
     if (id) forgetCopy(id); // signed out on purpose: leave none of your data in this browser
+    forgetTranscripts();
   }, [flush, session?.user.id]);
 
   if (path?.startsWith('/auth/')) return <>{children}</>;

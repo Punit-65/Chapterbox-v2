@@ -4,8 +4,9 @@ The ChapterBox Streamlit app, rebuilt as a website: faster pages, a real Google 
 account so it follows you to every device. It uses the **same JSON as a ChapterBox backup**, so you can move your data
 between this site, the Streamlit app and the old website at any time.
 
-It's a static site (every page runs in your browser and talks to Supabase directly) plus one small Cloudflare Pages
-Function that reads YouTube with your API key. So it runs on Cloudflare Pages' free plan with nothing to keep running.
+It's a static site (every page runs in your browser and talks to Supabase directly) plus two small Cloudflare Pages
+Functions: one reads YouTube with your API key, the other asks Claude with yours. So it runs on Cloudflare Pages' free
+plan with nothing to keep running.
 
 The Streamlit app in the folder above keeps working as before. Nothing here changes it.
 
@@ -14,17 +15,17 @@ The Streamlit app in the folder above keeps working as before. Nothing here chan
 | Page | What it does |
 |---|---|
 | 🏠 Home | Like YPT: today's study time ticking (a running timer included) against your daily goal, your streak, 🎯 D-days to count down to (exams, goal dates, and the coach's subject deadlines), today's tasks (the coach's sessions on the clock, the one to do now with ▶ Start, reviews and flashcards that are due, and your own to-dos; ones not done carry over to the next day), every subject with ▶ to start its timer on what comes next (the coach's session for it, the next chapter or the next topic), the 📆 study calendar (a month at a time, ✓ on days you reached your goal), this week's study time, the week review on Sundays and what the coach says |
-| ▶️ Watch | Like the old ChapterBox website: each chapter plays as its own clip (its own 0:00 → end and progress bar, our own controls instead of YouTube's: play, ❓, speed, mute, full screen; keys Space, ← →, Shift+N / Shift+P, F), then the next one by itself. Beside it the lecture's chapters (thumbnail, part number, length, how hard, ✓ done, ☆ revise; All / To do / ⭐ Revise) and, on wide screens, your playlists with their lectures. Under it ⏮ Prev, ↺ Restart, ☆ Revise, Mark done, Next ⏭, 😀😐😵 ratings, ❓ confusing moments (say what it was, jump back to it later, clear it), notes and 🃏 flashcards per chapter, ✂️ split a lecture with no chapters. A coach session plays just its planned part of a chapter, and ⏱ *Time my study of this chapter* teaches the coach your real pace |
+| ▶️ Watch | Like the old ChapterBox website: each chapter plays as its own clip (its own 0:00 → end and progress bar, our own controls instead of YouTube's: play, ❓, speed, mute, full screen; keys Space, ← →, Shift+N / Shift+P, F), then the next one by itself. Beside it the lecture's chapters (thumbnail, part number, length, how hard, ✓ done, ☆ revise; All / To do / ⭐ Revise) and, on wide screens, your playlists with their lectures. Under it ⏮ Prev, ↺ Restart, ☆ Revise, Mark done, Next ⏭, 😀😐😵 ratings, ❓ confusing moments (say what it was, jump back to it later, clear it), notes and 🃏 flashcards per chapter, 🧠 *Quiz me on this chapter* (with Claude, step 6), ✂️ split a lecture with no chapters. A coach session plays just its planned part of a chapter, and ⏱ *Time my study of this chapter* teaches the coach your real pace |
 | 📖 Self study | Study without a video: a ⏱ timer (with a 🌱 *Just 5 minutes* start) that keeps running on your other devices, your own books, notes, question banks and topic lists (one topic per line, with times like `45m`, `1:15` or pages `p. 12-40`), adding time you already studied, and a log. It counts towards your study time and streak, and the timer shows on every page, with ⛶ Focus for a full-screen timer that keeps the screen on. The coach's self-study sessions for today, 💡 ideas for your self-study time (confusing moments to clear up, practice, hard chapters, due reviews) and how much self-study time a day the coach should plan |
 | 🧭 Coach | Plans your study to the minute, the same plan as the Streamlit app's coach (checked in tests): five steps to set it up (😴 sleep, 📅 your week, ⏱ study time, 📚 subjects with deadlines and priorities, ✅ check & save), then 📍 today on a clock (how your energy is today, a day off, ↻ re-plan from now, busy times), 📆 the next days and the week as a table (download it as a calendar file or a CSV), 🎯 each subject's deadline with what is left and when it will finish, 🤖 its chance to make it from your real habits, with 🛠 ways to fix one that runs late, and the 🗓 week review |
 | 🤖 Insights | Four small models trained on your own history, the same as the Streamlit app's (checked in tests): ⏱ how long an hour of video really takes you per subject, 🕐 the hours you really study (a week heatmap and your best 2-hour windows), 📈 hundreds of possible futures for each subject's finish date and its chance to make its deadline, 🔴 which coming chapters will be hard for you (from your 😀😐😵 ratings), and 📖 watching vs studying on your own over the last 30 days. Switches for whether the plan uses your learned pace and best times. Every chart can show its numbers as a table |
 | 🃏 Flashcards and 🔁 reviews | Cards under any chapter or topic: write them, or turn `Q: …` / `A: …` lines and `term :: meaning` in your notes into cards in one click. Practise them (keys: Space, then 1 to 4) on the same schedule as the ChapterBox app, so cards move both ways in a backup, and download them for Anki. Chapters you rate 😵 Hard or star come back for quick reviews after 1, 3, 7, 16 and 35 days (switch it off in ⚙️ Settings) |
 | 🔎 Search | One box for your chapter names, your notes and your flashcards (every word has to be there, in any order), with ▶ Open to go straight to the chapter |
 | 👥 Friends | Study groups like YPT: make a group or join one with its invite code, and a live board of everyone's study time (today, this week, this month), who is studying right now, goals and streaks. The same groups as the Streamlit app's 👥 Friends, so friends on either app see each other. Nothing is shared until you press 👥 Start, and then only your name, a status line, your study time per day, your goal, your streak and whether a timer is running |
-| 📚 Courses | Add a playlist or lecture by its link (needs a YouTube API key, step 5), the 📥 Grab chapters bookmark (no key needed), split lectures into parts, import a backup (adds only, never removes), download a backup |
-| ⚙️ Settings | Your account, where your data is, your time zone, your daily goal, spaced review on or off, 🤖 retrain the models now, a copy of your data kept in the browser as a safety net |
+| 📚 Courses | Add a playlist or lecture by its link (needs a YouTube API key, step 5), the 📥 Grab chapters bookmark (no key needed), split lectures into parts (with Claude, step 6, the parts get 🏷 topic names from what is said in them), import a backup (adds only, never removes), download a backup |
+| ⚙️ Settings | Your account, where your data is, your time zone, your daily goal, spaced review on or off, 🤖 retrain the models now, 🧠 whether Claude is on for you, a copy of your data kept in the browser as a safety net |
 
-Coming next (still in the Streamlit app for now): 🧠 Quiz me and 🏷 topic names. See [PLAN.md](PLAN.md).
+Phases 1 to 3 are done. What's left is in [PLAN.md](PLAN.md).
 
 If you use both this site and the Streamlit app with the same Google account, your tile on the 👥 Friends board shows
 the numbers of whichever one sent them last: each app counts from its own copy of your data until you move it across
@@ -85,7 +86,26 @@ YouTube blocks most requests that come from servers, so without a key, add cours
 The free quota (10,000 units a day) is about 100 playlists a day. Only people signed in to your site can use it. The
 API gives the chapters written in video descriptions; for YouTube's automatic chapters, use the 📥 bookmark.
 
-### 6. Bring your data
+### 6. Optional: Claude, for 🧠 quizzes and 🏷 topic names
+
+With an Anthropic API key, ▶ Watch gets 🧠 *Quiz me on this chapter*: 5 questions on the chapter (from what is said in it
+when the 📥 bookmark brought the lecture's subtitles, else from its title and your notes), answered right there, and the
+ones you missed can become 🃏 flashcards. And lectures split into equal parts get 🏷 topic names instead of "Part 1,
+Part 2…", from what is said in each part (the 📥 bookmark brings subtitles for lectures without chapters; they are kept
+only while the site is open and never saved). Claude is asked by the site's Cloudflare function, so the key never
+reaches a browser.
+1. [console.anthropic.com](https://console.anthropic.com) → **API keys → Create key**, and copy it.
+2. In the Pages project: **Settings → Variables and Secrets → Add** → type **Secret**, name `ANTHROPIC_API_KEY`, paste
+   the key → **Save**.
+3. **Add** again → type **Text**, name `AI_USERS`, value: the email address you sign in with (more than one: separate
+   them with commas; `*` lets everyone who signs in use it). Each answer uses a little of your Anthropic credit (a few
+   cents), so only the accounts listed here get 🧠 and 🏷.
+4. Redeploy (step 3, last paragraph). ⚙️ Settings on the site then says ✅ On.
+
+It asks `claude-opus-5-5` at low effort, with server-side fallbacks on: if Claude declines a question, the API asks
+another Claude model by itself.
+
+### 7. Bring your data
 
 In the Streamlit app: **📚 Courses → Download backup**. On the new site: **📚 Courses → Import a backup**. Importing
 only adds: nothing already on the site is removed, and lectures in both keep every tick and note.
@@ -106,15 +126,15 @@ way Cloudflare runs it: `npm run build`, then `npx wrangler pages dev out` (http
 ## Tests
 
 ```bash
-npm test             # the data model, backups, the 📥 bookmark's format, saving from two devices, the YouTube function
+npm test             # the data model, backups, the 📥 bookmark's format, saving from two devices, the YouTube and Claude functions
 npx tsc --noEmit     # types
 npm run build        # the static site in out/
 npx wrangler pages dev out --port 3100 &   # serve it like Cloudflare does (needs wrangler)
 npm run e2e          # a real browser: import, tick, reload, play, ❓, the bookmark, self study, ⛶ focus, Home, flashcards, search, the coach (needs Playwright)
 ```
 
-The signed-in site (Google sign-in, saving to your account, 👥 Friends) has its own browser check, against a pretend
-Supabase inside the script, so nothing real is touched:
+The signed-in site (Google sign-in, saving to your account, 👥 Friends, 🧠 quizzes and 🏷 topic names) has its own
+browser check, against a pretend Supabase and a pretend Claude inside the script, so nothing real is touched:
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=https://fakeproj.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_test npm run build

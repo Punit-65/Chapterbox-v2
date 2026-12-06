@@ -461,6 +461,13 @@ await cp.goto(BASE + '/settings');
 await cp.getByRole('button', { name: 'Retrain now' }).click();
 await cp.getByText('🤖 Retrained').waitFor();
 ok(true, 'Settings: retrain the models now');
+// 🧠 Claude: this site has no Anthropic API key (the Cloudflare function says so), so it says how to turn it on
+await cp.locator('.card.claude', { hasText: 'Off. To turn it on' }).waitFor();
+ok((await cp.locator('.card.claude').innerText()).includes('ANTHROPIC_API_KEY'), 'Settings: Claude is off, and says what turns it on');
+await cp.goto(BASE + '/watch?v=idv0000000097&p=0&play=0');
+await cp.locator('details.flash').waitFor();
+await cp.waitForTimeout(500);
+ok(await cp.locator('details.quiz').count() === 0, 'no 🧠 quiz on Watch while Claude is off');
 await ctx.close();
 
 ok(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));

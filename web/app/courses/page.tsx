@@ -1,8 +1,10 @@
 'use client';
 import Link from 'next/link';
 import { Suspense, useEffect, useRef, useState } from 'react';
+import { useNameParts } from '@/components/Claude';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
+import { keepTranscripts } from '@/lib/aiclient';
 import { exportBackup, mergeBackup, summary } from '@/lib/backup';
 import { bookmarklet } from '@/lib/grabber';
 import { deleteOwner } from '@/lib/coach/session';
@@ -39,11 +41,15 @@ function Courses() {
   const [autoSplit, setAutoSplit] = useState(false);
   const subjects = ytOwners(store);
 
+  const nameSplit = useNameParts();
   const add = (data: Share) => {
     let r: ImportResult | null = null;
     update((s) => void (r = importLectures(s, data, autoSplit ? splitMin : null)));
-    setMsg(said(r!));
+    keepTranscripts(data.tx); // what is said in lectures without chapters: for 🏷 topic names and 🧠 quizzes, never saved
+    const text = said(r!);
+    setMsg(text);
     setErr('');
+    void nameSplit(r!.videos, (note) => setMsg(`${text}.${note}`));
   };
 
   // the 📥 bookmark opens this page with ?addz=… in the address
@@ -168,7 +174,11 @@ function Courses() {
       {noChapters.length > 0 && (
         <div className="card small">
           {noChapters.length} {noChapters.length === 1 ? 'lecture has' : 'lectures have'} no chapters, so {noChapters.length === 1 ? 'it plays' : 'they play'} whole.{' '}
-          <button onClick={() => update((s) => { void s; splitLectures(noChapters, splitMin); }, { toast: `✂️ Split into ${splitMin}-minute parts` })}>
+          <button onClick={() => {
+            const vs = noChapters;
+            update((s) => { void s; splitLectures(vs, splitMin); }, { toast: `✂️ Split into ${splitMin}-minute parts` });
+            void nameSplit(vs, (note) => toast(note.trim()));
+          }}>
             ✂️ Split them into {splitMin}-minute parts
           </button>
         </div>
