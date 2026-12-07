@@ -221,6 +221,8 @@ const addDays = (k, n) => new Date(Date.parse(k + 'T00:00:00Z') + n * 864e5).toI
 await page.goto(BASE + '/');
 await page.getByText('No courses yet.').waitFor();
 ok(db.stores.length === 0, 'signed in: a new, empty account');
+await page.getByRole('dialog').getByRole('button', { name: 'Skip tour' }).click();
+await until(() => db.stores[0]?.data.settings?.tour, 'a new account gets the tour once; skipping it is saved in the account');
 
 await page.goto(BASE + '/courses');
 await page.locator('input[type=file]').setInputFiles(backup);

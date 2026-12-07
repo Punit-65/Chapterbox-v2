@@ -1,9 +1,11 @@
 'use client';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ClaudeCard } from '@/components/Claude';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
+import { startTour } from '@/components/Tour';
 import { brainOf, forgetBrain } from '@/lib/ml';
 import { tzOf } from '@/lib/model';
 import { lastCopy } from '@/lib/sync';
@@ -12,6 +14,7 @@ const ZONES: string[] = typeof Intl.supportedValuesOf === 'function' ? Intl.supp
 
 export default function Settings() {
   const { store, update, user, place, signOut, saveError, toast } = useStore();
+  const router = useRouter();
   const [copyMsg, setCopyMsg] = useState('');
   const tz = tzOf(store);
 
@@ -98,6 +101,20 @@ export default function Settings() {
       </div>
 
       <ClaudeCard />
+
+      <div className="card">
+        <div className="bh">Help</div>
+        <div className="li">
+          <span className="grow">
+            <span className="t">Tour of ChapterBox</span><br />
+            <span className="s">A one-minute walk through the main parts of the site</span>
+          </span>
+          <button onClick={() => {
+            startTour();
+            router.push('/');
+          }}>Show the tour again</button>
+        </div>
+      </div>
     </Page>
   );
 }
