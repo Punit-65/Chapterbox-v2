@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { forgetTranscripts } from '@/lib/aiclient';
 import { forgetFiles } from '@/lib/files';
+import { attachRef, captureRef } from '@/lib/ref';
 import { type Store } from '@/lib/model';
 import { cloudOn, supabase } from '@/lib/supabase';
 import { BrowserPlace, CloudPlace, forgetCopy, type Place } from '@/lib/sync';
@@ -54,6 +55,7 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
 
   // ---- who is signed in ----
   useEffect(() => {
+    captureRef(); // a ?ref= tag from a marketing link, saved on the account if this visit signs up
     const sb = supabase();
     if (!sb) return;
     sb.auth.getSession().then(({ data }) => setSession(data.session));
@@ -61,6 +63,10 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe();
   }, []);
   const uid = session?.user.id;
+  useEffect(() => {
+    const sb = supabase();
+    if (sb && session) void attachRef(sb, session).catch(() => {});
+  }, [uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- load the data ----
   useEffect(() => {
@@ -203,7 +209,7 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
     forgetFiles();
   }, [flush, session?.user.id]);
 
-  if (path?.startsWith('/auth/')) return <>{children}</>;
+  if (path?.startsWith('/auth/') || path?.startsWith('/welcome')) return <>{children}</>;
   if (session === undefined) return <Splash text="Opening ChapterBox…" />;
   if (cloudOn() && !session) return <SignIn />;
   if (loadError)
