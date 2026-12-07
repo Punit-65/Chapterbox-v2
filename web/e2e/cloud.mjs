@@ -453,7 +453,7 @@ await page.locator('.hboard .sub').first().waitFor();
 ok(true, 'after a reload your courses come back from the account');
 await page.goto(BASE + '/settings');
 await page.getByRole('button', { name: 'Sign out' }).click();
-await page.getByText('Continue with Google').waitFor();
+await page.getByText('Start free with Google').first().waitFor();
 const left = await page.evaluate(() => Object.keys(localStorage));
 ok(!left.some((x) => x.startsWith('chapterbox:') || x.startsWith('sb-')), 'signed out: none of your data is left in this browser');
 ok(!(await page.evaluate(() => Object.keys(sessionStorage))).some((x) => x.startsWith('chapterbox:')), '…nor what was said in lectures');
