@@ -263,15 +263,17 @@ export function finishRun(
   const kind = opts.kind && opts.kind in KINDS ? opts.kind : run.kind || 'other';
   if (own) creditSelf(s, today, elapsed, run.s, kind); // no video: all of it is self study
   else {
-    sd.s = (sd.s || 0) + video;
-    sd.x = (sd.x || 0) + Math.max(0, elapsed - video);
-    if (run.s && video) {
+    // the day gets the time you really spent: at 2× speed (or after jumping ahead) more video goes by than that
+    const seen = Math.min(video, elapsed);
+    sd.s = (sd.s || 0) + seen;
+    sd.x = (sd.x || 0) + Math.max(0, elapsed - seen);
+    if (run.s && seen) {
       const o = (sd.o ??= {});
-      o[run.s] = (o[run.s] || 0) + video;
+      o[run.s] = (o[run.s] || 0) + seen;
     }
     if (!Array.isArray(s.hours)) s.hours = Array(24).fill(0);
     const h = Math.floor(localNow(tzOf(s), new Date(run.start * 1000)).min / 60);
-    s.hours[h] = (s.hours[h] || 0) + video;
+    s.hours[h] = (s.hours[h] || 0) + seen;
     (s.blk ??= []).push([Math.trunc(run.start * 1000), Math.trunc(end * 1000), Math.trunc(video)]); // the website learns from sittings too
   }
   const rec: Record<string, any> = {

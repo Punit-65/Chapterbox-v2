@@ -319,13 +319,14 @@ def test_planned_self_study_practice_and_material_sessions(app):
     assert s['stats'][k]['sk'] == {'revise': 2700}
 
 
-def test_ticking_a_topic_counts_its_estimate_as_self_study(app):
+def test_ticking_a_topic_adds_no_study_time(app):
+    """Only time really spent counts: ticking a topic doesn't add its time estimate."""
     s, when = app
     o = with_book(s)
     v = M.course_videos(s, o)[0]
     S.mark_done(v, M.chapters(s, v)[0])
     sd = s['stats'][M.study_clock(s, when)[0]]
-    assert sd['ss'] == 2700 and sd['sk'] == {'read': 2700} and not sd.get('s') and not (sd.get('o') or {}).get(M.owner_key(o))
+    assert v['done']['0'] and sd['c'] == 1 and not sd.get('ss') and not sd.get('x') and not sd.get('s') and not sd.get('p')
 
 
 # ---------------- the pace model: your estimates are learned apart ----------------
@@ -374,3 +375,18 @@ def test_two_devices_add_up_self_study_too():
         x.setdefault('settings', {})
     ST.merge_into(mine, {**base, 'settings': {}}, theirs)
     assert mine['stats']['d']['ss'] == 1000 and mine['stats']['d']['x'] == 1000 and mine['stats']['d']['sk'] == {'read': 400, 'questions': 600}
+
+
+def test_only_real_playing_time_counts_for_a_video(app):
+    """How far the video got adds no time (a jump ahead isn't study); the time the player really played does."""
+    s, when = app
+    v = next(x for x in s['videos'] if not M.is_self(x))
+    c = M.chapters(s, v)[0]
+    k = M.study_clock(s, when)[0]
+    S.watched(v, c, 500)
+    assert not (s['stats'].get(k) or {}).get('s')
+    S.played(v, 240)
+    sd = s['stats'][k]
+    assert sd['s'] == 240 and sd['o'] == {M.owner_key(M.owner_of(s, v)): 240}
+    S.mark_done(v, c)
+    assert s['stats'][k]['s'] == 240

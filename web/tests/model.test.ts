@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ensure, parts, progress, setDone, streak, studied, today, watched, ytOwners, type Store } from '@/lib/model';
+import { ensure, parts, progress, played, setDone, streak, studied, today, watched, ytOwners, type Store } from '@/lib/model';
 
 const fixture = () => ensure(JSON.parse(readFileSync(new URL('../../tests/data/website_backup.json', import.meta.url), 'utf8'))) as Store;
 
@@ -18,20 +18,33 @@ describe('the model', () => {
     const v = s.videos.find((v) => !v.chapters.length)!;
     expect(parts(s, v)).toEqual([{ start: 0, title: 'Full video', idx: 0, key: '0', end: v.duration, len: v.duration }]);
   });
-  it('ticking counts the rest of the chapter as studied, once', () => {
+  it('counts only time really spent: not how far the video got, not what you tick', () => {
     const s = fixture();
     const v = s.videos.find((v) => v.title === 'CS50x 2026 - Lecture 0')!;
     v.done = {};
     const p = parts(s, v)[1]; // 300 → 1800
-    watched(s, v, p, 500, '2026-12-05');
-    expect(studied(s.stats['2026-12-05'])).toBe(500);
-    setDone(s, v, p, true, '2026-12-05');
-    expect(studied(s.stats['2026-12-05'])).toBe(1500);
+    watched(s, v, p, 500, '2026-12-05'); // a jump to 8:20 is not 8 minutes of study
+    expect(studied(s.stats['2026-12-05'])).toBe(0);
+    expect(v.reach?.[p.key]).toBe(500);
+    played(s, v, 240, '2026-12-05'); // 4 minutes of real playing
+    expect(studied(s.stats['2026-12-05'])).toBe(240);
+    setDone(s, v, p, true, '2026-12-05'); // ticking adds no time
+    expect(studied(s.stats['2026-12-05'])).toBe(240);
     expect(s.stats['2026-12-05'].c).toBe(1);
-    expect(s.stats['2026-12-05'].o).toEqual({ 'c:PLcs50': 1500 });
+    expect(s.stats['2026-12-05'].o).toEqual({ 'c:PLcs50': 240 });
     setDone(s, v, p, false, '2026-12-05');
     setDone(s, v, p, true, '2026-12-05');
-    expect(studied(s.stats['2026-12-05'])).toBe(1500);
+    expect(studied(s.stats['2026-12-05'])).toBe(240);
+  });
+  it('lets the ⏱ timer count the time while it runs', () => {
+    const s = fixture();
+    const v = s.videos.find((v) => v.title === 'CS50x 2026 - Lecture 0')!;
+    (s.py ??= {}).run = { id: 'x', start: 0, s: null, units: [] };
+    expect(played(s, v, 300, '2026-12-05')).toBe(false);
+    expect(studied(s.stats['2026-12-05'])).toBe(0);
+    s.py.run = null;
+    expect(played(s, v, 0, '2026-12-05')).toBe(false);
+    expect(played(s, v, 10, '2026-12-05')).toBe(true);
   });
   it('counts the streak', () => {
     const s = fixture();

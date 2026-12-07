@@ -56,6 +56,9 @@ type Props = {
   onPos: (t: number) => void;
   /** the clip played to its end */
   onEnd: () => void;
+  /** the video really played for secs seconds of clock time (paused time is not in it; 2× speed counts as it really
+   *  took): told every 15 seconds or so while it plays, and when it stops */
+  onPlayed?: (secs: number) => void;
   onNav?: (go: 'next' | 'prev') => void;
   /** ❓ pressed, t seconds into the video */
   onConfused?: (t: number) => void;
@@ -66,6 +69,8 @@ type Settle = { t: number; olds: number[]; since: number; cross: boolean };
 type State = {
   player: any; ready: boolean; vid: string | null; applied: number | null; endedFor: number | null; settle: Settle | null;
   speed: number; dragging: boolean; lastPos: number; data: Props;
+  /** clock time the video played: when it was last seen playing (ms, 0 = not playing) and the milliseconds not told yet */
+  playAt: number; playMs: number;
 };
 
 // Buttons, tabs, sliders… reached with the keyboard (Tab) keep their own Space and arrow keys. A button you clicked with
@@ -81,7 +86,7 @@ export default function Player(props: Props) {
   const knob = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const S = useRef<State>({
-    player: null, ready: false, vid: null, applied: null, endedFor: null, settle: null, speed: 1, dragging: false, lastPos: 0, data: props,
+    player: null, ready: false, vid: null, applied: null, endedFor: null, settle: null, speed: 1, dragging: false, lastPos: 0, data: props, playAt: 0, playMs: 0,
   }).current;
   const [on, setOn] = useState(false); // playing
   const [speed, setSpeed] = useState(1);
@@ -204,9 +209,29 @@ export default function Player(props: Props) {
     if (knob.current) knob.current.style.left = pct;
   };
 
+  /** count the clock time it has been playing since the last look (a gap over 90 s, like a computer that slept, isn't
+   *  counted: a tab in the background is still looked at about once a minute) */
+  const clockPlay = (isOn: boolean) => {
+    const t = Date.now();
+    if (S.playAt && t - S.playAt <= 90_000) S.playMs += t - S.playAt;
+    S.playAt = isOn ? t : 0;
+  };
+  /** tell the page the time played so far (once there are a few seconds of it, or now when it stopped) */
+  const tellPlayed = (all = false) => {
+    if (S.playMs >= (all ? 1000 : 15_000)) {
+      const secs = Math.round(S.playMs / 1000);
+      S.playMs -= secs * 1000;
+      S.data.onPlayed?.(secs);
+    }
+  };
+
   const tick = () => {
-    if (!S.ready || S.applied !== S.data.nonce) return;
-    const [a, b] = seg(), len = Math.max(1, b - a), isOn = playing(), ok = settled();
+    if (!S.ready) return;
+    const isOn = playing();
+    clockPlay(isOn);
+    tellPlayed(!isOn);
+    if (S.applied !== S.data.nonce) return;
+    const [a, b] = seg(), len = Math.max(1, b - a), ok = settled();
     const t = ok ? now() : S.settle!.t; // while YouTube catches up, show where you're going
     if (!S.dragging) draw(Math.min(Math.max(t - a, 0), len), len);
     setOn(isOn);
@@ -317,8 +342,20 @@ export default function Player(props: Props) {
     document.addEventListener('pointerdown', onPointer, true);
     document.addEventListener('focusin', onFocus, true);
     document.addEventListener('keydown', onKey, true);
+    // leaving the page, or the tab going away: count what played up to now
+    const flush = () => {
+      if (!S.ready) return;
+      clockPlay(playing());
+      tellPlayed(true);
+    };
+    const onHide = () => void (document.visibilityState === 'hidden' && flush());
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', flush);
     return () => {
       dead = true;
+      flush();
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', flush);
       clearInterval(timer);
       document.removeEventListener('pointerdown', onPointer, true);
       document.removeEventListener('focusin', onFocus, true);
@@ -338,6 +375,11 @@ export default function Player(props: Props) {
   // The newest chapter and callbacks, and the jump to it, in one go while React commits: a timer running in between would
   // pair the new chapter with the old position (and could end the chapter you just opened).
   useLayoutEffect(() => {
+    if (S.ready && S.data.nonce !== props.nonce) {
+      // what played until now belongs to the chapter you were on
+      clockPlay(playing());
+      tellPlayed(true);
+    }
     S.data = props;
     if (!S.ready && props.b != null) draw(Math.min(Math.max(props.at - props.a, 0), props.b - props.a), Math.max(1, props.b - props.a));
     apply();

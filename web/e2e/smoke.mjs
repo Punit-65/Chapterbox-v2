@@ -136,7 +136,7 @@ await page.locator('.runbar').waitFor({ state: 'detached' });
 ok(true, '✓ Done asks how it went, and the timer is finished');
 
 await page.goto(BASE + '/');
-ok(/[1-9]/.test(await page.locator('.clock').innerText()), 'ticking counted as study time today');
+ok(/[1-9]/.test(await page.locator('.clock').innerText()), 'the timed session counted as study time today');
 
 // playing: each chapter plays as its own clip (its own time and bar, YouTube's controls hidden, like the old website);
 // a chapter that plays to its end is ticked and counted, and the next one starts by itself
@@ -153,7 +153,8 @@ let s = await saved();
 const lec2 = () => s.videos.find((v) => v.id === 'idv0000000097');
 ok(lec2().done['0'] === true && !lec2().done['300'], 'chapter played to its end: ticked, and the next one started');
 const day = Object.keys(s.stats).sort().at(-1);
-ok((s.stats[day].o['c:PLcs50'] || 0) >= 300, `its 5 minutes counted as studied (${s.stats[day].o['c:PLcs50']} s)`);
+const real = s.stats[day].o?.['c:PLcs50'] || 0; // the pretend player plays 5 minutes of video in about 5 seconds
+ok(real >= 1 && real <= 60, `the time it really played counted as studied, not the chapter's 5 minutes (${real} s)`);
 
 // ⏮ while playing goes back and stays there (the player still reporting the later time must not end it at once)
 await page.waitForTimeout(800);

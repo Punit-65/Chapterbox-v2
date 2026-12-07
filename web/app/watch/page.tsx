@@ -17,7 +17,7 @@ import { runRange, startFree } from '@/lib/coach/session';
 import { addDoubt, doubtNote, doubtsIn, sameDoubt, setDoubtNote, type Doubt } from '@/lib/home';
 import {
   autoNext, findPart, findVideo, fmt, fmtDur, isCourse, lectureNum, ownerKey, ownerOf, ownerVideos, partLen, partName, parts, rate, setDone,
-  today, toggleStar, watched, ytOwners, type Part, type Video,
+  played, today, toggleStar, watched, ytOwners, type Part, type Video,
 } from '@/lib/model';
 import {
   chapterItems, firstOpen, lectureGroups, lectureProgress, lectureToOpen, level, neighbours, nextLecture, playable, resumeAt, thumb, type Spot,
@@ -115,6 +115,15 @@ function Watch() {
     lastKept.current = secs;
     update((s) => void watched(s, v, p, secs, today(s)), { delay: 15000 });
   };
+  /** the video really played for secs seconds: that is the study time it counts (not its length, not how far you jumped) */
+  const onPlayed = (secs: number) => {
+    if (!v) return;
+    const id = v.id;
+    update((s) => {
+      const vv = s.videos.find((x) => x.id === id);
+      if (vv) played(s, vv, secs, today(s));
+    }, { delay: 15000 });
+  };
   /** the chapter played to its end: it's done, and the next one starts by itself (if you want that). The end of a
    *  session's stretch only counts as watched: you finish the session on its bar. */
   const onEnd = () => {
@@ -205,7 +214,7 @@ function Watch() {
             </div>
           </div>
           <Player ytId={v.ytId} a={to != null ? p.start + from : p.start} b={to != null ? p.start + to : p.end} at={p.start + from} nonce={sel!.nonce} play={sel!.play}
-            onPos={onPos} onEnd={onEnd} onConfused={confused} onNav={(g) => goTo(g === 'next' ? next : prev)} control={control} />
+            onPos={onPos} onEnd={onEnd} onPlayed={onPlayed} onConfused={confused} onNav={(g) => goTo(g === 'next' ? next : prev)} control={control} />
 
           <div className="card winfo">
             <div className="row">

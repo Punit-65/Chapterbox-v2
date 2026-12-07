@@ -379,19 +379,9 @@ export function streak(s: Store, todayKey: string): number {
   return n;
 }
 
-/** Self-study time (the same bookkeeping as lib/selfstudy creditSelf, kept here so the model needs nothing else). */
-function creditSelfTime(s: Store, k: string, secs: number, key: string) {
-  const sd = statDay(s, k);
-  const add = (d: Record<string, any>, f: string) => (d[f] = Math.max(0, (d[f] || 0) + secs));
-  add(sd, 'x');
-  add(sd, 'ss');
-  add((sd.sk ??= {}), 'read');
-  add((sd.p ??= {}), key);
-}
-
-/** Tick or untick a part. Ticking counts what you hadn't watched of it yet as studied today (a topic of your own
- *  material: its time estimate as self study), and plans its 🔁 spaced reviews if it needs them. While the ⏱ timer
- *  runs, the timer counts the time instead. */
+/** Tick or untick a part. Ticking marks it done and plans its 🔁 spaced reviews if it needs them. It adds no study time:
+ *  only time you really spent counts (the player measures how long a video really played, the ⏱ timer how long you
+ *  studied), never a part's length or a topic's time estimate. */
 export function setDone(s: Store, v: Video, p: Part, done: boolean, k: string, diff: (v: Video, p: Part) => number = (x, y) => difficulty(s, x, y)) {
   if (done && !v.done[p.key]) {
     v.done[p.key] = true;
@@ -402,25 +392,20 @@ export function setDone(s: Store, v: Video, p: Part, done: boolean, k: string, d
       const sd = statDay(s, k);
       sd.c = (sd.c || 0) + 1; // (a part of the running session is counted when it ends)
     }
-    if (!run) {
-      const left = Math.max(0, partLen(v, p) - reachOf(v, p));
-      if (isSelf(v)) creditSelfTime(s, k, left, ownerKey(ownerOf(s, v)));
-      else credit(s, k, v, left);
-      (v.reach ??= {})[p.key] = Math.round(partLen(v, p));
-    }
+    if (!run) (v.reach ??= {})[p.key] = Math.round(partLen(v, p));
   } else if (!done) {
     delete v.done[p.key];
   }
 }
 
-/** The player got 'upto' seconds into part p: remember it and count the new part as watched today. */
-export function watched(s: Store, v: Video, p: Part, upto: number, k: string): boolean {
+/** The player got 'upto' seconds into part p: remember how far you got. (It adds no study time: a jump ahead, or 2×
+ *  speed, would count time you didn't spend. played() counts the real time.) */
+export function watched(s: Store, v: Video, p: Part, upto: number, _k?: string): boolean {
   const length = partLen(v, p) || upto;
   const old = reachOf(v, p), now = Math.min(length, Math.max(0, upto));
   let changed = false;
   if (now > old + 1) {
     (v.reach ??= {})[p.key] = roundHalfEven(now);
-    if (!v.done[p.key] && !s.py?.run) credit(s, k, v, now - old); // with the ⏱ timer on, the timer counts the time
     changed = true;
   }
   const lt = roundHalfEven(p.start + now);
@@ -431,6 +416,14 @@ export function watched(s: Store, v: Video, p: Part, upto: number, k: string): b
     changed = true;
   }
   return changed;
+}
+
+/** The video of v really played for secs seconds (clock time, measured by the player; paused time is not in it): that
+ *  counts as studied on day k. While the ⏱ timer runs, the timer counts the time instead. */
+export function played(s: Store, v: Video, secs: number, k: string): boolean {
+  if (!(secs > 0) || s.py?.run) return false;
+  credit(s, k, v, Math.min(secs, 3600));
+  return true;
 }
 
 /** Remove a course (and its lectures) or a single video. */
