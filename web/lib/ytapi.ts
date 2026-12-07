@@ -2,6 +2,7 @@
 // Runs on Cloudflare (functions/api/youtube.ts), because the API key must stay secret and YouTube's own pages block
 // servers. Relative imports only: Cloudflare bundles this file without the app's "@/" paths.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { FreeError, readFree } from './ytfree';
 import { isoSeconds, officialChapters, playlistId, ytId, type Share } from './youtube';
 
 const API = 'https://www.googleapis.com/youtube/v3/';
@@ -75,16 +76,25 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 /** GET /api/youtube?url=… : only for people signed in to this site, so strangers can't spend your daily API quota. */
 export async function handleYouTube(request: Request, env: Env, f: Fetch = fetch): Promise<Response> {
   const key = env.YOUTUBE_API_KEY;
-  if (!key) return json({ error: 'no-key' }, 501);
   const sbUrl = env.NEXT_PUBLIC_SUPABASE_URL, sbKey = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!sbUrl || !sbKey) return json({ error: 'The site’s settings are missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY' }, 503);
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!token) return json({ error: 'Sign in first' }, 401);
   const who = await f(`${sbUrl.replace(/\/+$/, '')}/auth/v1/user`, { headers: { apikey: sbKey, authorization: `Bearer ${token}` } });
   if (!who.ok) return json({ error: 'Sign in first' }, 401);
+  const q = new URL(request.url).searchParams;
+  // With a key: the official API, all at once. Without one (or when it fails, e.g. the day's quota is used up):
+  // YouTube's public web JSON, in small steps the page drives (lib/ytfree.ts).
+  if (key && !q.get('v') && !q.get('cont')) {
+    try {
+      return json(await readYouTube(q.get('url') || '', key, f));
+    } catch (e) {
+      if (e instanceof YouTubeError && e.status < 500) return json({ error: e.message }, e.status);
+    }
+  }
   try {
-    return json(await readYouTube(new URL(request.url).searchParams.get('url') || '', key, f));
+    return json(await readFree(q, f));
   } catch (e) {
-    return json({ error: (e as Error).message }, e instanceof YouTubeError ? e.status : 502);
+    return json({ error: (e as Error).message }, e instanceof FreeError ? e.status : 502);
   }
 }

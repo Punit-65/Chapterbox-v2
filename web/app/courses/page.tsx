@@ -21,6 +21,9 @@ export default function CoursesPage() {
   );
 }
 
+const TRY_BOOKMARK =
+  'YouTube didn’t answer this time. You can still add it with the Grab chapters bookmark below: drag it to your bookmarks bar, open the playlist on YouTube, and click it.';
+
 function said(r: ImportResult): string {
   const n = r.videos.length;
   const bits = [`${r.course ? `“${r.course.title}”: ` : ''}${n} ${n === 1 ? 'lecture' : 'lectures'}`];
@@ -68,17 +71,47 @@ function Courses() {
     setMsg('');
     try {
       const token = (await supabase()?.auth.getSession())?.data.session?.access_token;
-      const r = await fetch('/api/youtube?url=' + encodeURIComponent(link), { headers: token ? { authorization: `Bearer ${token}` } : {} });
-      const j = await r.json().catch(() => ({}));
-      if (r.status === 501)
-        setErr('This site has no YouTube API key yet, so it can’t read YouTube by itself. Use the 📥 bookmark below, or add YOUTUBE_API_KEY in the Cloudflare Pages settings (see web/README.md).');
-      else if (r.status === 404 && !j.error)
-        setErr('Reading YouTube by link only works on the Cloudflare site (not with npm run dev). Use the 📥 bookmark below.');
-      else if (!r.ok) setErr(j.error || `Something went wrong (${r.status})`);
-      else {
-        add(j);
-        setLink('');
-      }
+      const ask = async (q: string) => {
+        const r = await fetch('/api/youtube?' + q, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok) return j;
+        if (r.status === 404 && !j.error) throw new Error('Adding by link only works on the real site. Use the Grab chapters bookmark below.');
+        if (r.status === 401) throw new Error('Sign in first, then add it again.');
+        if (r.status === 400 || r.status === 404) throw new Error(j.error || 'YouTube couldn’t find that.');
+        throw new Error(TRY_BOOKMARK);
+      };
+      const first: Share & { free?: boolean; cont?: string; few?: boolean } = await ask('url=' + encodeURIComponent(link));
+      if (first.free && first.p?.id) {
+        // Read without an API key: the rest of the playlist page by page, then each lecture's chapters a few at a time
+        const all = [...first.v];
+        let cont = first.cont;
+        for (let i = 0; cont && i < 30; i++) {
+          setMsg(`Reading the playlist… ${all.length} lectures so far`);
+          const page = await ask(`pl=${encodeURIComponent(first.p.id)}&cont=${encodeURIComponent(cont)}`).catch(() => null);
+          if (!page?.v?.length) break;
+          all.push(...page.v.filter((x: Share['v'][number]) => !all.some((y) => y.y === x.y)));
+          cont = page.cont;
+        }
+        let done = 0, missed = 0;
+        const queue = [...all];
+        const worker = async () => {
+          for (let it = queue.shift(); it; it = queue.shift()) {
+            const got = await ask('v=' + it.y).catch(() => null);
+            if (got?.v?.[0]) {
+              const g = got.v[0];
+              it.c = g.c;
+              it.d ||= g.d;
+              it.t ||= g.t;
+            } else missed++;
+            setMsg(`Getting chapters ${++done}/${all.length}…`);
+          }
+        };
+        await Promise.all([1, 2, 3, 4].map(worker));
+        add({ p: first.p, v: all });
+        if (first.few) setErr(`YouTube only gave the newest ${all.length} lectures of this playlist. For all of them, use the Grab chapters bookmark below.`);
+        else if (missed > all.length / 2) setErr(`YouTube didn’t give the chapters for ${missed} of them. ${TRY_BOOKMARK}`);
+      } else add(first);
+      setLink('');
     } catch (e) {
       setErr(String((e as Error).message));
     } finally {
