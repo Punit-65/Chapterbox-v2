@@ -1,6 +1,75 @@
-# 🎬 ChapterBox · Python + ML
+<div align="center">
 
-ChapterBox splits long YouTube lectures and playlists into chapter videos, and its **🧭 Coach** plans all your courses together inside the time you really have. This is the Python version (a [Streamlit](https://streamlit.io) app) with four small machine-learning models that learn from **your own** study history.
+# ChapterBox
+
+**Turn long YouTube lectures into a study plan you can actually finish.**
+
+ChapterBox splits lectures and playlists into chapters, times your study like YPT, and its coach fits every subject
+into the hours you really have. Free, open source, no ads.
+
+[**Open the website →**](https://chapterbox-v2.pages.dev)
+
+![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs)
+![React](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-auth%20%26%20data-3ecf8e?logo=supabase&logoColor=white)
+![Cloudflare Pages](https://img.shields.io/badge/Cloudflare-Pages-f38020?logo=cloudflare&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab?logo=python&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+<img src="docs/screenshots/home.png" alt="ChapterBox Home: today's study time, today's tasks and your subjects" width="860">
+
+</div>
+
+## What it does
+
+- **▶ Watch lectures chapter by chapter.** Each chapter plays as its own clip, with ✓ done, ⭐ revise, notes and
+  "this part confused me" marks. Lectures with no chapters are split into parts.
+- **⏱ Track study time like YPT.** A big ticking clock, a daily goal, streaks, a study calendar and a full-screen
+  focus timer.
+- **🧭 Let the coach plan your days.** Tell it when you sleep, what's fixed in your week and your deadlines. It plans
+  every subject around that and re-plans when a day goes wrong.
+- **📖 Self study too.** Books, notes, question banks, PDFs and pictures of your own, flashcards with spaced review,
+  and a log. It all counts towards your goal.
+- **🤖 Learns from you.** Four small models learn your real pace, your best hours, your chance of meeting each
+  deadline and which chapters are hard for you. They use only your own data.
+- **👥 Study with friends.** Groups with invite codes and a live board of who's studying now.
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/watch.png" alt="Watch: one chapter at a time, with the chapter list beside it"></td>
+    <td><img src="docs/screenshots/self-study.png" alt="Self study: a timer, your own material and flashcards"></td>
+  </tr>
+  <tr>
+    <td align="center">Watch: one chapter at a time</td>
+    <td align="center">Self study: timer, material, flashcards</td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/phone-home.png" alt="ChapterBox on a phone" width="260">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/phone-study.png" alt="Adding your own material on a phone" width="260">
+</p>
+
+<sub>Screenshots use made-up demo data.</sub>
+
+## Two versions, one data format
+
+| | Where | Best for |
+|---|---|---|
+| 🌐 **Website** | [`web/`](web/README.md): Next.js, Supabase (Google sign-in), Cloudflare Pages | Everyone: open [chapterbox-v2.pages.dev](https://chapterbox-v2.pages.dev) and sign in |
+| 🐍 **Python app** | This folder: [Streamlit](https://streamlit.io), runs on your laptop or Streamlit Cloud | Running it yourself, reading the models in Python |
+
+Both use the same backup file, so **Download backup** in one and **Import** in the other moves everything across.
+
+## Built with
+
+- **Website:** Next.js 16 (static export), React 19, TypeScript, Supabase (auth, Postgres with row-level security,
+  Storage), Cloudflare Pages Functions, the Anthropic API for optional quizzes. Tested with Vitest and browser tests (Playwright).
+- **Python app:** Streamlit, NumPy, scikit-learn, pytest. The website's planner and models are exact ports, checked
+  against Python-made fixtures.
+
+## The Python app
 
 | Page | What it does |
 |---|---|
@@ -13,12 +82,6 @@ ChapterBox splits long YouTube lectures and playlists into chapter videos, and i
 | 🔎 Search | One box for your chapter names, your notes and your flashcards; ▶ Open jumps to the chapter |
 | 👥 Friends | Like YPT's groups: an account, groups you make or join with an invite code, a live board of everyone's study time (today, this week, this month), who's studying right now, goals and streaks |
 | ⚙️ Settings | Where your data lives, ⏪ restore an earlier copy (the end of any earlier day: the gist keeps every version; on your laptop one copy a day is kept for 30 days), time zone, spaced review |
-
-## 🌐 The website version (Next.js, on Cloudflare Pages)
-
-A rebuild of this app as a website for Cloudflare Pages, with Google sign-in and your data saved to your account, is in
-[`web/`](web/README.md) (setup steps there; what comes next in [web/PLAN.md](web/PLAN.md)). It uses the same backup
-format, so you can move your data between the two with **Download backup** and **Import**.
 
 ## Run it on your laptop
 
@@ -155,3 +218,7 @@ ruff check .
 ```
 
 GitHub runs both on every push (Python 3.11, 3.12 and 3.13, see `.github/workflows/tests.yml`). The app runs on Streamlit 1.56 or newer; the page tests use Streamlit's test runner, which needs 1.66 or newer.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Issues and pull requests are welcome.
