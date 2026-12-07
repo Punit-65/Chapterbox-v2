@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { onRequestGet } from '../functions/api/youtube';
 import { handleYouTube, readYouTube } from '@/lib/ytapi';
+import { readFree } from '@/lib/ytfree';
 
 const PL = 'PLabcdefghijk';
 function fakeFetch(calls: string[] = []) {
@@ -71,9 +72,19 @@ describe('the /api/youtube function', () => {
     expect((await handleYouTube(req('https://youtu.be/bbbbbbbbbbb', 'bad'), env, fakeFetch(calls))).status).toBe(401);
     expect(calls.filter((c) => c.includes('youtube'))).toEqual([]);
   });
-  it('without a key says so (the page then points to the 📥 bookmark)', async () => {
-    const r = await handleYouTube(req('x', 'good'), { ...env, YOUTUBE_API_KEY: '' }, fakeFetch());
-    expect(r.status).toBe(501);
+  it('without a key it reads YouTube anyway, from its public web JSON', async () => {
+    const r = await handleYouTube(req('https://youtu.be/bbbbbbbbbbb', 'good'), { ...env, YOUTUBE_API_KEY: '' }, freeFetch());
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ free: true, v: [{ y: 'bbbbbbbbbbb', t: 'Free bbbbbbbbbbb', d: 600 }] });
+  });
+  it('without a key strangers are still refused', async () => {
+    const r = await handleYouTube(req('https://youtu.be/bbbbbbbbbbb'), { ...env, YOUTUBE_API_KEY: '' }, freeFetch());
+    expect(r.status).toBe(401);
+  });
+  it('when the key fails (quota used up) it falls back to the key-less way', async () => {
+    const r = await handleYouTube(req('https://youtu.be/bbbbbbbbbbb', 'good'), { ...env, YOUTUBE_API_KEY: 'wrong' }, freeFetch());
+    expect(r.status).toBe(200);
+    expect((await r.json()).free).toBe(true);
   });
   it('without the Supabase settings it refuses instead of serving everyone', async () => {
     const r = await handleYouTube(req('https://youtu.be/bbbbbbbbbbb', 'good'), { YOUTUBE_API_KEY: 'K' }, fakeFetch());
@@ -86,5 +97,87 @@ describe('the /api/youtube function', () => {
   });
   it('is what Cloudflare calls for GET requests', () => {
     expect(typeof onRequestGet).toBe('function');
+  });
+});
+
+// ---------------- without a key: YouTube's own web JSON (youtubei/v1), RSS and oEmbed ----------------
+const pvr = (id: string, t: string, len: number) => ({ playlistVideoRenderer: { videoId: id, title: { runs: [{ text: t }] }, lengthSeconds: String(len), isPlayable: true } });
+const contItem = (token: string) => ({ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token } } } });
+function freeFetch(opts: { browseDown?: boolean; playerBlocked?: boolean } = {}) {
+  const inner = fakeFetch();
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const u = new URL(String(input));
+    const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    if (u.hostname !== 'www.youtube.com') return inner(input, init);
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (u.pathname === '/youtubei/v1/browse') {
+      if (opts.browseDown) return new Response('blocked', { status: 403 });
+      if (body.continuation === 'c2')
+        return ok({ onResponseReceivedActions: [{ appendContinuationItemsAction: { continuationItems: [pvr('ccccccccccc', 'Lecture 3', 300)] } }] });
+      if (body.browseId !== 'VL' + PL) return ok({ alerts: [{ alertRenderer: { text: { simpleText: 'The playlist does not exist.' } } }] });
+      return ok({
+        metadata: { playlistMetadataRenderer: { title: 'Calculus' } },
+        contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [{
+          playlistVideoListRenderer: { contents: [pvr('aaaaaaaaaaa', 'Lecture 1', 3723), { playlistVideoRenderer: { videoId: 'ppppppppppp', isPlayable: false } }, pvr('bbbbbbbbbbb', 'Lecture 2', 600), contItem('c2')] },
+        }] } }] } } } }] } },
+      });
+    }
+    if (u.pathname === '/youtubei/v1/player') {
+      if (opts.playerBlocked) return ok({ playabilityStatus: { status: 'LOGIN_REQUIRED' } });
+      return ok({ videoDetails: { videoId: body.videoId, title: 'Free ' + body.videoId, lengthSeconds: '600',
+        shortDescription: body.videoId === 'aaaaaaaaaaa' ? '0:00 Intro\n10:00 Limits\n20:00 Laws' : 'none' } });
+    }
+    if (u.pathname === '/youtubei/v1/next') {
+      const mk = (at: number, t: string) => ({ macroMarkersListItemRenderer: { title: { simpleText: t }, onTap: { watchEndpoint: { startTimeSeconds: at } } } });
+      return ok({
+        contents: { twoColumnWatchNextResults: { results: { results: { contents: [{ videoPrimaryInfoRenderer: { title: { runs: [{ text: 'Next ' + body.videoId }] } } }] } } } },
+        engagementPanels: [{ engagementPanelSectionListRenderer: { panelIdentifier: 'engagement-panel-macro-markers-auto-chapters', content: { macroMarkersListRenderer: { contents: [mk(0, 'Start'), mk(90, 'Middle')] } } } }],
+      });
+    }
+    if (u.pathname === '/feeds/videos.xml')
+      return u.searchParams.get('playlist_id') === PL
+        ? new Response(`<feed><title>Calculus &amp; more</title><entry><yt:videoId>aaaaaaaaaaa</yt:videoId><title>Lecture 1</title></entry></feed>`)
+        : new Response('', { status: 404 });
+    if (u.pathname === '/oembed') return u.searchParams.get('url')?.includes('zzzzzzzzzzz') ? new Response('Not Found', { status: 404 }) : ok({ title: 'OE' });
+    return new Response('not found', { status: 404 });
+  }) as typeof fetch;
+}
+const q = (s: string) => new URLSearchParams(s);
+
+describe('reading YouTube without a key', () => {
+  it('reads a playlist page and hands back the next page’s token', async () => {
+    const d = await readFree(q('url=' + encodeURIComponent(`https://www.youtube.com/playlist?list=${PL}&si=x`)), freeFetch());
+    expect(d.p).toEqual({ id: PL, t: 'Calculus' });
+    expect(d.v).toEqual([{ y: 'aaaaaaaaaaa', t: 'Lecture 1', d: 3723, c: [] }, { y: 'bbbbbbbbbbb', t: 'Lecture 2', d: 600, c: [] }]);
+    expect(d.cont).toBe('c2');
+    const next = await readFree(q(`pl=${PL}&cont=c2`), freeFetch());
+    expect(next.v.map((x) => x.y)).toEqual(['ccccccccccc']);
+    expect(next.cont).toBeUndefined();
+  });
+  it('also reads YouTube’s newer playlist layout (lockup cards with a length badge)', async () => {
+    const lockup = (id: string, t: string, badge: string) => ({ lockupViewModel: { contentId: id, contentType: 'LOCKUP_CONTENT_TYPE_VIDEO',
+      contentImage: { thumbnailViewModel: { overlays: [{ thumbnailBottomOverlayViewModel: { badges: [{ thumbnailBadgeViewModel: { text: badge } }] } }] } },
+      metadata: { lockupMetadataViewModel: { title: { content: t } } } } });
+    const f = (async () => new Response(JSON.stringify({ header: { pageHeaderRenderer: {} }, metadata: { playlistMetadataRenderer: { title: 'New' } },
+      contents: [lockup('aaaaaaaaaaa', 'One', '1:02:03'), lockup('bbbbbbbbbbb', 'Two', '9:05'), contItem('c9')] }))) as unknown as typeof fetch;
+    const d = await readFree(q('url=' + encodeURIComponent(`https://www.youtube.com/playlist?list=${PL}`)), f);
+    expect(d).toMatchObject({ p: { t: 'New' }, v: [{ y: 'aaaaaaaaaaa', t: 'One', d: 3723 }, { y: 'bbbbbbbbbbb', t: 'Two', d: 545 }], cont: 'c9' });
+  });
+  it('gets chapters from the description, else from YouTube’s chapter panel', async () => {
+    expect((await readFree(q('v=aaaaaaaaaaa'), freeFetch())).v[0]).toEqual({ y: 'aaaaaaaaaaa', t: 'Free aaaaaaaaaaa', d: 600, c: [[0, 'Intro'], [600, 'Limits'], [1200, 'Laws']] });
+    expect((await readFree(q('v=bbbbbbbbbbb'), freeFetch())).v[0].c).toEqual([[0, 'Start'], [90, 'Middle']]);
+  });
+  it('when the player JSON is blocked, still gets the title and chapters', async () => {
+    expect((await readFree(q('v=bbbbbbbbbbb'), freeFetch({ playerBlocked: true }))).v[0]).toEqual({ y: 'bbbbbbbbbbb', t: 'Next bbbbbbbbbbb', d: 0, c: [[0, 'Start'], [90, 'Middle']] });
+  });
+  it('falls back to the RSS feed (newest 15 only) when the playlist JSON is blocked', async () => {
+    const d = await readFree(q('url=' + encodeURIComponent(`https://www.youtube.com/playlist?list=${PL}`)), freeFetch({ browseDown: true }));
+    expect(d).toMatchObject({ p: { id: PL, t: 'Calculus & more' }, v: [{ y: 'aaaaaaaaaaa', t: 'Lecture 1' }], few: true });
+  });
+  it('says what is wrong', async () => {
+    await expect(readFree(q('url=hello'), freeFetch())).rejects.toThrow("doesn't look like");
+    await expect(readFree(q('url=' + encodeURIComponent('https://www.youtube.com/playlist?list=PLzzzzzzzzzzz')), freeFetch())).rejects.toThrow('No playlist');
+    await expect(readFree(q('v=zzzzzzzzzzz'), freeFetch({ playerBlocked: true, browseDown: true }))).resolves.toBeTruthy(); // next still answers
+    await expect(readFree(q('v=bad'), freeFetch())).rejects.toThrow('Bad video id');
   });
 });

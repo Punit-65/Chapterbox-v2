@@ -80,9 +80,11 @@ In Supabase: **Authentication → URL Configuration**:
 Google itself needs no change: it sends people to Supabase, and Supabase sends them to your site. Using your own domain
 later? Add it in the Pages project under **Custom domains**, and add `https://your.domain/**` here too.
 
-### 5. Optional: a YouTube API key, so "Add" can read playlists by itself
+### 5. Recommended: a YouTube API key, so "Add" reads playlists reliably
 
-YouTube blocks most requests that come from servers, so without a key, add courses with the 📥 bookmark.
+Without a key, "Add" still tries: it reads YouTube's public web data a few lectures at a time (lib/ytfree.ts). YouTube
+sometimes blocks that from servers, so then people are pointed to the Grab chapters bookmark. With a key it uses the
+official API, and falls back to the key-less way if the key fails (for example when the day's quota is used up).
 1. [console.cloud.google.com](https://console.cloud.google.com) (the same Google project as the sign-in is fine) →
    **APIs & Services → Library → YouTube Data API v3 → Enable**.
 2. **Credentials → Create credentials → API key**. Click it → **API restrictions → Restrict key → YouTube Data API v3**.
