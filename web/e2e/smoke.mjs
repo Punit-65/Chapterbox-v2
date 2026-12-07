@@ -61,6 +61,32 @@ await page.goto(BASE + '/');
 await page.getByText('No courses yet.').waitFor();
 ok(true, 'empty home');
 
+// the walkthrough: starts by itself the first time on Home, lights up one part at a time, ends on Courses
+const tour = page.getByRole('dialog');
+await tour.getByText('Welcome to ChapterBox').waitFor();
+ok(await tour.locator('.tourspot').count() === 0, 'the tour opens with a welcome in the middle');
+await tour.getByRole('button', { name: 'Show me' }).click();
+await tour.getByText('Start with a YouTube link').waitFor();
+await page.waitForTimeout(400); // the light slides over
+const spot = await tour.locator('.tourspot').boundingBox();
+const add = await page.locator('[data-tour="add-course"]').boundingBox();
+ok(spot && add && Math.abs(spot.x + 6 - add.x) < 2 && Math.abs(spot.y + 6 - add.y) < 2, 'it lights up "Add a course"');
+await page.screenshot({ path: `${shots}/tour.png` });
+await page.keyboard.press('ArrowRight');
+await tour.getByText('Watch one chapter at a time').waitFor();
+await tour.getByRole('button', { name: 'Back' }).click();
+await tour.getByText('Start with a YouTube link').waitFor();
+for (let n = 0; n < 6; n++) await tour.getByRole('button', { name: 'Next' }).click();
+await tour.getByText('You’re all set').waitFor();
+await tour.getByRole('button', { name: 'Add a course' }).click();
+await page.waitForURL('**/courses');
+await page.waitForFunction(() => !!JSON.parse(localStorage.getItem('chapterbox:data') || '{}').settings?.tour);
+ok(true, 'finishing the tour goes to Courses and is remembered');
+await page.goto(BASE + '/');
+await page.getByText('No courses yet.').waitFor();
+await page.waitForTimeout(300);
+ok(await page.getByRole('dialog').count() === 0, 'the tour does not come back by itself');
+
 await page.goto(BASE + '/courses');
 await page.locator('input[type=file]').setInputFiles(backup);
 await page.getByText('website_backup.json has 76 lectures').waitFor();
@@ -563,6 +589,15 @@ ok(true, 'Settings: retrain the models now');
 // 🧠 Claude: this site has no Anthropic API key (the Cloudflare function says so), so it says how to turn it on
 await cp.locator('.card.claude', { hasText: 'Off. To turn it on' }).waitFor();
 ok((await cp.locator('.card.claude').innerText()).includes('ANTHROPIC_API_KEY'), 'Settings: Claude is off, and says what turns it on');
+ok(await cp.getByRole('dialog').count() === 0, 'someone who already has courses is not shown the tour by itself');
+await cp.getByRole('button', { name: 'Show the tour again' }).click();
+await cp.waitForURL(BASE + '/');
+await cp.getByRole('dialog').getByText('Welcome to ChapterBox').waitFor();
+await cp.getByRole('dialog').getByRole('button', { name: 'Show me' }).click();
+await cp.getByRole('dialog').getByText('Start with a YouTube link').waitFor();
+await cp.keyboard.press('Escape');
+ok(await cp.getByRole('dialog').count() === 0, 'Settings → Show the tour again plays it on Home; Esc closes it');
+await cp.goto(BASE + '/settings');
 await cp.goto(BASE + '/watch?v=idv0000000097&p=0&play=0');
 await cp.locator('details.flash').waitFor();
 await cp.waitForTimeout(500);

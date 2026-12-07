@@ -664,3 +664,22 @@ input.date { display: block; width: 100%; }
 .lfaq details p { margin: .5rem 0 0; }
 .lend { text-align: center; margin-top: 3rem; display: flex; flex-direction: column; align-items: center; gap: .8rem; }
 .lend h2 { margin: 0; }
+
+/* the walkthrough for new users (components/Tour.tsx): the page dims except the part being explained */
+.tour { position: fixed; inset: 0; z-index: 60; }
+.tourshade { position: fixed; inset: 0; background: rgba(5, 6, 9, .66); }
+.tourspot {
+  position: fixed; border-radius: 10px; border: 2px solid var(--accent); box-shadow: 0 0 0 200vmax rgba(5, 6, 9, .66);
+  transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease; pointer-events: none;
+}
+.tourcard {
+  position: fixed; background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: .9rem 1rem 1rem;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .55); outline: none; transition: top .25s ease, left .25s ease;
+}
+.tourcard h2 { font-size: 1.05rem; margin: .35rem 0 .3rem; }
+.tourcard p { margin: 0 0 .8rem; color: var(--muted); font-size: .92rem; }
+.tourtop { display: flex; justify-content: space-between; align-items: center; }
+.tourdots { display: flex; gap: 5px; margin-bottom: .8rem; }
+.tourdots i { width: 6px; height: 6px; border-radius: 3px; background: var(--line); transition: width .2s ease; }
+.tourdots i.on { width: 16px; background: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .tourspot, .tourcard, .tourdots i { transition: none; } }

@@ -34,7 +34,7 @@ export default function Home() {
           <p style={{ marginTop: 0 }}>No courses yet.</p>
           <p className="muted">Add a YouTube playlist or lecture, your own book or topic list, or bring your data from the ChapterBox app with a backup file.</p>
           <div className="row">
-            <Link className="btn primary" href="/courses">Add a course</Link>
+            <Link className="btn primary" href="/courses" data-tour="add-course">Add a course</Link>
             <Link className="btn" href="/study?tab=material">Add your own material</Link>
           </div>
         </div>
