@@ -429,7 +429,7 @@ function TopicRowView({ c, v, busy }: { c: Course; v: Video; busy: boolean }) {
     <div className="topic">
       <div className="row">
         <button className={`tick${done ? ' on' : ''}`} aria-label={done ? 'Not done after all' : 'Mark done'}
-          onClick={() => update((s) => setDone(s, v, p, !done, today(s), (x, y) => brainOf(s).difficulty(s, x, y)), { toast: done ? 'Unticked' : `✓ ${v.title}` })}>
+          onClick={() => update((s) => setDone(s, v, p, !done, today(s), (x, y) => brainOf(s).difficulty(s, x, y)), { toast: done ? 'Unticked' : `✓ ${v.title}. Only timed or logged time counts as study` })}>
           {done ? '✓' : ''}
         </button>
         <div className="grow">

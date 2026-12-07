@@ -52,12 +52,12 @@ describe('your own material', () => {
     expect(s.videos.find((v) => v.id === ids[2])).toMatchObject({ duration: 3000, pages: 'p. 1–9' });
     expect(s.courses[0].order[0]).toBe(s.videos.find((v) => v.id === ids[2])!.ytId);
   });
-  it('ticking a topic by hand counts its time as self study for that subject', () => {
-    const { s, key } = withBook();
+  it('ticking a topic by hand adds no study time (not its time estimate)', () => {
+    const { s } = withBook();
     const v = s.videos[0];
     setDone(s, v, parts(s, v)[0], true, '2026-12-06');
-    expect(s.stats['2026-12-06']).toMatchObject({ c: 1, x: 2700, ss: 2700, sk: { read: 2700 }, p: { [key]: 2700 } });
-    expect(s.stats['2026-12-06'].s ?? 0).toBe(0);
+    expect(v.done['0']).toBe(true);
+    expect(s.stats['2026-12-06']).toEqual({ s: 0, c: 1 });
   });
 });
 

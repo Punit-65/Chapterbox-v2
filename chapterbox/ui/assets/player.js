@@ -25,6 +25,12 @@ function ytReady() {
 
 function send(S, name, extra) {
   const d = S.data || {};
+  if (name === 'pos' || name === 'ended') {                       // the clock time the video really played since the last one
+    clockPlay(S);
+    const secs = Math.floor((S.playMs || 0) / 1000);
+    S.playMs = (S.playMs || 0) - secs * 1000;
+    extra = Object.assign({ played: secs }, extra || {});
+  }
   try { S.trig(name, Object.assign({ vid: d.id, key: d.key, n: d.n, ts: Date.now() }, extra || {})); } catch (e) { /* Streamlit is busy */ }
 }
 
@@ -100,8 +106,17 @@ function apply(S) {
   try { S.player.setPlaybackRate(S.speed); } catch (e) { /* not ready */ }
 }
 
+// Study time is the time the video really played (paused time isn't in it; at 2x a minute of playing is a minute), not
+// how far it got. A gap over 90 s (a computer that slept) isn't counted; a background tab is still looked at once a minute.
+function clockPlay(S) {
+  const t = Date.now();
+  if (S.playAt && t - S.playAt <= 90000) S.playMs = (S.playMs || 0) + (t - S.playAt);
+  S.playAt = S.ready && playing(S) ? t : 0;
+}
+
 function tick(S) {
   if (!S.ready) return;
+  clockPlay(S);
   const [a, b] = seg(S), len = Math.max(1, b - a), on = playing(S), ok = settled(S);
   const t = ok ? now(S) : S.settle.t;                              // while YouTube catches up, show where you're going
   const rel = Math.min(Math.max(t - a, 0), len);

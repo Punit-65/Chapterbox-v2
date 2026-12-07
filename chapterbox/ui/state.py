@@ -470,13 +470,14 @@ def finish_session(rating: int | None = None, keep_going: bool = False, minutes:
     if own:      # no video: all of it is self study ('video' stays in the record: how much of your material it covered)
         M.credit_self(s, k, elapsed, run.get('s'), kind)
     else:
-        sd['s'] = sd.get('s', 0) + video
-        sd['x'] = sd.get('x', 0) + max(0, elapsed - video)
-        if run.get('s') and video:
+        seen = min(video, elapsed)   # the day gets the time really spent: at 2x (or after a jump) more video goes by than that
+        sd['s'] = sd.get('s', 0) + seen
+        sd['x'] = sd.get('x', 0) + max(0, elapsed - seen)
+        if run.get('s') and seen:
             o = sd.setdefault('o', {})
-            o[run['s']] = o.get(run['s'], 0) + video
+            o[run['s']] = o.get(run['s'], 0) + seen
         hrs = s.setdefault('hours', [0] * 24)
-        hrs[dt.datetime.fromtimestamp(run['start'], M.tz(s)).hour] += video
+        hrs[dt.datetime.fromtimestamp(run['start'], M.tz(s)).hour] += seen
         s.setdefault('blk', []).append([int(run['start'] * 1000), int(end * 1000), int(video)])   # the website learns from sittings too
     rec = {'id': run['id'], 'day': run.get('day') or k, 's': run.get('s'), 'start': run['start'], 'end': run['start'] + elapsed if minutes is not None else end,
            'elapsed': elapsed, 'video': video, 'status': 'done', 'prac': run.get('prac', False), 'rev': run.get('rev', False), 'planned_a': run.get('a'),
@@ -522,22 +523,14 @@ def cancel_session():
 
 
 def mark_done(v: dict, c: dict, done: bool = True):
-    """Ticking a chapter by hand (outside a session) counts its length as watched (a topic of your own material: its
-    time estimate as self study)."""
+    """Ticking a chapter by hand (outside a session) marks it done. It adds no study time: not its length, not a topic's
+    time estimate. Only time you really spent counts (the player's playing time, the timer, or self study you log)."""
     s = store()
     k, _ = today_now()
     if done and not v['done'].get(c['key']):
         v['done'][c['key']] = True
         sd = M.stat_day(s, k)
-        left = max(0, M.chapter_len(v, c) - M.reach_of(v, c))
         sd['c'] = sd.get('c', 0) + 1
-        o = M.owner_of(s, v)
-        if M.is_self(v):
-            M.credit_self(s, k, left, M.owner_key(o), 'read')
-        else:
-            sd['s'] = sd.get('s', 0) + left
-            per = sd.setdefault('o', {})
-            per[M.owner_key(o)] = per.get(M.owner_key(o), 0) + left
         M.schedule_review(s, v, c['key'], M.review_kind(v, c['key'], brain().difficulty(s, v, c)), k)
     elif not done:
         v['done'].pop(c['key'], None)
@@ -545,28 +538,36 @@ def mark_done(v: dict, c: dict, done: bool = True):
 
 
 def watched(v: dict, c: dict, upto: float):
-    """The player says you got 'upto' seconds into chapter c: remember it, and count the new part as watched today
-    (inside a timed session the session counts it when it ends)."""
+    """The player says you got 'upto' seconds into chapter c: remember it. It adds no study time (a jump ahead or 2x speed
+    would count time you didn't spend): played() counts the time the video really played."""
     s = store()
     length = M.chapter_len(v, c) or upto
     old, new = M.reach_of(v, c), min(length, max(0.0, float(upto)))
     if new > old + 1:
         v.setdefault('reach', {})[c['key']] = round(new)
-        if not running():
-            k, _ = today_now()
-            sd = M.stat_day(s, k)
-            sd['s'] = sd.get('s', 0) + (new - old)
-            per = sd.setdefault('o', {})
-            ok = M.owner_key(M.owner_of(s, v))
-            per[ok] = per.get(ok, 0) + (new - old)
     v['lastChapter'], v['lastTime'] = c['idx'], round(c['start'] + new)
     s['currentId'] = v['id']
     save()
 
 
+def played(v: dict, secs: float):
+    """The video of v really played for secs seconds of clock time (measured by the player, pauses left out): that counts
+    as studied today. While the timer runs, the timer counts the time instead."""
+    if not secs or secs <= 0 or running():
+        return
+    s = store()
+    sd = M.stat_day(s, today_now()[0])
+    secs = min(float(secs), 3600.0)
+    sd['s'] = sd.get('s', 0) + secs
+    per = sd.setdefault('o', {})
+    ok = M.owner_key(M.owner_of(s, v))
+    per[ok] = per.get(ok, 0) + secs
+    save()
+
+
 def set_done(v: dict, c: dict, done: bool = True):
-    """Tick or untick a chapter. Outside a timed session ticking counts its length as watched today; inside one,
-    the session counts the time when it ends (a chapter that isn't part of the session still counts as done today)."""
+    """Tick or untick a chapter. Ticking adds no study time (only time really spent counts); inside a timed session a
+    chapter that isn't part of the session still counts as done today."""
     run = running()
     if run:
         s = store()

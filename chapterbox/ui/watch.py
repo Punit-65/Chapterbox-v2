@@ -155,6 +155,14 @@ def page():
             at = c['start'] + frm if frm and (not length or frm < length - 5) else c['start']
         ev = P.player({'id': v['id'], 'yt': v['ytId'], 'key': c['key'], 'a': a, 'b': z, 'at': at, 'n': w.get('n', 0), 'play': bool(w.get('play'))})
         mine = lambda e: e and e.get('vid') == v['id'] and e.get('key') == c['key']
+        # the time the video really played is study time; an event stays the same over reruns, so each one counts once
+        seen = st.session_state.setdefault('cb_played', [])
+        for e in (ev.pos, ev.ended):
+            if e and e.get('played') and e.get('ts') not in seen:
+                seen[:] = (seen + [e.get('ts')])[-20:]
+                pv = next((x for x in s['videos'] if x['id'] == e.get('vid')), None)
+                if pv:
+                    S.played(pv, float(e['played']))
         if mine(ev.pos):
             S.watched(v, c, float(ev.pos.get('t', 0)) - c['start'])
         if mine(ev.confused):
