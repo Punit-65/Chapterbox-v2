@@ -86,6 +86,18 @@ end $$;
 revoke all on function public.my_groups(), public.shares_group(uuid), public.create_group(text, text, integer), public.join_group(text) from public, anon;
 grant execute on function public.my_groups(), public.shares_group(uuid), public.create_group(text, text, integer), public.join_group(text) to authenticated;
 
+-- what an invite link shows before you join: the group's name and about, whose it is and how many are in it (anyone
+-- with the code can see this much, nothing else; codes are 8 random letters and numbers)
+create or replace function public.group_preview(p_code text) returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object('name', g.name, 'about', g.about, 'owner', coalesce(p.name, ''),
+                           'members', (select count(*) from members m where m.group_id = g.id))
+  from groups g left join profiles p on p.id = g.owner
+  where g.code = upper(trim(p_code))
+$$;
+revoke all on function public.group_preview(text) from public;
+grant execute on function public.group_preview(text) to anon, authenticated;
+
 -- ---------- who can see and change what ----------
 alter table public.profiles enable row level security;
 alter table public.daily    enable row level security;

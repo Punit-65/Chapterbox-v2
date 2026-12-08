@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useNameParts } from '@/components/Claude';
 import Page from '@/components/Page';
+import { StarterCard } from '@/components/Starters';
 import { useStore } from '@/components/StoreProvider';
 import { keepTranscripts } from '@/lib/aiclient';
 import { exportBackup, mergeBackup, summary } from '@/lib/backup';
@@ -10,7 +11,8 @@ import { bookmarklet } from '@/lib/grabber';
 import { deleteOwner } from '@/lib/coach/session';
 import { brainOf } from '@/lib/ml';
 import { fmtDur, isCourse, ownerKey, ownerVideos, progress, resume, ytOwners, type Owner } from '@/lib/model';
-import { supabase } from '@/lib/supabase';
+import { cloudOn } from '@/lib/supabase';
+import { readLink } from '@/lib/ytclient';
 import { decodeGrab, importLectures, splitLectures, type ImportResult, type Share } from '@/lib/youtube';
 
 export default function CoursesPage() {
@@ -20,9 +22,6 @@ export default function CoursesPage() {
     </Suspense>
   );
 }
-
-const TRY_BOOKMARK =
-  'YouTube didn’t answer this time. You can still add it with the Grab chapters bookmark below: drag it to your bookmarks bar, open the playlist on YouTube, and click it.';
 
 function said(r: ImportResult): string {
   const n = r.videos.length;
@@ -70,47 +69,9 @@ function Courses() {
     setErr('');
     setMsg('');
     try {
-      const token = (await supabase()?.auth.getSession())?.data.session?.access_token;
-      const ask = async (q: string) => {
-        const r = await fetch('/api/youtube?' + q, { headers: token ? { authorization: `Bearer ${token}` } : {} });
-        const j = await r.json().catch(() => ({}));
-        if (r.ok) return j;
-        if (r.status === 404 && !j.error) throw new Error('Adding by link only works on the real site. Use the Grab chapters bookmark below.');
-        if (r.status === 401) throw new Error('Sign in first, then add it again.');
-        if (r.status === 400 || r.status === 404) throw new Error(j.error || 'YouTube couldn’t find that.');
-        throw new Error(TRY_BOOKMARK);
-      };
-      const first: Share & { free?: boolean; cont?: string; few?: boolean } = await ask('url=' + encodeURIComponent(link));
-      if (first.free && first.p?.id) {
-        // Read without an API key: the rest of the playlist page by page, then each lecture's chapters a few at a time
-        const all = [...first.v];
-        let cont = first.cont;
-        for (let i = 0; cont && i < 30; i++) {
-          setMsg(`Reading the playlist… ${all.length} lectures so far`);
-          const page = await ask(`pl=${encodeURIComponent(first.p.id)}&cont=${encodeURIComponent(cont)}`).catch(() => null);
-          if (!page?.v?.length) break;
-          all.push(...page.v.filter((x: Share['v'][number]) => !all.some((y) => y.y === x.y)));
-          cont = page.cont;
-        }
-        let done = 0, missed = 0;
-        const queue = [...all];
-        const worker = async () => {
-          for (let it = queue.shift(); it; it = queue.shift()) {
-            const got = await ask('v=' + it.y).catch(() => null);
-            if (got?.v?.[0]) {
-              const g = got.v[0];
-              it.c = g.c;
-              it.d ||= g.d;
-              it.t ||= g.t;
-            } else missed++;
-            setMsg(`Getting chapters ${++done}/${all.length}…`);
-          }
-        };
-        await Promise.all([1, 2, 3, 4].map(worker));
-        add({ p: first.p, v: all });
-        if (first.few) setErr(`YouTube only gave the newest ${all.length} lectures of this playlist. For all of them, use the Grab chapters bookmark below.`);
-        else if (missed > all.length / 2) setErr(`YouTube didn’t give the chapters for ${missed} of them. ${TRY_BOOKMARK}`);
-      } else add(first);
+      const { data, warn } = await readLink(link, setMsg);
+      add(data);
+      if (warn) setErr(warn);
       setLink('');
     } catch (e) {
       setErr(String((e as Error).message));
@@ -197,6 +158,8 @@ function Courses() {
           <button onClick={fromPaste} disabled={!paste.trim()}>Add</button>
         </details>
       </div>
+
+      {cloudOn() && <StarterCard open={subjects.length === 0} />}
 
       <div className="card">
         <div className="bh"><span>Your courses</span>{subjects.length > 0 && <span className="hint">{subjects.length}</span>}</div>

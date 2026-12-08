@@ -683,3 +683,50 @@ input.date { display: block; width: 100%; }
 .tourdots i { width: 6px; height: 6px; border-radius: 3px; background: var(--line); transition: width .2s ease; }
 .tourdots i.on { width: 16px; background: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .tourspot, .tourcard, .tourdots i { transition: none; } }
+
+/* 🚀 the first day (/start): one question at a time, big buttons, no menus */
+.start { max-width: 760px; margin: 0 auto; padding: 1.1rem 1.2rem calc(3rem + env(safe-area-inset-bottom)); }
+.start > header { margin-bottom: 1.4rem; }
+.start > header .logo { font-weight: 800; }
+.start h1 { font-size: clamp(1.45rem, 4.5vw, 1.9rem); letter-spacing: -.02em; margin: .6rem 0 .3rem; }
+.start .lead { margin: 0 0 1.1rem; font-size: .95rem; }
+.sdots { display: flex; gap: 5px; }
+.sdots i { width: 7px; height: 7px; border-radius: 4px; background: var(--line); transition: width .2s ease; }
+.sdots i.on { width: 18px; background: var(--accent); }
+.sdots i.done { background: #6b7280; }
+.snav { justify-content: space-between; margin-top: 1rem; }
+.exams { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .8rem; }
+button.exam { flex-direction: column; align-items: flex-start; gap: .25rem; padding: 1rem 1.1rem; border-radius: var(--radius); background: var(--panel); text-align: left; }
+button.exam b { font-size: 1.35rem; letter-spacing: -.01em; }
+button.exam span { color: var(--muted); font-size: .85rem; }
+button.exam:hover:not(:disabled) { border-color: var(--accent); }
+.starters .ssub { margin-bottom: 1rem; }
+button.sopt { width: 100%; text-align: left; align-items: center; gap: .75rem; padding: .7rem .8rem; margin: .35rem 0 0; background: var(--panel); border-radius: 10px; }
+button.sopt .grow { display: flex; flex-direction: column; min-width: 0; }
+button.sopt .t { font-weight: 600; }
+button.sopt .s { color: var(--muted); font-size: .8rem; }
+button.sopt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
+button.sopt .radio { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #5a6170; flex: none; }
+button.sopt.on .radio { border: 5px solid var(--accent); }
+.sgo { position: sticky; bottom: 0; padding: .7rem 0 calc(.7rem + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 30%); }
+.sgo .primary { padding: .65rem 1.2rem; }
+.sgo .muted { flex: 1 1 200px; }
+@media (max-width: 840px) { .page .sgo { bottom: calc(3.6rem + env(safe-area-inset-bottom)); } }
+button.li.golec { width: 100%; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; text-align: left; padding: .6rem 0; }
+button.li.golec:hover:not(:disabled) { background: var(--panel2); }
+button.li.golec img { width: 96px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; flex: none; background: #000; }
+button.li.golec .grow { display: flex; flex-direction: column; }
+button.li.golec .play { color: var(--accent); font-size: 1.1rem; padding: 0 .4rem; }
+button.li.golec.first .t::after { content: ' · start here'; color: var(--accent); font-weight: 500; font-size: .8rem; }
+
+/* 👥 invites: WhatsApp green, and the banner on the landing page when an invite link was opened */
+.invite { margin: .5rem 0; }
+.btn.wa { background: #25d366; border-color: #25d366; color: #06301a; font-weight: 700; }
+.btn.wa:hover { border-color: #1fb457; background: #1fb457; }
+.invite.big .btn, .invite.big button { padding: .6rem 1.1rem; }
+.invitebar { background: color-mix(in srgb, #25d366 12%, var(--panel)); border: 1px solid color-mix(in srgb, #25d366 40%, var(--line)); border-radius: 10px;
+  padding: .6rem .9rem; max-width: 640px; }
+.feed .fi { gap: .5rem; padding: .5rem 0; }
+.feed .fi i.live { margin: 0 .1rem 0 0; }
+.feed .nudge { padding: .25rem .6rem; font-size: .8rem; border-radius: 999px; white-space: nowrap; }
+.feed .bh .hint { text-decoration: none; }

@@ -1,14 +1,16 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ClaudeCard } from '@/components/Claude';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
 import { startTour } from '@/components/Tour';
 import { brainOf, forgetBrain } from '@/lib/ml';
 import { tzOf } from '@/lib/model';
+import { cloudOn } from '@/lib/supabase';
 import { lastCopy } from '@/lib/sync';
+import { youtubeKey } from '@/lib/ytclient';
 
 const ZONES: string[] = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['Asia/Kolkata', 'UTC'];
 
@@ -100,6 +102,8 @@ export default function Settings() {
         </div>
       </div>
 
+      {cloudOn() && <YouTubeCard />}
+
       <ClaudeCard />
 
       <div className="card">
@@ -135,5 +139,37 @@ function GoalBox() {
         onBlur={() => setText(String(saved))} />
       <span className="muted small">min a day</span>
     </label>
+  );
+}
+
+/** How the site reads YouTube: with its own API key (reliable), or from YouTube's public pages (no setup, but YouTube
+ *  sometimes doesn't answer servers). Adding the key is the owner's job, in Cloudflare. */
+function YouTubeCard() {
+  const [key, setKey] = useState<boolean | null | undefined>(undefined);
+  useEffect(() => {
+    void youtubeKey().then(setKey);
+  }, []);
+  return (
+    <div className="card">
+      <div className="bh">Adding YouTube links</div>
+      {key === undefined && <p className="muted small" style={{ margin: 0 }}>Checking…</p>}
+      {key === true && (
+        <p className="small" style={{ margin: 0 }}>✅ Fast and reliable: the site reads playlists with its own YouTube API key (titles, lengths and chapters, all at once).</p>
+      )}
+      {key === false && (
+        <>
+          <p className="small" style={{ marginTop: 0 }}>
+            Works without setup, from YouTube&apos;s public pages, but YouTube sometimes doesn&apos;t answer and big playlists take a while. The
+            popular JEE and NEET courses in Courses always work.
+          </p>
+          <p className="small muted" style={{ marginBottom: 0 }}>
+            To make every link reliable, the site&apos;s owner makes a free key: <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener noreferrer">Google Cloud → YouTube Data API v3</a> →
+            Enable → Credentials → Create API key, then adds it in Cloudflare: Workers &amp; Pages → this site → Settings → Variables and Secrets,
+            as <code>YOUTUBE_API_KEY</code> (type Secret), and redeploys.
+          </p>
+        </>
+      )}
+      {key === null && <p className="muted small" style={{ margin: 0 }}>Couldn&apos;t check right now (it&apos;s asked through the site&apos;s Cloudflare function).</p>}
+    </div>
   );
 }

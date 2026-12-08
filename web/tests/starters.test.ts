@@ -1,0 +1,95 @@
+// 🚀 The starter courses: the catalog is well formed, and adding one makes a course you can study right away.
+import { describe, expect, it } from 'vitest';
+import { courseVideos, emptyStore, ensure } from '@/lib/model';
+import { addStarter, allOptions, checkShare, EXAMS, examOf, hasOption, optionById, PART_MIN, readStarter, starterFor, type StarterList } from '@/lib/starters';
+import type { Share } from '@/lib/youtube';
+
+const LIST: StarterList = { id: 'PLxyGaR3hEy3gYPGsrnKx-XAi3yV6rocEx', name: 'Physics · PW Manzil 2026', lectures: 26, hours: 178.5 };
+const share = (): Share => ({
+  p: { id: LIST.id, t: 'Manzil 2026: Complete PHYSICS in One Shot for JEE Main + Advanced' },
+  v: [
+    { y: 'wE0xrUuJLnk', t: 'GRAVITATION in One Shot', d: 14007, c: [[0, 'Introduction'], [310, 'Basics of Gravitation'], [1200, 'Field']] },
+    { y: 'XJZ1PdXyJU4', t: 'ERROR & MEASUREMENT in One Shot', d: 7200, c: [] },
+  ],
+});
+
+describe('the catalog', () => {
+  it('has JEE and NEET, each subject with a suggested series first', () => {
+    expect(EXAMS.map((e) => e.id)).toEqual(['jee', 'neet']);
+    expect(examOf('jee')!.subjects.map((s) => s.subject)).toEqual(['Physics', 'Chemistry', 'Maths']);
+    expect(examOf('neet')!.subjects.map((s) => s.subject)).toEqual(['Physics', 'Chemistry', 'Biology']);
+    expect(examOf('other')).toBeNull();
+    for (const e of EXAMS) for (const s of e.subjects) expect(s.options.length).toBeGreaterThan(0);
+  });
+  it('every playlist is a real-looking YouTube playlist id, listed once, with a short name', () => {
+    const ids = allOptions().flatMap((o) => o.lists.map((l) => l.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const o of allOptions()) {
+      expect(optionById(o.id)).toBe(o);
+      for (const l of o.lists) {
+        expect(l.id).toMatch(/^PL[\w-]{16,40}$/);
+        expect(l.name).toMatch(/^[A-Z][\w ]+ · /);
+        expect(l.lectures).toBeGreaterThan(0);
+        expect(l.hours).toBeGreaterThan(0);
+      }
+    }
+  });
+  it('knows a starter playlist by its YouTube link', () => {
+    expect(starterFor(`https://www.youtube.com/playlist?list=${LIST.id}`)?.name).toBe(LIST.name);
+    expect(starterFor(`https://www.youtube.com/watch?v=wE0xrUuJLnk&list=${LIST.id}&index=2`)?.id).toBe(LIST.id);
+    expect(starterFor('https://www.youtube.com/playlist?list=PLsomethingElse12345')).toBeNull();
+    expect(starterFor('https://youtu.be/wE0xrUuJLnk')).toBeNull();
+  });
+});
+
+describe('adding one', () => {
+  it('makes a course under its short name, with chapters, and cuts lectures without chapters into parts', () => {
+    const s = emptyStore();
+    const r = addStarter(s, LIST, share(), 'jee', 1_000);
+    expect(r.course).toMatchObject({ id: LIST.id, title: LIST.name, starter: 'jee' });
+    const vids = courseVideos(s, r.course!);
+    expect(vids.map((v) => v.ytId)).toEqual(['wE0xrUuJLnk', 'XJZ1PdXyJU4']);
+    expect(vids[0].chapters.map((c) => c.title)).toEqual(['Introduction', 'Basics of Gravitation', 'Field']);
+    expect(vids[1].chapters.map((c) => c.start)).toEqual([0, 1800, 3600, 5400]); // 2 h in 30-minute parts
+    expect(PART_MIN).toBe(30);
+    const o = optionById('pw-physics')!;
+    expect(hasOption(s, o)).toBe(true);
+    expect(hasOption(s, optionById('pw-maths')!)).toBe(false);
+  });
+  it('adding it again keeps what you did', () => {
+    const s = ensure(emptyStore());
+    addStarter(s, LIST, share(), 'jee', 1_000);
+    const v = s.videos[0];
+    v.done['310'] = true;
+    v.notes['310'] = 'Kepler';
+    s.courses[0].title = 'Old long title';
+    addStarter(s, LIST, share(), 'jee', 2_000);
+    expect(s.videos.length).toBe(2);
+    expect(s.courses.length).toBe(1);
+    expect(s.videos[0].done['310']).toBe(true);
+    expect(s.videos[0].notes['310']).toBe('Kepler');
+    expect(s.courses[0].title).toBe(LIST.name);
+  });
+});
+
+describe('the kept copy', () => {
+  it('takes only a well-formed copy of the same playlist', () => {
+    expect(checkShare(share(), LIST.id)?.v.length).toBe(2);
+    expect(checkShare(share(), 'PLother')).toBeNull();
+    expect(checkShare({ p: { id: LIST.id }, v: [{ y: 'bad id' }, null] }, LIST.id)).toBeNull();
+    expect(checkShare('nope', LIST.id)).toBeNull();
+    expect(checkShare({ p: { id: LIST.id, t: 'x' }, v: [{ y: 'wE0xrUuJLnk' }, { y: '<script>' }] }, LIST.id)?.v.map((x) => x.y)).toEqual(['wE0xrUuJLnk']);
+  });
+  it('reads it from Supabase, and gives null when it can’t', async () => {
+    const asked: string[] = [];
+    const fake = (row: unknown, error: unknown = null) => ({
+      from: (t: string) => ({ select: () => ({ eq: (_c: string, id: string) => ({ maybeSingle: async () => (asked.push(`${t}:${id}`), { data: row, error }) }) }) }),
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((await readStarter(fake({ data: share() }) as any, LIST.id))?.v.length).toBe(2);
+    expect(asked).toEqual([`starters:${LIST.id}`]);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(await readStarter(fake(null, { message: 'missing' }) as any, LIST.id)).toBeNull();
+    expect(await readStarter(null, LIST.id)).toBeNull();
+  });
+});

@@ -2,7 +2,8 @@
 // What a new visitor sees before signing in (on Home and on /welcome, the page marketing links point to): what
 // ChapterBox does, a few screenshots made with demo data, and the Google button. /welcome is plain static HTML, so link
 // previews and search engines can read it too.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { cleanCode, pendingInvite, previewGroup, rememberInvite, type Preview } from '@/lib/invite';
 import { supabase } from '@/lib/supabase';
 
 const FEATURES: [string, string, string][] = [
@@ -61,11 +62,31 @@ export function GoogleButton({ label = 'Continue with Google' }: { label?: strin
   );
 }
 
+/** Opened from a friend's invite link (/join?code=…): whose group it is, so you know why you're here. */
+function InviteBanner() {
+  const [p, setP] = useState<Preview | null>(null);
+  useEffect(() => {
+    const fromLink = location.pathname.startsWith('/join') ? cleanCode(new URLSearchParams(location.search).get('code')) : '';
+    if (fromLink) rememberInvite(fromLink);
+    const code = fromLink || pendingInvite();
+    if (code) void previewGroup(supabase(), code).then(setP);
+  }, []);
+  if (!p) return null;
+  const who = p.owner ? p.owner.trim().split(/\s+/)[0] : 'A friend';
+  return (
+    <div className="invitebar" role="status">
+      <b>{who} invited you to study together</b> in “{p.name}”{p.members > 1 ? ` (${p.members} people so far)` : ''}.
+      <span className="muted"> Sign in to join, and you’ll see each other’s study time live.</span>
+    </div>
+  );
+}
+
 export default function Landing() {
   return (
     <main className="landing">
       <header className="lhero">
         <div className="logo">🎬 ChapterBox</div>
+        <InviteBanner />
         <h1>Turn long YouTube lectures into a study plan you can actually finish.</h1>
         <p className="lead">
           ChapterBox splits lectures and playlists into chapters you can tick off, times your study like YPT, and lets you
