@@ -66,7 +66,9 @@ def running_bar():
 
 
 def rating_box():
-    """After ✓ Done: how was it? (the hard-chapter model learns from this). Study without a video gets a short form instead."""
+    """After ✓ Done on a lecture: how much of its video you really watched (only that counts, the rest stays to do), the
+    minutes to count (fix them if the timer kept running while you were away) and how it was (the hard-chapter model
+    learns from this). Study without a video gets a short form instead."""
     if not st.session_state.get('ask_rating') or not S.running():
         return
     run = S.running()
@@ -74,6 +76,16 @@ def rating_box():
         finish_box(run)
         return
     with st.container(border=True):
+        prog = S.run_progress(S.store(), run)
+        if prog:
+            st.markdown('✅ You watched all of its video.' if prog['all'] else
+                        f"▶ You watched {M.fmt(prog['watched'])} of its {M.fmt(prog['planned'])} of video. Only that counts: the rest stays to do.")
+        sug = S.suggest_minutes(run, S.now_ts())
+        first = st.session_state.setdefault(f'rate_min0_{run["id"]}', sug['minutes'])
+        mins = st.number_input('Minutes to count (the time you really studied)', 1, 600, first, key=f'rate_min_{run["id"]}')
+        if sug['capped']:
+            st.caption(f"The timer ran {M.fmt_dur(S.now_ts() - run['start'])} but the video played only {M.fmt_dur(sug['played'] or 0)}, "
+                       f"so this counts {M.fmt_min(first)}. Change it if you really studied longer.")
         st.markdown('**How was it?** Your answer teaches the hard-chapter predictor and brings hard parts back for review.')
         cols = st.columns(4)
         choice = None
@@ -81,7 +93,8 @@ def rating_box():
             if cols[i].button(label, key=f'rate_{run["id"]}_{i}', width='stretch'):
                 choice = ('set', r)
         if choice:
-            S.finish_session(rating=choice[1])
+            # the clock's own time, unless you changed it or the timer ran far longer than the video played
+            S.finish_session(rating=choice[1], minutes=mins if mins != first or sug['capped'] else None)
             st.session_state.ask_rating = False
             st.rerun()
 
@@ -156,10 +169,12 @@ def day_timeline(day: dict, t: dict | None, now: int | None, key: str):
 
 def finish_box(run: dict):
     """✓ Done on self study: how long (fix a timer you forgot), what you did, a note; for a topic of your own material,
-    whether you finished it and how it was."""
+    whether you finished it and how it was; for a planned session (practice, reviews, self study), whether you finished it
+    (one you didn't stays on today's plan)."""
     rid = run['id']
     mins = int(max(1, round((S.now_ts() - run['start']) / 60)))
     topic = bool(run.get('units'))
+    plan = 0 if topic or run.get('free') else int(run.get('len') or 0)          # a planned session of the coach: its length
     with st.container(border=True):
         st.markdown('**✓ Nice work! What did you do?**')
         a, b = st.columns(2)
@@ -169,12 +184,19 @@ def finish_box(run: dict):
                            format_func=M.KINDS.get, key=f'fin_k_{rid}')
         note = st.text_input('Note (optional)', key=f'fin_n_{rid}', placeholder='e.g. solved Q1–Q12 of exercise 4.2')
         partial, rating = False, None
-        if topic:
+        if topic or plan:
             c, d = st.columns(2)
-            partial = c.segmented_control('The topic', ['done', 'part'], format_func={'done': '✓ Finished', 'part': '◐ Not finished yet'}.get,
-                                          key=f'fin_p_{rid}', default='done', required=True) == 'part'
-            face = d.segmented_control('How was it?', ['😀 Easy', '😐 OK', '😵 Hard'], key=f'fin_r_{rid}')
-            rating = {'😀 Easy': 1, '😐 OK': 2, '😵 Hard': 3}.get(face)
+            # until you pick, one you studied for well under half its planned time counts as not finished yet
+            planned = sum(max(0, u['to'] - u['from']) for u in run['units']) if topic else plan
+            pk = f'fin_p_{rid}'
+            if not st.session_state.get(f'{pk}_picked'):
+                st.session_state[pk] = 'part' if planned > 0 and m * 60 < planned / 2 else 'done'
+            partial = c.segmented_control('The topic' if topic else 'This session', ['done', 'part'],
+                                          format_func={'done': '✓ Finished', 'part': '◐ Not finished yet'}.get,
+                                          key=pk, required=True, on_change=lambda: st.session_state.update({f'{pk}_picked': True})) == 'part'
+            if topic:
+                face = d.segmented_control('How was it?', ['😀 Easy', '😐 OK', '😵 Hard'], key=f'fin_r_{rid}')
+                rating = {'😀 Easy': 1, '😐 OK': 2, '😵 Hard': 3}.get(face)
         x, y = st.columns(2)
         if x.button('💾 Save', type='primary', key=f'fin_save_{rid}', width='stretch'):
             S.finish_session(rating=rating, minutes=m, note=note, kind=kind, partial=partial)

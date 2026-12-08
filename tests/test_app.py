@@ -161,7 +161,11 @@ def test_a_study_session_is_timed_saved_and_learned_from(data_file):
     saved = json.loads(data_file.read_text())
     run = saved['py']['run']
     assert run and run['units']
-    a2 = open_page('watch', watch={'vid': run['units'][0]['vid'], 'key': run['units'][0]['key'], 'from': run['units'][0]['from'], 'to': None})
+    u0 = run['units'][0]
+    v0 = next(x for x in saved['videos'] if x['id'] == u0['vid'])
+    v0.setdefault('reach', {})[str(u0['key'])] = u0['to']                     # the player saw its first part watched to the end
+    write(data_file, saved)
+    a2 = open_page('watch', watch={'vid': u0['vid'], 'key': u0['key'], 'from': u0['from'], 'to': None})
     assert not a2.exception, a2.exception
     assert 'Studying for' in text_of(a2)
     a2.button(key=f"run_done_{run['id']}").click().run()
@@ -175,7 +179,36 @@ def test_a_study_session_is_timed_saved_and_learned_from(data_file):
     v = next(x for x in saved['videos'] if x['id'] == run['units'][0]['vid'])
     assert v['done'].get(str(run['units'][0]['key'])) and v['rate'][str(run['units'][0]['key'])] == 3
     assert (v.get('rev') or {}).get(str(run['units'][0]['key'])), 'a hard chapter comes back for review'
+    for u in run['units'][1:]:                                                 # the parts it didn't get to stay to do
+        assert not next(x for x in saved['videos'] if x['id'] == u['vid'])['done'].get(str(u['key']))
     assert saved['blk'][-1][2] >= 0                                            # the website learns from this sitting too
+
+
+def test_a_timer_left_running_while_you_were_away_counts_what_really_played(data_file):
+    write(data_file, website_store())
+    a = open_page('coach')
+    a.button(key=next(b.key for b in a.button if b.label == '▶ Start')).click().run()
+    saved = json.loads(data_file.read_text())
+    run = saved['py']['run']
+    u0 = run['units'][0]
+    v0 = next(x for x in saved['videos'] if x['id'] == u0['vid'])
+    v0.setdefault('reach', {})[str(u0['key'])] = u0['from'] + 600              # 10 minutes of it watched…
+    run['start'] -= 3 * 3600                                                   # …in a timer left running for 3 hours
+    run['played'] = 600
+    write(data_file, saved)
+    a2 = open_page('watch', watch={'vid': u0['vid'], 'key': u0['key'], 'from': u0['from'], 'to': None})
+    a2.button(key=f"run_done_{run['id']}").click().run()
+    t = text_of(a2)
+    assert 'You watched 10:00 of its' in t and 'Only that counts: the rest stays to do' in t
+    assert 'The timer ran 3h 0m but the video played only 10m, so this counts 20 min' in t
+    assert a2.number_input(key=f"rate_min_{run['id']}").value == 20
+    a2.button(key=f"rate_{run['id']}_1").click().run()                          # 😐 OK
+    assert not a2.exception, a2.exception
+    saved = json.loads(data_file.read_text())
+    log = saved['py']['sessions'][-1]
+    assert log['elapsed'] == 1200 and log['video'] == 600 and not next(x for x in saved['videos'] if x['id'] == u0['vid'])['done'].get(str(u0['key']))
+    sd = saved['stats'][log['day']]
+    assert sd['s'] == 600 and sd['x'] == 600
 
 
 def test_insights_explains_what_was_learned(data_file):
@@ -470,7 +503,9 @@ def test_adding_your_own_material_and_studying_it(data_file):
     run = json.loads(data_file.read_text())['py']['run']
     assert run['self'] and run['units'][0]['vid'] == M.course_videos(saved, o)[0]['id']
     a.button(key=f"run_done_{run['id']}").click().run()
+    assert a.segmented_control(key=f"fin_p_{run['id']}").value == 'part'    # a minute of a 45-minute topic: not finished yet…
     a.number_input(key=f"fin_m_{run['id']}").set_value(40).run()
+    assert a.segmented_control(key=f"fin_p_{run['id']}").value == 'done'    # …but 40 minutes of it most likely is
     a.button(key=f"fin_save_{run['id']}").click().run()
     assert not a.exception, a.exception
     saved = json.loads(data_file.read_text())

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from .. import coach as C
 from .. import model as M
 from .. import youtube as Y
 from . import player as P
@@ -12,6 +13,7 @@ from . import widgets as W
 
 LEVEL = lambda sc: ('🟢 Easy', '🟡 Medium', '🔴 Hard')[0 if sc < 2.3 else 1 if sc < 3.5 else 2]
 FACES = ['😀 Easy', '😐 OK', '😵 Hard']
+AWAY_MS = 30 * 60_000      # auto-play doesn't start the next chapter by itself after this long without you touching the page
 
 
 def _current(s):
@@ -143,6 +145,8 @@ def page():
     if s.get('currentId') != v['id']:                    # remembered, so the app opens here next time
         s['currentId'] = v['id']
         S.save()
+    if S.follow_free(v, c):                              # ⏱ timing a chapter yourself: the next ones of the subject count too
+        S.save()
     chs = M.chapters(s, v)
     prev, nxt = neighbours(s, v, c)
     left, right = st.columns([7, 4], gap='medium')
@@ -163,8 +167,9 @@ def page():
                 pv = next((x for x in s['videos'] if x['id'] == e.get('vid')), None)
                 if pv:
                     S.played(pv, float(e['played']))
+        start_of = lambda e: float(e['from']) - c['start'] if e.get('from') is not None else None   # where that stretch of playing began
         if mine(ev.pos):
-            S.watched(v, c, float(ev.pos.get('t', 0)) - c['start'])
+            S.watched(v, c, float(ev.pos.get('t', 0)) - c['start'], start_of(ev.pos))
         if mine(ev.confused):
             t = float(ev.confused.get('t', 0))
             if M.add_doubt(v, t, int(S.now_ts() * 1000)):
@@ -172,15 +177,34 @@ def page():
             else:
                 st.toast('❓ Already marked here')
         if mine(ev.ended) and ev.ended.get('n') == w.get('n', 0):
-            if to:
-                S.watched(v, c, to)
-                st.toast('✅ Part finished. Press ✓ Done on the session bar when you are done studying')
-            else:
-                S.watched(v, c, length or float(ev.ended.get('t', 0)) - c['start'])
-                if not v['done'].get(c['key']):
-                    S.set_done(v, c, True)
-                if M.auto_next(s) and nxt:
-                    go(nxt, play=True)
+            # it counts as watched only as far as you really watched it: a chapter is done when you watched it to its end,
+            # not when you jumped there; then the next one starts by itself (in a session only its own parts, and not for
+            # someone who went away a while ago)
+            end = to or length or float(ev.ended.get('t', 0)) - c['start']
+            S.watched(v, c, end, start_of(ev.ended))
+            reach = M.reach_of(v, c)
+            if (not to or to >= length - 5) and reach >= (length or end) - 5 and not v['done'].get(c['key']):
+                S.set_done(v, c, True)
+            whole = bool(v['done'].get(c['key'])) or reach >= end - 5
+            if not whole:
+                st.toast(f"⏭ You skipped ahead, so only what you watched counts (up to {M.fmt(reach)})." +
+                         (' Play on from there to finish this part' if to else ' Tick Mark done if you already know this chapter'))
+            elif to and not v['done'].get(c['key']):
+                st.toast('✅ Part watched. Press ✓ Done on the session bar when you are done studying')
+            away = float(ev.ended.get('idle') or 0) >= AWAY_MS
+            run = S.running()
+            if M.auto_next(s) and run and run.get('units') and S.page_for(run) == 'watch' and not run.get('free'):   # a lecture session: only its parts
+                u = next((x for x in run['units'] if not C.unit_done(s, x) and not (x['vid'] == v['id'] and str(x['key']) == str(c['key']))), None)
+                nv = M.find_video(s, u['vid']) if u else None
+                nc = M.find_chapter(s, nv, u['key']) if nv else None
+                if nc:
+                    S.select_unit(nv['id'], nc['key'], S.unit_start(s, u), u['to'] if u.get('cut') else None, play=not away)
+                elif whole:
+                    st.toast('🎉 That was all the video of this session. Press ✓ Done on the session bar when you are done studying')
+            elif M.auto_next(s) and nxt:
+                if away:
+                    st.toast('⏸ The next chapter is ready. Press ▶ when you are back')
+                go(nxt, play=not away)
             st.rerun()
         if ev.nav and ev.nav.get('vid') == v['id']:
             target = nxt if ev.nav.get('go') == 'next' else prev

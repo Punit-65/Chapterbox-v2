@@ -34,6 +34,7 @@ export function startSession(s: Store, sid: string, clock: Date = new Date(), br
     id: x.id, start: clock.getTime() / 1000, s: x.s, a: x.a, b: x.b, len: x.len, units, prac: !!x.prac, rev: !!x.rev, day: t.date,
     self: !!(x.self || own), kind: own ? 'read' : x.prac ? 'questions' : x.rev ? 'revise' : 'other', ...snapshot(s, units),
   };
+  if (!run.self && !run.prac && !run.rev) run.played = 0; // a lecture: how long its video really plays (see played())
   (s.py ??= {}).run = run;
   return run;
 }
@@ -47,10 +48,28 @@ export function startFree(s: Store, vid: string, key: string, clock: Date = new 
   const u: Unit = { vid, key: p.key, from: Math.trunc(reach), to: Math.trunc(len), vlen: Math.trunc(len - reach), cut: false, est: false };
   const run: Run = {
     id: 'free-' + hex8(), start: clock.getTime() / 1000, s: ownerKey(ownerOf(s, v)), units: [u], prac: false, rev: false,
-    day: studyClock(s, clock)[0], free: true, ...snapshot(s, [u]),
+    day: studyClock(s, clock)[0], free: true, ...snapshot(s, [u]), played: 0,
   };
   (s.py ??= {}).run = run;
   return run;
+}
+
+/** ⏱ A chapter you time yourself takes in the chapters of the same subject you move on to (the next one playing by
+ *  itself, or one you pick), so what you watch of them counts too: like its first one, from where each stood then.
+ *  Returns true when it took one in. */
+export function followFree(s: Store, vid: string, key: string): boolean {
+  const run = s.py?.run as Run | null | undefined;
+  if (!run || !run.free || run.self || run.prac || run.rev || !run.units?.length || run.units.length >= 60) return false;
+  const v = findVideo(s, vid);
+  const p = v && findPart(s, v, key);
+  if (!v || !p || ownerKey(ownerOf(s, v)) !== run.s || run.units.some((u) => u.vid === vid && String(u.key) === p.key)) return false;
+  const len = partLen(v, p), reach = reachOf(v, p);
+  const u: Unit = { vid, key: p.key, from: Math.trunc(reach), to: Math.trunc(len), vlen: Math.trunc(len - reach), cut: false, est: false };
+  const snap = snapshot(s, [u]);
+  run.units.push(u);
+  run.start_reach = { ...(run.start_reach || {}), ...snap.start_reach };
+  run.already_done = [...(run.already_done || []), ...snap.already_done];
+  return true;
 }
 
 type Where = { self?: boolean; prac?: boolean; rev?: boolean; s?: string | null } | null | undefined;
@@ -71,10 +90,12 @@ export function runHref(s: Store, run: Run): string {
 }
 
 /** The stretch of a chapter a running session plans for it: from/to in seconds into the chapter (to: null for all of
- *  it). null when the chapter isn't part of the running session. */
+ *  it). null when the chapter isn't part of the running session. A session with two planned parts of the same chapter
+ *  (one after the other) plays them as one stretch. */
 export function runRange(run: Run | null, vid: string, key: string): { from: number; to: number | null } | null {
-  const u = run?.units?.find((x) => x.vid === vid && String(x.key) === String(key));
-  return u ? { from: u.from || 0, to: u.cut ? u.to : null } : null;
+  const us = (run?.units || []).filter((x) => x.vid === vid && String(x.key) === String(key));
+  if (!us.length) return null;
+  return { from: Math.min(...us.map((u) => u.from || 0)), to: us.every((u) => u.cut) ? Math.max(...us.map((u) => u.to)) : null };
 }
 
 /** What a running session is about, in a line. */

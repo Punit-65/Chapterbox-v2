@@ -5,6 +5,7 @@ import copy
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import time
 import uuid
@@ -339,6 +340,20 @@ def select_unit(vid: str, key: str, frm: int = 0, to: int | None = None, play: b
     st.session_state.watch = {'vid': vid, 'key': str(key), 'from': int(frm or 0), 'to': to, 'n': n, 'play': bool(play)}
 
 
+def unit_start(s: dict, u: dict) -> int:
+    """Where a session's part starts playing: where you stopped in its chapter, like any chapter you open (only what you
+    really watched counts, so a part planned after a stretch you haven't watched yet starts with that stretch), or at the
+    part's start when you already watched it to its end."""
+    v = M.find_video(s, u['vid'])
+    c = M.find_chapter(s, v, u['key']) if v else None
+    if not c:
+        return int(u['from'])
+    r, ln = M.reach_of(v, c), M.chapter_len(v, c)
+    at = 0 if v['done'].get(c['key']) else int(r) if r and (not ln or r < ln - 5) else 0
+    to = u['to'] if u.get('cut') else None
+    return at if to is None or at < to - 1 else int(min(u['from'], to - 1))
+
+
 def _snapshot(s: dict, units: list[dict]) -> dict:
     """Where each part of a session stood when it started: how far you had got, and whether it was already done.
     The player moves 'reach' while you watch, so the session counts its time and chapters from this, not from the end."""
@@ -366,10 +381,13 @@ def start_session(sid: str):
                       'units': sess['units'], 'prac': sess.get('prac', False), 'rev': sess.get('rev', False), 'day': t['date'],
                       'self': bool(sess.get('self') or own), 'kind': 'read' if own else 'questions' if sess.get('prac') else 'revise' if sess.get('rev') else 'other',
                       **_snapshot(s, sess['units'])}
+    run = s['py']['run']
+    if not (run['self'] or run['prac'] or run['rev']):
+        run['played'] = 0            # a lecture: how long its video really plays (see played())
     save()
     if sess.get('units') and not own:
         u = next((x for x in sess['units'] if not C.unit_done(s, x)), sess['units'][0])
-        select_unit(u['vid'], u['key'], u['from'], u['to'] if u.get('cut') else None, play=True)
+        select_unit(u['vid'], u['key'], unit_start(s, u), u['to'] if u.get('cut') else None, play=True)
 
 
 def start_free(vid: str, key: str):
@@ -380,9 +398,28 @@ def start_free(vid: str, key: str):
     o = M.owner_of(s, v)
     u = {'vid': vid, 'key': c['key'], 'from': int(M.reach_of(v, c)), 'to': int(M.chapter_len(v, c)), 'vlen': int(M.chapter_len(v, c) - M.reach_of(v, c)), 'cut': False, 'est': False}
     s['py']['run'] = {'id': 'free-' + uuid.uuid4().hex[:8], 'start': now_ts(), 's': M.owner_key(o), 'units': [u], 'prac': False, 'rev': False,
-                      'day': today_now()[0], 'free': True, **_snapshot(s, [u])}
+                      'day': today_now()[0], 'free': True, **_snapshot(s, [u]), 'played': 0}
     save()
     select_unit(vid, key, u['from'], play=True)
+
+
+def follow_free(v: dict, c: dict) -> bool:
+    """⏱ A chapter you time yourself takes in the chapters of the same subject you move on to (the next one playing by
+    itself, or one you pick), so what you watch of them counts too: like its first one, from where each stood then.
+    True when it took one in."""
+    s = store()
+    run = s['py'].get('run')
+    if not run or not run.get('free') or run.get('self') or run.get('prac') or run.get('rev') or not run.get('units') or len(run['units']) >= 60:
+        return False
+    if M.owner_key(M.owner_of(s, v)) != run.get('s') or any(u['vid'] == v['id'] and str(u['key']) == str(c['key']) for u in run['units']):
+        return False
+    u = {'vid': v['id'], 'key': c['key'], 'from': int(M.reach_of(v, c)), 'to': int(M.chapter_len(v, c)), 'vlen': int(M.chapter_len(v, c) - M.reach_of(v, c)),
+         'cut': False, 'est': False}
+    snap = _snapshot(s, [u])
+    run['units'].append(u)
+    run['start_reach'] = {**(run.get('start_reach') or {}), **snap['start_reach']}
+    run['already_done'] = [*(run.get('already_done') or []), *snap['already_done']]
+    return True
 
 
 def start_self(key: str | None = None, kind: str = 'read', goal: int = 0, vid: str | None = None):
@@ -408,9 +445,12 @@ def finish_session(rating: int | None = None, keep_going: bool = False, minutes:
     """You finished: mark its parts done, count the time, remember how long it really took (the pace model learns from it).
     What counts is measured from where each part stood when the session started (see _snapshot): the player has been
     moving 'reach' and may have ticked chapters while you watched.
+    A lecture counts the video you really watched (what the player saw you play, never just what was planned: stopping
+    halfway leaves the rest to do, and a part ends up done only when you watched it to its end or ticked it yourself).
     Study without a video (📖 self study, practice, reviews) counts as self study; 'minutes' corrects a timer you forgot
     to stop, 'note' and 'kind' say what you did, 'partial' that you didn't finish the topic (it moves on by the time you
-    studied instead of being ticked)."""
+    studied instead of being ticked) or the planned session (it stays on today's plan). The rating goes to the parts you
+    studied."""
     s = store()
     run = s['py'].get('run')
     if not run:
@@ -443,26 +483,35 @@ def finish_session(rating: int | None = None, keep_going: bool = False, minutes:
         full = M.chapter_len(v, c)
         reach = M.reach_of(v, c)
         was_done = uk in before if snap else bool(v['done'].get(c['key']))
-        if not u.get('cut') or u['to'] >= full - 5:
+        start = start_reach.get(uk, u['from']) if snap else (reach if reach < u['to'] else u['from'])
+        # how far into the part this session got: for study without a video, what you said; for a lecture, how far the
+        # player saw you watch (the end of the planned stretch when you got to within 5 seconds of it)
+        upto, finished = u['to'], not u.get('cut') or u['to'] >= full - 5
+        if not own:
+            reached = reach >= u['to'] - 5 if full else bool(v['done'].get(c['key']))   # (length not known: the player ticks it at its end)
+            if not reached:
+                upto = min(reach, u['to'])            # stopped before the end: nothing is ticked or moved on
+            finished = finished and reached
+        if finished:
             if not v['done'].get(c['key']):
                 v['done'][c['key']] = True
                 d = b.difficulty(s, v, c)
                 M.schedule_review(s, v, c['key'], M.review_kind(v, c['key'], d), k)
-            if not was_done:                          # finished in this session (even if the player ticked it already)
-                chapters_done += 1
-        else:
+        elif u.get('cut') and upto >= u['to'] - 5:
             v.setdefault('reach', {})[c['key']] = max(reach, u['to'])
-        if rating in (1, 2, 3):
+        if v['done'].get(c['key']) and not was_done:  # finished in this session (by the player, by you or just now)
+            chapters_done += 1
+        did = max(0, upto - max(u['from'], start))
+        if rating in (1, 2, 3) and (own or did > 0 or (v['done'].get(c['key']) and not was_done)):
             v.setdefault('rate', {})[c['key']] = rating
             (v.get('diffSet') or {}).pop(c['key'], None)
             if v['done'].get(c['key']):
                 M.schedule_review(s, v, c['key'], M.review_kind(v, c['key'], 2.5), k)
-        start = start_reach.get(uk, u['from']) if snap else (reach if reach < u['to'] else u['from'])
-        video += max(0, u['to'] - max(u['from'], start))
+        video += did
         diffs.append(b.difficulty(s, v, c))
     if run.get('prac') or run.get('rev') or (run.get('self') and not run.get('units')) or partial:
         video = 0          # (a part of a topic, measured by the time you studied, would teach the pace model nothing)
-        if any(x['id'] == run['id'] for x in t['sessions']):
+        if not partial and any(x['id'] == run['id'] for x in t['sessions']):     # one you didn't finish stays on today's plan
             (t.setdefault('marks', {}))[run['id']] = True
     sd = M.stat_day(s, k)
     sd['c'] = sd.get('c', 0) + chapters_done
@@ -478,7 +527,8 @@ def finish_session(rating: int | None = None, keep_going: bool = False, minutes:
             o[run['s']] = o.get(run['s'], 0) + seen
         hrs = s.setdefault('hours', [0] * 24)
         hrs[dt.datetime.fromtimestamp(run['start'], M.tz(s)).hour] += seen
-        s.setdefault('blk', []).append([int(run['start'] * 1000), int(end * 1000), int(video)])   # the website learns from sittings too
+        stop = end if minutes is None else run['start'] + elapsed          # (a timer you fixed ends when you said)
+        s.setdefault('blk', []).append([int(run['start'] * 1000), int(stop * 1000), int(video)])   # the website learns from sittings too
     rec = {'id': run['id'], 'day': run.get('day') or k, 's': run.get('s'), 'start': run['start'], 'end': run['start'] + elapsed if minutes is not None else end,
            'elapsed': elapsed, 'video': video, 'status': 'done', 'prac': run.get('prac', False), 'rev': run.get('rev', False), 'planned_a': run.get('a'),
            'd': (sum(diffs) / len(diffs)) if diffs else 2.5, 'rating': rating}
@@ -489,6 +539,42 @@ def finish_session(rating: int | None = None, keep_going: bool = False, minutes:
     s['py']['sessions'].append(rec)
     s['py']['run'] = None
     save('✓ Session saved. Nice work!')
+
+
+def run_progress(s: dict, run: dict) -> dict | None:
+    """A lecture session so far: the video it plans (seconds), how much of that you have really watched (what the player
+    saw you play, or parts you ticked), and whether all of it is watched. None for study without a video. A chapter you
+    time yourself counts the chapters it moved on to only once you watched some of them."""
+    if run.get('self') or run.get('prac') or run.get('rev') or not run.get('units'):
+        return None
+    planned = got = 0
+    every = True
+    for i, u in enumerate(run['units']):
+        v = M.find_video(s, u['vid'])
+        c = M.find_chapter(s, v, u['key']) if v else None
+        if not c:
+            continue
+        full, reach, uk = M.chapter_len(v, c), M.reach_of(v, c), f"{v['id']}:{c['key']}"
+        if run.get('free') and i > 0 and (uk in (run.get('already_done') or []) or
+                                          (not v['done'].get(c['key']) and reach <= (run.get('start_reach') or {}).get(uk, u['from']) + 1)):
+            continue
+        ok = bool(v['done'].get(c['key'])) or (bool(full) and reach >= u['to'] - 5)
+        planned += max(0, u['to'] - u['from'])
+        got += max(0, u['to'] - u['from']) if ok else max(0, min(reach, u['to']) - u['from'])
+        every = every and ok
+    return {'planned': planned, 'watched': got, 'all': every}
+
+
+def suggest_minutes(run: dict, now: float) -> dict:
+    """The minutes to count when you stop a timer: the time since it started, except when a lecture session's video
+    played far less than that (the timer was left running while you were away): then the time the video really played
+    plus as much again for pausing (notes, thinking), at least 10 minutes of it. 'capped' says which."""
+    elapsed = max(0.0, now - run['start'])
+    p = run.get('played')
+    played = p if isinstance(p, (int, float)) and not isinstance(p, bool) and not (run.get('self') or run.get('prac') or run.get('rev')) else None
+    fair = math.inf if played is None else played + max(600, played)
+    secs = min(elapsed, fair)
+    return {'minutes': max(1, min(600, math.floor(secs / 60 + 0.5))), 'capped': elapsed > fair, 'played': played}
 
 
 def log_self(day: str, minutes: float, key: str | None = None, kind: str = 'other', note: str = ''):
@@ -537,13 +623,16 @@ def mark_done(v: dict, c: dict, done: bool = True):
     save()
 
 
-def watched(v: dict, c: dict, upto: float):
-    """The player says you got 'upto' seconds into chapter c: remember it. It adds no study time (a jump ahead or 2x speed
-    would count time you didn't spend): played() counts the time the video really played."""
+def watched(v: dict, c: dict, upto: float, frm: float | None = None):
+    """The player says you got 'upto' seconds into chapter c, playing on from 'frm' (seconds into the chapter where it last
+    started playing: after opening it, a jump or a pause): remember how far you really watched. Only playing counts: when
+    it started more than M.SKIP seconds past what you had watched, you jumped ahead and that isn't watched (what you
+    skipped is still to do). Without 'frm' any position counts. It adds no study time (2x speed would count time you
+    didn't spend): played() counts the time the video really played."""
     s = store()
     length = M.chapter_len(v, c) or upto
     old, new = M.reach_of(v, c), min(length, max(0.0, float(upto)))
-    if new > old + 1:
+    if (frm is None or float(frm) <= old + M.SKIP) and new > old + 1:
         v.setdefault('reach', {})[c['key']] = round(new)
     v['lastChapter'], v['lastTime'] = c['idx'], round(c['start'] + new)
     s['currentId'] = v['id']
@@ -552,8 +641,15 @@ def watched(v: dict, c: dict, upto: float):
 
 def played(v: dict, secs: float):
     """The video of v really played for secs seconds of clock time (measured by the player, pauses left out): that counts
-    as studied today. While the timer runs, the timer counts the time instead."""
-    if not secs or secs <= 0 or running():
+    as studied today. While the timer runs, the timer counts the time instead (a lecture session keeps how long its video
+    really played, in run['played']: a timer left running while you were away shows up against it)."""
+    if not secs or secs <= 0:
+        return
+    run = running()
+    if run:
+        if isinstance(run.get('played'), (int, float)) and not isinstance(run.get('played'), bool):
+            run['played'] += min(float(secs), 3600.0)
+            save()
         return
     s = store()
     sd = M.stat_day(s, today_now()[0])

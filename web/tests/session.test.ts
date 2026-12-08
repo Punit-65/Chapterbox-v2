@@ -7,12 +7,12 @@ import { describe, expect, it } from 'vitest';
 import { daysFrom, future, status, todayPlan } from '../lib/coach/planner';
 import { coachOn } from '../lib/coach/schedule';
 import {
-  addBusy, busyToday, delBusy, moreTargets, pageFor, planIsCurrent, runHref, runRange, runWhat, scaleTargets, setEnergy, startFree,
+  addBusy, busyToday, delBusy, followFree, moreTargets, pageFor, planIsCurrent, runHref, runRange, runWhat, scaleTargets, setEnergy, startFree,
   startSession, toggleDayOff,
 } from '../lib/coach/session';
 import { addRule, begin, collect, freeByDay, hm, problems, saveSetup, viewOf, type Draft } from '../lib/coach/setup';
 import { subjectRows, taskRows } from '../lib/board';
-import { ensure, findPart, setDone, studyClock, today, watched, type Store } from '../lib/model';
+import { ensure, findPart, played, setDone, studyClock, today, watched, type Store } from '../lib/model';
 import { cancelRun, finishRun, logSelf, running, startSelf } from '../lib/selfstudy';
 import { review, weekOf } from '../lib/weekly';
 import FX from './fixtures/session.json';
@@ -87,11 +87,17 @@ function play(c: any) {
       case 'self':
         startSelf(s, op[1], op[2], k(), { goal: op[3], vid: op[4] != null ? s.videos[op[4]].id : null, now: clock.getTime() / 1000 });
         break;
-      case 'watch': {
+      case 'watch': { // the player got op[3] seconds into the part (playing on from op[4], if given)
         const v = s.videos[op[1]];
-        watched(s, v, findPart(s, v, op[2])!, op[3], k());
+        watched(s, v, findPart(s, v, op[2])!, op[3], k(), op.length > 4 ? op[4] : undefined);
         break;
       }
+      case 'played': // the video really played op[2] seconds of clock time
+        played(s, s.videos[op[1]], op[2], k());
+        break;
+      case 'follow': // the Watch page moved on to another chapter while a chapter timer runs
+        followFree(s, s.videos[op[1]].id, op[2]);
+        break;
       case 'done': {
         const v = s.videos[op[1]];
         setDone(s, v, findPart(s, v, op[2])!, op[3], k());

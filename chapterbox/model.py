@@ -276,6 +276,11 @@ def chapter_len(v: dict, c: dict) -> float:
     return c['len'] if c.get('len') is not None else max(0, (v.get('duration') or 0) - c['start'])
 
 
+# How far past what you have watched (seconds) the player may start playing and still count as watching on: a short skip
+# is fine (the → key jumps 5 seconds), a jump further ahead is not watching what it skipped.
+SKIP = 30
+
+
 def reach_of(v: dict, c: dict) -> float:
     length = chapter_len(v, c) or math.inf
     return min(length, max(0, float((v.get('reach') or {}).get(c['key'], 0) or 0)))
