@@ -122,9 +122,14 @@ def run_case(s, when, ops):
             S.start_free(s['videos'][op[1]]['id'], op[2])
         elif kind == 'self':
             S.start_self(op[1], op[2], goal=op[3], vid=s['videos'][op[4]]['id'] if op[4] is not None else None)
-        elif kind == 'watch':
+        elif kind == 'watch':            # the player got op[3] seconds into the part (playing on from op[4], if given)
             v = s['videos'][op[1]]
-            S.watched(v, M.find_chapter(s, v, op[2]), op[3])
+            S.watched(v, M.find_chapter(s, v, op[2]), op[3], op[4] if len(op) > 4 else None)
+        elif kind == 'played':           # the video really played op[2] seconds of clock time
+            S.played(s['videos'][op[1]], op[2])
+        elif kind == 'follow':           # the Watch page moved on to another chapter while a chapter timer runs
+            v = s['videos'][op[1]]
+            S.follow_free(v, M.find_chapter(s, v, op[2]))
         elif kind == 'done':
             v = s['videos'][op[1]]
             S.set_done(v, M.find_chapter(s, v, op[2]), op[3])
@@ -257,10 +262,41 @@ add('other_chapter_done', planned('evening_learner', lambda x: lecture(x, False)
     ['start', i], ['done', 0, '0', True], ['later', 30], ['finish', {}]]))
 add('cancel', planned('evening_learner', lambda x: lecture(x, False), lambda s, t, i: [['start', i], ['later', 5], ['cancel']]))
 
+
+# ---- leaving before the end: only what you really watched counts ----
+def left_early(s, t, i):
+    u = t['sessions'][i]['units'][0]
+    return [['start', i], ['played', vi(s, u['vid']), 600], ['watch', vi(s, u['vid']), u['key'], u['from'] + 400, u['from']], ['later', 20], ['finish', {'rating': 3}]]
+
+
+add('left_early', planned('evening_learner', lambda x: lecture(x, False) and len(x['units']) >= 2, left_early))
+
+
+def left_early_cut(s, t, i):
+    u = t['sessions'][i]['units'][0]
+    return [['start', i], ['watch', vi(s, u['vid']), u['key'], u['from'] + 300, u['from']], ['later', 9], ['finish', {'rating': 2}]]
+
+
+add('left_early_cut', planned('evening_learner', lambda x: lecture(x, True), left_early_cut))
+
+
+def skipped_ahead(s, t, i):
+    u = t['sessions'][i]['units'][0]
+    a, z, vix = u['from'], u['to'], vi(s, u['vid'])
+    # watched 2 minutes, jumped 8 minutes ahead and on to the end (not watched), came back and watched on a little
+    return [['start', i], ['watch', vix, u['key'], a + 120, a], ['watch', vix, u['key'], a + 900, a + 600], ['watch', vix, u['key'], z, a + 900],
+            ['watch', vix, u['key'], a + 200, a + 145], ['later', 25], ['finish', {'rating': 2}]]
+
+
+add('skipped_ahead', planned('short_chapters', lambda x: lecture(x) and x['units'][0]['to'] - x['units'][0]['from'] >= 1200, skipped_ahead))
+add('nothing_watched', planned('evening_learner', lambda x: lecture(x, True), lambda s, t, i: [['start', i], ['later', 180], ['finish', {'rating': 1}]]))
+
 # ---- practice, reviews, self study ----
 add('practice', planned('college_afternoon', lambda x: x['prac'], lambda s, t, i: [
     ['start', i], ['later', 20], ['finish', {'minutes': 16.675, 'note': '  solved Q1–Q12 of exercise 4.2  ', 'kind': 'questions'}]]))
 add('review', planned('progress_reviews', lambda x: x['rev'], lambda s, t, i: [['start', i], ['later', 15], ['finish', {'kind': 'bogus'}]]))
+add('practice_unfinished', planned('college_afternoon', lambda x: x['prac'], lambda s, t, i: [   # stays on today's plan
+    ['start', i], ['later', 5], ['finish', {'partial': True, 'kind': 'questions'}], ['plan']]))
 
 
 def with_material(s):
@@ -287,6 +323,19 @@ add('free', {'store': copy.deepcopy(s), **run_case(s, w, [['free', 5, '0'], ['wa
 s, w = build('college_morning')
 s['settings']['coach']['on'] = False
 add('free_coach_off', {'store': copy.deepcopy(s), **run_case(s, w, [['free', 47, '300'], ['later', 30], ['finish', {}]])})
+s, w = build('college_morning')
+s['videos'][5]['reach'] = {'0': 300}
+add('free_left_early', {'store': copy.deepcopy(s), **run_case(s, w, [['free', 5, '0'], ['played', 5, 200], ['watch', 5, '0', 500, 300], ['later', 6],
+                                                                     ['played', 0, 30], ['finish', {'minutes': 4}]])})
+s, w = build('college_morning')
+M.ensure(s)
+fv = next(i for i, v in enumerate(s['videos']) if len(M.chapters(s, v)) >= 3 and not any(v['done'].values()) and not v.get('reach'))
+f0, f1, f2 = M.chapters(s, s['videos'][fv])[:3]
+fo = next(i for i, v in enumerate(s['videos']) if M.owner_key(M.owner_of(s, v)) != M.owner_key(M.owner_of(s, s['videos'][fv])))
+add('free_follows', {'store': copy.deepcopy(s), **run_case(s, w, [   # it takes in the next chapters of the subject, and counts what you watch of them
+    ['free', fv, f0['key']], ['watch', fv, f0['key'], M.chapter_len(s['videos'][fv], f0), 0], ['done', fv, f0['key'], True],
+    ['follow', fv, f1['key']], ['watch', fv, f1['key'], 240, 0], ['follow', fv, f2['key']], ['follow', fv, f1['key']],
+    ['follow', fo, M.chapters(s, s['videos'][fo])[0]['key']], ['later', 30], ['finish', {'rating': 2}]])})
 s, w = build('college_morning')
 s['settings'].pop('coach')
 add('free_no_coach', {'store': copy.deepcopy(s), **run_case(s, w, [['free', 0, '0'], ['watch', 0, '0', 400.5], ['later', 7], ['finish', {}]])})

@@ -42,7 +42,11 @@ function seg(S) {
 }
 
 function now(S) { try { return S.player.getCurrentTime() || 0; } catch (e) { return 0; } }
-function playing(S) { try { return S.player.getPlayerState() === 1; } catch (e) { return false; } }
+function ytState(S) { try { return S.player.getPlayerState(); } catch (e) { return -9; } }   // 1 playing, 2 paused, 0 the video ended
+function playing(S) { return ytState(S) === 1; }
+function rate(S) { try { return S.player.getPlaybackRate() || 1; } catch (e) { return 1; } }   // the speed YouTube says it plays at
+// how long ago (ms) you last touched the page: auto-play doesn't go on by itself for someone who has gone away
+function idle() { return Date.now() - (window.__cbpInput || 0); }
 
 function toggle(S) {
   if (!S.ready) return;
@@ -69,6 +73,8 @@ function loadedId(S) {
 function seek(S, t, load) {
   const p = S.settle;
   S.settle = { t: t, olds: p ? [p.t].concat(p.olds) : [S.ready ? now(S) : 0], since: Date.now(), cross: !!load || !!(p && p.cross) };
+  S.from = t;                                                      // playing from here on is a new stretch
+  S.lastT = null;
   if (load) load(); else S.player.seekTo(t, true);
 }
 
@@ -114,10 +120,22 @@ function clockPlay(S) {
   S.playAt = S.ready && playing(S) ? t : 0;
 }
 
+// Where the current stretch of playing started ('from'): a position further on than playing could have got it since the
+// last look (or back, or moved while paused) is a jump, and the stretch starts again there. Only a stretch that starts
+// at (or just past) what you had watched counts as watching on (jumps made here go through seek()).
+function follow(S, t, on) {
+  const at = Date.now();
+  if (S.lastT == null) { if (Math.abs(t - S.from) > 3) S.from = t; }              // it landed somewhere else than asked
+  else if (on ? t > S.lastT + ((at - S.lastAt) / 1000) * Math.max(1, S.speed || 1, rate(S)) * 1.25 + 3 || t < S.lastT - 2 : Math.abs(t - S.lastT) > 2) S.from = t;
+  S.lastT = t;
+  S.lastAt = at;
+}
+
 function tick(S) {
   if (!S.ready) return;
   clockPlay(S);
-  const [a, b] = seg(S), len = Math.max(1, b - a), on = playing(S), ok = settled(S);
+  const st = ytState(S), was = S.lastSt, [a, b] = seg(S), len = Math.max(1, b - a), on = st === 1, ok = settled(S);
+  S.lastSt = st;
   const t = ok ? now(S) : S.settle.t;                              // while YouTube catches up, show where you're going
   const rel = Math.min(Math.max(t - a, 0), len);
   if (!S.dragging) {
@@ -129,15 +147,20 @@ function tick(S) {
   S.wrap.classList.toggle('cbp-on', on);
   S.el.play.textContent = on ? '⏸' : '▶';
   if (!ok) return;
+  follow(S, t, on || st === 0);                                   // a video that just ended got there by playing
   if (on && t < a - 1) seek(S, a);                                 // never play before the chapter
-  if (on && t >= b - 0.25 && S.endedFor !== S.applied) {           // the chapter is over
+  // the chapter is over: it played to its end, or the whole video ended while playing it (its real end can come a moment
+  // before the length YouTube listed, and a tab in the background is looked at only now and then). An 'ended' left over
+  // from before you picked another chapter isn't the end of the new one.
+  if (((on && t >= b - 0.25) || (st === 0 && (was === 1 || t >= b - 5))) && S.endedFor !== S.applied) {
     S.endedFor = S.applied;
-    S.player.pauseVideo();
-    send(S, 'ended', { t: b, rel: len });
+    if (on) S.player.pauseVideo();
+    send(S, 'ended', { t: b, rel: len, from: S.from, idle: idle() });
+    return;
   }
   if (on && Date.now() - (S.lastPos || 0) > 30000) {               // remember how far you got
     S.lastPos = Date.now();
-    send(S, 'pos', { t, rel });
+    send(S, 'pos', { t, rel, from: S.from });
   }
 }
 
@@ -207,6 +230,10 @@ const CONTROLS = 'button, a[href], summary, [role="button"], [role="tab"], [role
 function keys() {
   if (window.__cbpKeys) return;
   window.__cbpKeys = true;
+  window.__cbpInput = Date.now();
+  const touched = () => { window.__cbpInput = Date.now(); };
+  ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'].forEach((n) => document.addEventListener(n, touched, { capture: true, passive: true }));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') touched(); });
   let lastPointer = 0, kbFocus = null;
   document.addEventListener('pointerdown', () => { lastPointer = Date.now(); }, true);
   document.addEventListener('focusin', (e) => { kbFocus = Date.now() - lastPointer > 800 ? e.target : null; }, true);
@@ -231,7 +258,7 @@ export default function (component) {
   const root = parentElement;
   let S = root.__cbp;
   if (!S || !document.body.contains(S.wrap)) {
-    S = root.__cbp = { applied: null, ready: false };
+    S = root.__cbp = { applied: null, ready: false, from: data.at != null ? data.at : data.a, lastT: null, lastAt: 0, lastSt: -9 };
     build(S, root);
     keys();
     S.data = data;
@@ -254,7 +281,14 @@ export default function (component) {
             if (first.play) S.player.playVideo();
             apply(S);                                               // a newer chapter may have come in meanwhile
           },
-          onStateChange: (e) => { if (e.data === 2 && settled(S)) { S.lastPos = Date.now(); send(S, 'pos', { t: now(S), rel: now(S) - seg(S)[0] }); } },
+          onStateChange: (e) => {
+            if (e.data === 2 && settled(S)) {
+              const t = now(S);
+              follow(S, t, false);
+              S.lastPos = Date.now();
+              send(S, 'pos', { t, rel: t - seg(S)[0], from: S.from });
+            } else if (e.data === 0) tick(S);                       // the video ended: its chapter is over now
+          },
           onError: () => { S.el.load.textContent = "YouTube won't play this video here. Use Open on YouTube below."; },
         },
       });

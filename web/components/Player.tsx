@@ -52,14 +52,18 @@ type Props = {
   /** changes every time a chapter is opened, so opening the same one again starts it again */
   nonce: number;
   play: boolean;
-  /** how far it got (seconds into the video): every few seconds while it plays, and when it's paused */
-  onPos: (t: number) => void;
-  /** the clip played to its end */
-  onEnd: () => void;
+  /** how far it got (seconds into the video) and where this stretch of playing started (from: after opening the clip, a
+   *  jump or a pause; a jump ahead isn't watching what it skipped): every few seconds while it plays, and when paused */
+  onPos: (t: number, from: number) => void;
+  /** the clip played to its end: from where (as in onPos), where it stopped (at) and how long ago (ms) you last touched
+   *  the page (idle: auto-play doesn't go on by itself for someone who has gone away) */
+  onEnd: (end: { from: number; at: number; idle: number }) => void;
   /** the video really played for secs seconds of clock time (paused time is not in it; 2× speed counts as it really
    *  took): told every 15 seconds or so while it plays, and when it stops */
   onPlayed?: (secs: number) => void;
   onNav?: (go: 'next' | 'prev') => void;
+  /** how long the video is (seconds), told once YouTube knows it */
+  onDuration?: (secs: number) => void;
   /** ❓ pressed, t seconds into the video */
   onConfused?: (t: number) => void;
   control?: { current: PlayerControl | null };
@@ -71,6 +75,13 @@ type State = {
   speed: number; dragging: boolean; lastPos: number; data: Props;
   /** clock time the video played: when it was last seen playing (ms, 0 = not playing) and the milliseconds not told yet */
   playAt: number; playMs: number;
+  /** where the current stretch of playing started (seconds into the video), the position last seen (null: not since a
+   *  jump) and when (ms), and when you last touched the page (ms) */
+  from: number; lastT: number | null; lastAt: number; input: number;
+  /** YouTube's player state at the last look (1 playing, 0 the video ended) */
+  lastSt: number;
+  /** the video whose length was told */
+  durFor: string | null;
 };
 
 // Buttons, tabs, sliders… reached with the keyboard (Tab) keep their own Space and arrow keys. A button you clicked with
@@ -87,6 +98,7 @@ export default function Player(props: Props) {
   const track = useRef<HTMLDivElement>(null);
   const S = useRef<State>({
     player: null, ready: false, vid: null, applied: null, endedFor: null, settle: null, speed: 1, dragging: false, lastPos: 0, data: props, playAt: 0, playMs: 0,
+    from: props.at, lastT: null, lastAt: 0, input: Date.now(), lastSt: -9, durFor: null,
   }).current;
   const [on, setOn] = useState(false); // playing
   const [speed, setSpeed] = useState(1);
@@ -102,13 +114,15 @@ export default function Player(props: Props) {
       return 0;
     }
   };
-  const playing = () => {
+  /** YouTube's state: 1 playing, 2 paused, 0 the video ended, … (-9: no player) */
+  const ytState = (): number => {
     try {
-      return S.player.getPlayerState() === 1;
+      return S.player.getPlayerState();
     } catch {
-      return false;
+      return -9;
     }
   };
+  const playing = () => ytState() === 1;
   const loadedId = () => {
     try {
       return S.player.getVideoData?.()?.video_id || null;
@@ -135,6 +149,8 @@ export default function Player(props: Props) {
   const seek = (t: number, loadFn?: () => void) => {
     const p = S.settle;
     S.settle = { t, olds: (p ? [p.t, ...p.olds] : [S.ready ? now() : 0]).slice(0, 8), since: Date.now(), cross: !!loadFn || !!p?.cross };
+    S.from = t; // playing from here on is a new stretch
+    S.lastT = null;
     if (loadFn) loadFn();
     else S.player.seekTo(t, true);
   };
@@ -225,9 +241,29 @@ export default function Player(props: Props) {
     }
   };
 
+  /** the speed YouTube says it plays at */
+  const rate = (): number => {
+    try {
+      return S.player.getPlaybackRate?.() || 1;
+    } catch {
+      return 1;
+    }
+  };
+  /** Follow where it plays: a position further on than playing could have got it since the last look (or back, or moved
+   *  while paused) is a jump, and the stretch of playing starts again there. (Jumps made here go through seek().) */
+  const follow = (t: number, isOn: boolean) => {
+    const at = Date.now();
+    if (S.lastT === null) {
+      if (Math.abs(t - S.from) > 3) S.from = t; // it landed somewhere else than asked
+    } else if (isOn ? t > S.lastT + ((at - S.lastAt) / 1000) * Math.max(1, S.speed, rate()) * 1.25 + 3 || t < S.lastT - 2 : Math.abs(t - S.lastT) > 2) S.from = t;
+    S.lastT = t;
+    S.lastAt = at;
+  };
+
   const tick = () => {
     if (!S.ready) return;
-    const isOn = playing();
+    const st = ytState(), isOn = st === 1, was = S.lastSt;
+    S.lastSt = st;
     clockPlay(isOn);
     tellPlayed(!isOn);
     if (S.applied !== S.data.nonce) return;
@@ -236,18 +272,33 @@ export default function Player(props: Props) {
     if (!S.dragging) draw(Math.min(Math.max(t - a, 0), len), len);
     setOn(isOn);
     if (!ok) return;
+    follow(t, isOn || st === 0); // a video that just ended got there by playing (in a background tab the last look can be a while ago)
+    if (S.data.onDuration && S.durFor !== S.data.ytId && loadedId() === S.data.ytId) {
+      let d = 0;
+      try {
+        d = S.player.getDuration?.() || 0;
+      } catch {
+        /* not known yet */
+      }
+      if (d > 0) {
+        S.durFor = S.data.ytId;
+        S.data.onDuration(d);
+      }
+    }
     if (isOn && t < a - 1) seek(a); // never play before the chapter
-    if (isOn && t >= b - 0.25 && S.endedFor !== S.applied) {
-      // the chapter is over
+    // the chapter is over: it played to its end, or the whole video ended while playing it (its real end can come a
+    // moment before the length YouTube listed, and a tab in the background is looked at only now and then). An 'ended'
+    // left over from before you picked another chapter isn't the end of the new one.
+    if (((isOn && t >= b - 0.25) || (st === 0 && (was === 1 || t >= b - 5))) && S.endedFor !== S.applied) {
       S.endedFor = S.applied;
-      S.player.pauseVideo();
-      S.data.onEnd();
+      if (isOn) S.player.pauseVideo();
+      S.data.onEnd({ from: S.from, at: Math.min(t, b), idle: Date.now() - S.input });
       return;
     }
     if (isOn && Date.now() - S.lastPos > 2000) {
       // remember how far you got
       S.lastPos = Date.now();
-      S.data.onPos(t);
+      S.data.onPos(t, S.from);
     }
   };
 
@@ -287,10 +338,12 @@ export default function Player(props: Props) {
             apply(); // a newer chapter may have come in meanwhile
           },
           onStateChange: (e: any) => {
-            if (e.data === 2 && settled()) {
+            if (e.data === 2 && settled() && S.applied === S.data.nonce) {
+              const t = now();
+              follow(t, false);
               S.lastPos = Date.now();
-              S.data.onPos(now());
-            }
+              S.data.onPos(t, S.from);
+            } else if (e.data === 0) tick(); // the video ended: its chapter is over now
           },
           onError: () => setLoad("YouTube won't play this video here. Use Open on YouTube below."),
         },
@@ -308,6 +361,10 @@ export default function Player(props: Props) {
         },
       };
 
+    // you, touching the page (auto-play stops going on by itself after a long while without that)
+    const onInput = () => void (S.input = Date.now());
+    const INPUT = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
+    for (const ev of INPUT) document.addEventListener(ev, onInput, { capture: true, passive: true });
     // keys, for the whole page
     let lastPointer = 0, kbFocus: EventTarget | null = null;
     const onPointer = () => void (lastPointer = Date.now());
@@ -348,7 +405,10 @@ export default function Player(props: Props) {
       clockPlay(playing());
       tellPlayed(true);
     };
-    const onHide = () => void (document.visibilityState === 'hidden' && flush());
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flush();
+      else onInput(); // back on the page
+    };
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', flush);
     return () => {
@@ -356,6 +416,7 @@ export default function Player(props: Props) {
       flush();
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', flush);
+      for (const ev of INPUT) document.removeEventListener(ev, onInput, { capture: true });
       clearInterval(timer);
       document.removeEventListener('pointerdown', onPointer, true);
       document.removeEventListener('focusin', onFocus, true);

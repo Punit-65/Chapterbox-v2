@@ -8,8 +8,8 @@ import { useEffect, useRef, useState } from 'react';
 import { runHref, runWhat, runWho } from '@/lib/coach/session';
 import { brainOf } from '@/lib/ml';
 import { hms } from '@/lib/home';
-import { fmt, fmtMin, studied, today } from '@/lib/model';
-import { finishRun, cancelRun, KINDS, running, type Run } from '@/lib/selfstudy';
+import { fmt, fmtDur, fmtMin, studied, today } from '@/lib/model';
+import { finishRun, cancelRun, KINDS, running, runProgress, suggestMinutes, type Run } from '@/lib/selfstudy';
 import { useStore } from './StoreProvider';
 
 export default function RunningBar() {
@@ -130,15 +130,42 @@ function Focus({ run, onStop, onExit }: { run: Run; onStop: () => void; onExit: 
   );
 }
 
-/** ✓ Done on a lecture: how was it? (the hard-chapter predictor learns from it, and hard parts come back for review) */
+/** ✓ Done on a lecture: how much of its video you really watched (only that counts, the rest stays to do), the time to
+ *  count (fix it if the timer kept running while you were away) and how it was (the hard-chapter predictor learns from
+ *  it, and hard parts come back for review). */
 function RatingBox({ onClose }: { onClose: () => void }) {
-  const { update } = useStore();
+  const { store, update } = useStore();
+  const run = running(store)!;
+  const [sugg] = useState(() => ({ ...suggestMinutes(run, Date.now() / 1000), elapsed: Date.now() / 1000 - run.start }));
+  const [minutes, setMinutes] = useState(sugg.minutes);
+  const [edited, setEdited] = useState(false);
+  const prog = runProgress(store, run);
   const done = (rating: number | null) => {
-    update((s) => void finishRun(s, today(s), { rating, brain: brainOf(s) }), { toast: '✓ Session saved. Nice work!' });
+    // the clock's own time, unless you changed it or the timer ran far longer than the video played
+    const m = edited || sugg.capped ? minutes : null;
+    update((s) => void finishRun(s, today(s), { rating, minutes: m, brain: brainOf(s) }), { toast: '✓ Session saved. Nice work!' });
     onClose();
   };
   return (
     <div className="finish card">
+      {prog && (
+        <p className="small" style={{ marginTop: 0 }}>
+          {prog.all
+            ? '✅ You watched all of its video.'
+            : `▶ You watched ${fmt(prog.watched)} of its ${fmt(prog.planned)} of video. Only that counts: the rest stays to do.`}
+        </p>
+      )}
+      <label>
+        Minutes to count <span className="muted">(the time you really studied)</span>
+        <input type="number" min={1} max={600} value={minutes}
+          onChange={(e) => { setEdited(true); setMinutes(Math.max(1, Math.min(600, +e.target.value || 1))); }} />
+      </label>
+      {sugg.capped && (
+        <p className="muted small">
+          The timer ran {fmtDur(sugg.elapsed)} but the video played only {fmtDur(sugg.played || 0)}, so this counts {fmtMin(sugg.minutes)}. Change it if you
+          really studied longer.
+        </p>
+      )}
       <b>How was it?</b>{' '}
       <span className="muted small">Your answer teaches the hard-chapter predictor and brings hard parts back for review.</span>
       <div className="row" style={{ marginTop: '.5rem' }}>
@@ -157,9 +184,14 @@ function FinishBox({ mins, onClose }: { mins: number; onClose: () => void }) {
   const [minutes, setMinutes] = useState(Math.min(600, mins));
   const [kind, setKind] = useState(run.kind && run.kind in KINDS ? run.kind : 'other');
   const [note, setNote] = useState('');
-  const [partial, setPartial] = useState(false);
-  const [rating, setRating] = useState<number | null>(null);
   const topic = !!run.units?.length;
+  // a planned session of the coach (practice, reviews, self study): one you didn't finish stays on today's plan
+  const plan = topic || run.free ? 0 : Math.trunc(run.len || 0);
+  // until you pick, one you studied for well under half its planned time counts as not finished yet
+  const planned = topic ? run.units.reduce((a, u) => a + Math.max(0, u.to - u.from), 0) : plan;
+  const [picked, setPicked] = useState<boolean | null>(null);
+  const partial = picked ?? (planned > 0 && minutes * 60 < planned / 2);
+  const [rating, setRating] = useState<number | null>(null);
   const save = () => {
     update((s) => void finishRun(s, today(s), { minutes, note, kind, partial, rating, brain: brainOf(s) }), { toast: '✓ Session saved. Nice work!' });
     onClose();
@@ -183,13 +215,13 @@ function FinishBox({ mins, onClose }: { mins: number; onClose: () => void }) {
         Note (optional)
         <input type="text" value={note} maxLength={300} placeholder="e.g. solved Q1–Q12 of exercise 4.2" onChange={(e) => setNote(e.target.value)} />
       </label>
-      {topic && (
+      {(topic || plan > 0) && (
         <div className="row small" style={{ marginTop: '.5rem' }}>
-          The topic:
-          <button className={!partial ? 'primary' : ''} onClick={() => setPartial(false)}>✓ Finished</button>
-          <button className={partial ? 'primary' : ''} onClick={() => setPartial(true)}>◐ Not finished yet</button>
-          <span style={{ marginLeft: '.5rem' }}>How was it?</span>
-          {([[1, '😀'], [2, '😐'], [3, '😵']] as const).map(([r, face]) => (
+          {topic ? 'The topic:' : 'This session:'}
+          <button className={!partial ? 'primary' : ''} onClick={() => setPicked(false)}>✓ Finished</button>
+          <button className={partial ? 'primary' : ''} onClick={() => setPicked(true)}>◐ Not finished yet</button>
+          {topic && <span style={{ marginLeft: '.5rem' }}>How was it?</span>}
+          {topic && ([[1, '😀'], [2, '😐'], [3, '😵']] as const).map(([r, face]) => (
             <button key={r} className={rating === r ? 'primary' : ''} onClick={() => setRating(rating === r ? null : r)}>{face}</button>
           ))}
         </div>

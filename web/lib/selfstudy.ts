@@ -200,9 +200,12 @@ export function cancelRun(s: Store) {
 /** ✓ Done. Ported from chapterbox/ui/state.py finish_session: tick the parts the session finished, count the time, and
  *  keep a record (the 🤖 pace model learns from it). What counts is measured from where each part stood when the timer
  *  started (the player moves 'reach' while you watch). Study without a video (📖 self study, ✍️ practice, 🔁 reviews,
- *  your own material) counts as self study; a lecture session counts its video as watched and the rest (pausing,
- *  notes) as extra. minutes fixes a timer you forgot to stop; partial: a topic you didn't finish moves on by the time
- *  studied; rating: how it was (1 easy, 2 OK, 3 hard). A planned session without parts is ticked off in today's plan. */
+ *  your own material) counts as self study; a lecture session counts the video you really watched (what the player saw
+ *  you play, never just what was planned: stopping halfway leaves the rest to do, and a part ends up done only when
+ *  you watched it to its end or ticked it yourself) and the rest of the time (pausing, notes) as extra. minutes fixes
+ *  a timer you forgot to stop; partial: a topic you didn't finish moves on by the time studied (and a planned session
+ *  you didn't finish stays on today's plan); rating: how it was (1 easy, 2 OK, 3 hard), for the parts you studied. A
+ *  planned session without parts is ticked off in today's plan when you finish it. */
 export function finishRun(
   s: Store, today: string,
   opts: { minutes?: number | null; note?: string; kind?: string | null; partial?: boolean; rating?: number | null; now?: number; brain?: Brain | null } = {},
@@ -242,21 +245,31 @@ export function finishRun(
     if (!v || !p) continue;
     const uk = `${v.id}:${p.key}`, full = partLen(v, p), reach = reachOf(v, p);
     const wasDone = snap ? before.has(uk) : !!v.done[p.key];
-    if (!u.cut || u.to >= full - 5) {
+    const from = snap ? (startReach[uk] ?? u.from) : reach < u.to ? reach : u.from;
+    // how far into the part this session got: for study without a video, what you said; for a lecture, how far the
+    // player saw you watch (the end of the planned stretch when you got to within 5 seconds of it)
+    let upto = u.to, finished = !u.cut || u.to >= full - 5;
+    if (!own) {
+      const reached = full ? reach >= u.to - 5 : !!v.done[p.key]; // (a part whose length isn't known: the player ticks it at its end)
+      if (!reached) upto = Math.min(reach, u.to); // stopped before the end: nothing is ticked or moved on
+      finished &&= reached;
+    }
+    if (finished) {
       if (!v.done[p.key]) {
         v.done[p.key] = true;
         scheduleReview(s, v, p.key, reviewKind(v, p.key, diffOf(v, p)), today);
       }
-      if (!wasDone) chaptersDone++; // finished in this session (even if the player ticked it already)
-    } else (v.reach ??= {})[p.key] = Math.max(reach, u.to);
-    if (opts.rating === 1 || opts.rating === 2 || opts.rating === 3) rate(s, v, p, opts.rating, today);
-    const from = snap ? (startReach[uk] ?? u.from) : reach < u.to ? reach : u.from;
-    video += Math.max(0, u.to - Math.max(u.from, from));
+    } else if (u.cut && upto >= u.to - 5) (v.reach ??= {})[p.key] = Math.max(reach, u.to);
+    if (v.done[p.key] && !wasDone) chaptersDone++; // finished in this session (by the player, by you or just now)
+    const did = Math.max(0, upto - Math.max(u.from, from));
+    if ((opts.rating === 1 || opts.rating === 2 || opts.rating === 3) && (own || did > 0 || (v.done[p.key] && !wasDone)))
+      rate(s, v, p, opts.rating, today);
+    video += did;
     diffs.push(diffOf(v, p));
   }
   if (run.prac || run.rev || (run.self && !run.units?.length) || opts.partial) {
     video = 0; // (a part of a topic, measured by the time you studied, would teach the pace model nothing)
-    if (t.sessions.some((x) => x.id === run.id)) (t.marks ??= {})[run.id] = true;
+    if (!opts.partial && t.sessions.some((x) => x.id === run.id)) (t.marks ??= {})[run.id] = true; // one you didn't finish stays on today's plan
   }
   const sd = statDay(s, today);
   sd.c = (sd.c || 0) + chaptersDone;
@@ -274,7 +287,8 @@ export function finishRun(
     if (!Array.isArray(s.hours)) s.hours = Array(24).fill(0);
     const h = Math.floor(localNow(tzOf(s), new Date(run.start * 1000)).min / 60);
     s.hours[h] = (s.hours[h] || 0) + seen;
-    (s.blk ??= []).push([Math.trunc(run.start * 1000), Math.trunc(end * 1000), Math.trunc(video)]); // the website learns from sittings too
+    // the website learns from sittings too (a timer you fixed ends when you said)
+    (s.blk ??= []).push([Math.trunc(run.start * 1000), Math.trunc((opts.minutes == null ? end : run.start + elapsed) * 1000), Math.trunc(video)]);
   }
   const rec: Record<string, any> = {
     id: run.id, day: run.day || today, s: run.s, start: run.start, end: opts.minutes == null ? end : run.start + elapsed, elapsed, video,
@@ -289,6 +303,37 @@ export function finishRun(
   ((s.py ??= {}).sessions ??= []).push(rec);
   s.py.run = null;
   return rec;
+}
+
+/** A lecture session so far: the video it plans (seconds), how much of that you have really watched (what the player saw
+ *  you play, or parts you ticked), and whether all of it is watched. null for study without a video. A chapter you time
+ *  yourself counts the chapters it moved on to only once you watched some of them. */
+export function runProgress(s: Store, run: Run): { planned: number; watched: number; all: boolean } | null {
+  if (run.self || run.prac || run.rev || !run.units?.length) return null;
+  let planned = 0, got = 0, all = true;
+  for (const [i, u] of run.units.entries()) {
+    const v = s.videos.find((x) => x.id === u.vid);
+    const p = v && parts(s, v).find((x) => x.key === String(u.key));
+    if (!v || !p) continue;
+    const full = partLen(v, p), reach = reachOf(v, p), uk = `${v.id}:${p.key}`;
+    if (run.free && i > 0 && ((run.already_done || []).includes(uk) || (!v.done[p.key] && reach <= (run.start_reach?.[uk] ?? u.from) + 1))) continue;
+    const ok = !!v.done[p.key] || (!!full && reach >= u.to - 5);
+    planned += Math.max(0, u.to - u.from);
+    got += ok ? Math.max(0, u.to - u.from) : Math.max(0, Math.min(reach, u.to) - u.from);
+    all &&= ok;
+  }
+  return { planned, watched: got, all };
+}
+
+/** The minutes to count when you stop a timer: the time since it started, except when a lecture session's video
+ *  played far less than that (the timer was left running while you were away): then the time the video really played
+ *  plus as much again for pausing (notes, thinking), at least 10 minutes of it. capped says which. */
+export function suggestMinutes(run: Run, now: number): { minutes: number; capped: boolean; played: number | null } {
+  const elapsed = Math.max(0, now - run.start);
+  const played = typeof run.played === 'number' && !(run.self || run.prac || run.rev) ? run.played : null;
+  const fair = played === null ? Infinity : played + Math.max(600, played);
+  const secs = Math.min(elapsed, fair);
+  return { minutes: Math.max(1, Math.min(600, Math.round(secs / 60))), capped: elapsed > fair, played };
 }
 
 /** Self study you did without the timer: it counts on that day like timed study. */

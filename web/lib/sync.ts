@@ -47,7 +47,16 @@ export class CloudPlace implements Place {
   describe = 'your account (Supabase), on every device you sign in on';
   private version = 0;
   private base: Store = emptyStore();
+  private queue: Promise<unknown> = Promise.resolve();
   constructor(private sb: SupabaseClient, private uid: string) {}
+
+  /** One at a time: a pull that fetched before a save went through would otherwise merge an older copy against the
+   *  newer base, and briefly undo what was just saved. */
+  private serial<T>(job: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(job, job);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
 
   private async fetch(): Promise<{ data: Store; version: number }> {
     const { data, error } = await this.sb.from('stores').select('data, version').eq('user_id', this.uid).maybeSingle();
@@ -63,7 +72,11 @@ export class CloudPlace implements Place {
     return data;
   }
 
-  async save(store: Store) {
+  save(store: Store) {
+    return this.serial(() => this.saveNow(store));
+  }
+
+  private async saveNow(store: Store) {
     for (let tries = 0; tries < 4; tries++) {
       const snapshot = clone(store);
       const { data, error } = await this.sb.rpc('save_store', { p_data: snapshot, p_version: this.version });
@@ -74,7 +87,7 @@ export class CloudPlace implements Place {
         keepCopy(this.uid, snapshot);
         return true;
       }
-      await this.pull(store); // another device saved first: bring its changes in and try again
+      await this.pullNow(store); // another device saved first: bring its changes in and try again
     }
     throw new Error('Another device keeps saving at the same moment. Try again in a minute.');
   }
@@ -84,7 +97,11 @@ export class CloudPlace implements Place {
     return !error && (data?.version ?? 0) > this.version;
   }
 
-  async pull(store: Store) {
+  pull(store: Store) {
+    return this.serial(() => this.pullNow(store));
+  }
+
+  private async pullNow(store: Store) {
     const remote = await this.fetch();
     mergeInto(store as any, this.base as any, remote.data as any);
     ensure(store);

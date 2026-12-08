@@ -48,6 +48,7 @@ const fakeYouTube = () => {
     seekTo(t) { (window.__seeks ||= []).push(t); this.t = t; }
     playVideo() { if (!window.__noPlay) this.state = 1; }
     setPlaybackRate(r) { this.rate = r; }
+    getPlaybackRate() { return 60; } // it plays 6 seconds every 0.1 s
     isMuted() { return this.muted; }
     mute() { this.muted = true; }
     unMute() { this.muted = false; }
@@ -533,20 +534,44 @@ await cp.locator('.energy').getByRole('radio').first().click();
 await cp.getByText(/Today is planned as/).waitFor();
 ok(true, 'how your energy is today plans the day again');
 await cp.goto(BASE + '/');
-const next = await cp.locator('.hboard.tasks .task.hl').innerText();
-await cp.locator('.hboard.tasks .task.hl').getByRole('button', { name: '▶ Start' }).click();
+const hl = cp.locator('.hboard.tasks .task.hl');
+const next = await hl.innerText(), name = next.split('\n')[0].trim();
+const lecture = !/Practice|Review|Self study/.test(next);
+await hl.getByRole('button', { name: '▶ Start' }).click();
 await cp.locator('.runbar').waitFor();
 ok(true, '▶ Start on a planned session starts its timer');
-if (!/Practice|Review|Self study/.test(next)) {
+if (lecture) {
   await cp.waitForURL(/\/watch\?v=/);
   await cp.locator('.cbp-time').waitFor();
-  ok((await cp.locator('.runbar').innerText()).includes(next.split('\n')[0].trim()), 'a lecture session opens in the player');
+  ok((await cp.locator('.runbar').innerText()).includes(name), 'a lecture session opens in the player');
 }
-await cp.locator('.runbar').getByRole('button', { name: '✓ Done' }).click();
-const rate = cp.locator('.runbar').getByRole('button', { name: '😐 OK' });
-if (await rate.count()) await rate.click();
-else await cp.locator('.runbar').getByRole('button', { name: '💾 Save' }).click();
-await cp.locator('.runbar').waitFor({ state: 'detached' });
+// stopped right away: only what you did counts, and the session stays on today's plan
+const bar = cp.locator('.runbar');
+await bar.getByRole('button', { name: '✓ Done' }).click();
+if (lecture) {
+  ok(/You watched .+ of its .+ of video\. Only that counts/.test(await bar.innerText()), 'stopping early: only the video you watched counts');
+  await bar.getByRole('button', { name: '😐 OK' }).click();
+} else {
+  ok((await bar.getByRole('button', { name: '◐ Not finished yet' }).getAttribute('class')) === 'primary', 'stopping early: not finished yet');
+  await bar.getByRole('button', { name: '💾 Save' }).click();
+}
+await bar.waitFor({ state: 'detached' });
+await cp.goto(BASE + '/');
+await hl.getByRole('button', { name: '▶ Start' }).waitFor();
+ok((await hl.innerText()).startsWith(name) && (await cp.locator('.hboard.tasks .task.done').count()) === 0, 'left early: the session is still to do');
+// all of it: ticked off
+await hl.getByRole('button', { name: '▶ Start' }).click();
+await bar.waitFor();
+if (lecture) await cp.getByText('That was all the video of this session').waitFor({ timeout: 240000 }); // a minute of video a second
+await bar.getByRole('button', { name: '✓ Done' }).click();
+if (lecture) {
+  ok((await bar.innerText()).includes('You watched all of its video'), 'watched to the end: all of it counts');
+  await bar.getByRole('button', { name: '😐 OK' }).click();
+} else {
+  await bar.getByRole('button', { name: '✓ Finished' }).click();
+  await bar.getByRole('button', { name: '💾 Save' }).click();
+}
+await bar.waitFor({ state: 'detached' });
 await cp.goto(BASE + '/');
 await cp.locator('.hboard.tasks .task.done').first().waitFor();
 ok(true, 'finished: the session is ticked off in today’s tasks');

@@ -398,13 +398,21 @@ export function setDone(s: Store, v: Video, p: Part, done: boolean, k: string, d
   }
 }
 
-/** The player got 'upto' seconds into part p: remember how far you got. (It adds no study time: a jump ahead, or 2×
- *  speed, would count time you didn't spend. played() counts the real time.) */
-export function watched(s: Store, v: Video, p: Part, upto: number, _k?: string): boolean {
+/** How far past what you have watched (seconds) the player may start playing and still count as watching on: a short
+ *  skip is fine (the → key jumps 5 seconds), a jump further ahead is not watching what it skipped. */
+export const SKIP = 30;
+
+/** The player got 'upto' seconds into part p, playing on from 'from' (seconds into the part where it last started
+ *  playing: after opening the part, a jump, or a pause): remember how far you really watched. Only playing counts: when
+ *  it started more than SKIP seconds past what you had watched, you jumped ahead, and how far it got isn't watched (the
+ *  part you skipped is still to do). Without 'from' (older callers) any position counts. It adds no study time: 2×
+ *  speed would count time you didn't spend; played() counts the real time. */
+export function watched(s: Store, v: Video, p: Part, upto: number, _k?: string, from?: number | null): boolean {
   const length = partLen(v, p) || upto;
   const old = reachOf(v, p), now = Math.min(length, Math.max(0, upto));
+  const onward = from == null || from <= old + SKIP;
   let changed = false;
-  if (now > old + 1) {
+  if (onward && now > old + 1) {
     (v.reach ??= {})[p.key] = roundHalfEven(now);
     changed = true;
   }
@@ -419,9 +427,16 @@ export function watched(s: Store, v: Video, p: Part, upto: number, _k?: string):
 }
 
 /** The video of v really played for secs seconds (clock time, measured by the player; paused time is not in it): that
- *  counts as studied on day k. While the ⏱ timer runs, the timer counts the time instead. */
+ *  counts as studied on day k. While the ⏱ timer runs, the timer counts the time instead (a lecture session keeps how
+ *  long its video really played, in run.played: a timer left running while you were away shows up against it).
+ *  Returns whether the day got the time. */
 export function played(s: Store, v: Video, secs: number, k: string): boolean {
-  if (!(secs > 0) || s.py?.run) return false;
+  if (!(secs > 0)) return false;
+  const run = s.py?.run;
+  if (run) {
+    if (typeof run.played === 'number') run.played += Math.min(secs, 3600);
+    return false;
+  }
   credit(s, k, v, Math.min(secs, 3600));
   return true;
 }

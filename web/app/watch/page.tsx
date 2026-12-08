@@ -13,10 +13,11 @@ import { useBrain } from '@/components/Coach';
 import { useStore } from '@/components/StoreProvider';
 import { ChapterList, LectureList } from '@/components/WatchLists';
 import { cardsFor } from '@/lib/cards';
-import { runRange, startFree } from '@/lib/coach/session';
+import { unitDone, type PUnit } from '@/lib/coach/planner';
+import { followFree, pageFor, runRange, startFree } from '@/lib/coach/session';
 import { addDoubt, doubtNote, doubtsIn, sameDoubt, setDoubtNote, type Doubt } from '@/lib/home';
 import {
-  autoNext, findPart, findVideo, fmt, fmtDur, isCourse, lectureNum, ownerKey, ownerOf, ownerVideos, partLen, partName, parts, rate, setDone,
+  autoNext, findPart, findVideo, fmt, fmtDur, isCourse, lectureNum, ownerKey, ownerOf, ownerVideos, partLen, partName, parts, rate, reachOf, setDone,
   played, today, toggleStar, watched, ytOwners, type Part, type Video,
 } from '@/lib/model';
 import {
@@ -38,6 +39,9 @@ export default function WatchPage() {
  *  changes on every pick, so picking the same part again starts it again. */
 type Sel = { vid: string; idx: number; from: number; nonce: number; play: boolean };
 const FACES = [[1, '😀 Easy'], [2, '😐 OK'], [3, '😵 Hard']] as const;
+/** Auto-play doesn't start the next chapter by itself after this long without you touching the page (ms): chapters
+ *  playing on for someone who went away would all count as watched. */
+const AWAY = 30 * 60_000;
 
 function Watch() {
   const { store, rev, update, toast } = useStore();
@@ -102,18 +106,23 @@ function Watch() {
   const rr = v && p ? runRange(run, v.id, p.key) : null;
   const to = rr && rr.to != null && rr.to > 0 ? rr.to : null;
   const from = sel ? (to == null || sel.from < to - 1 ? sel.from : Math.min(rr!.from, to - 1)) : 0;
+  // ⏱ timing a chapter yourself: the chapters of the same subject you move on to count too
+  useEffect(() => {
+    if (!v || !p || !run?.free || run.self || run.units?.some((u) => u.vid === v.id && String(u.key) === p.key)) return;
+    if (ownerKey(ownerOf(store, v)) === run.s) update((s) => void followFree(s, v.id, p.key), { delay: 5000 });
+  }, [v?.id, p?.key, run?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // how far you got: kept every 5 seconds of video, saved a little later
   const lastKept = useRef(-1);
   useEffect(() => {
     lastKept.current = -1;
   }, [sel?.vid, sel?.idx, sel?.nonce]);
-  const onPos = (t: number) => {
+  const onPos = (t: number, start: number) => {
     if (!v || !p) return;
     const secs = t - p.start;
     if (Math.abs(secs - lastKept.current) < 5) return;
     lastKept.current = secs;
-    update((s) => void watched(s, v, p, secs, today(s)), { delay: 15000 });
+    update((s) => void watched(s, v, p, secs, today(s), start - p.start), { delay: 15000 });
   };
   /** the video really played for secs seconds: that is the study time it counts (not its length, not how far you jumped) */
   const onPlayed = (secs: number) => {
@@ -124,19 +133,50 @@ function Watch() {
       if (vv) played(s, vv, secs, today(s));
     }, { delay: 15000 });
   };
-  /** the chapter played to its end: it's done, and the next one starts by itself (if you want that). The end of a
-   *  session's stretch only counts as watched: you finish the session on its bar. */
-  const onEnd = () => {
+  /** The chapter (or a session's stretch of it) played to its end. It counts as watched only as far as you really
+   *  watched it: a chapter is done when you watched it to its end, not when you jumped there. Then the next one starts
+   *  by itself (if you want that): in a session only its own parts, and not for someone who went away a while ago. */
+  const onEnd = ({ from: start, at, idle }: { from: number; at: number; idle: number }) => {
     if (!v || !p) return;
-    if (to != null) {
-      update((s) => void watched(s, v, p, to, today(s)), { toast: '✅ Part finished. Press ✓ Done on the session bar when you are done studying' });
+    const len = partLen(v, p);
+    const end = to ?? (len || Math.max(0, at - p.start)); // where what played ends, in the chapter
+    const got = { reach: 0, done: false, was: !!v.done[p.key] };
+    update((s) => {
+      watched(s, v, p, end, today(s), start - p.start);
+      got.reach = reachOf(v, p);
+      if ((to == null || to >= len - 5) && got.reach >= (len || end) - 5 && !v.done[p.key])
+        setDone(s, v, p, true, today(s), (x, y) => brainOf(s).difficulty(s, x, y));
+      got.done = !!v.done[p.key];
+    });
+    const all = got.done || got.reach >= end - 5;
+    if (!all)
+      toast(`⏭ You skipped ahead, so only what you watched counts (up to ${fmt(got.reach)}).` +
+        (to == null ? ' Tick Mark done if you already know this chapter' : ' Play on from there to finish this part'));
+    else if (to != null && !got.done) toast('✅ Part watched. Press ✓ Done on the session bar when you are done studying');
+    else toast(`✓ ${partName(v, p)}`);
+    if (!autoNext(store)) return;
+    const away = idle >= AWAY;
+    if (run && run.units?.length && pageFor(store, run) === 'watch' && !run.free) {
+      // a lecture session: only its own parts play on, and its timer stops on ✓ Done (a chapter you time yourself goes
+      // on to the next chapter like without a timer, and takes it in)
+      const u = run.units.find((x) => !unitDone(store, x as PUnit) && !(x.vid === v.id && String(x.key) === p.key));
+      const vv = u ? findVideo(store, u.vid) : null, pp = u && vv ? findPart(store, vv, u.key) : null;
+      if (vv && pp) go(vv.id, pp.idx, !away);
+      else if (all) toast('🎉 That was all the video of this session. Press ✓ Done on the session bar when you are done studying');
       return;
     }
+    if (!next) return;
+    goTo(next, !away);
+    if (away) toast('⏸ The next chapter is ready. Press ▶ when you are back');
+  };
+  /** YouTube told the video's length: kept when it wasn't known (the coach then plans with the real length) */
+  const onDuration = (secs: number) => {
+    if (!v || v.duration) return;
+    const id = v.id;
     update((s) => {
-      watched(s, v, p, partLen(v, p), today(s));
-      if (!v.done[p.key]) setDone(s, v, p, true, today(s), (x, y) => brainOf(s).difficulty(s, x, y));
-    }, { toast: `✓ ${partName(v, p)}` });
-    if (autoNext(store) && next) goTo(next, true);
+      const vv = s.videos.find((x) => x.id === id);
+      if (vv && !vv.duration) vv.duration = Math.round(secs);
+    }, { delay: 5000 });
   };
   /** ❓ Confused here: mark this moment, to come back to it. */
   const confused = (t: number) => {
@@ -214,7 +254,8 @@ function Watch() {
             </div>
           </div>
           <Player ytId={v.ytId} a={to != null ? p.start + from : p.start} b={to != null ? p.start + to : p.end} at={p.start + from} nonce={sel!.nonce} play={sel!.play}
-            onPos={onPos} onEnd={onEnd} onPlayed={onPlayed} onConfused={confused} onNav={(g) => goTo(g === 'next' ? next : prev)} control={control} />
+            onPos={onPos} onEnd={onEnd} onPlayed={onPlayed} onDuration={onDuration} onConfused={confused} onNav={(g) => goTo(g === 'next' ? next : prev)}
+            control={control} />
 
           <div className="card winfo">
             <div className="row">

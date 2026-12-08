@@ -7,10 +7,16 @@ function fakeSupabase() {
   const db = { data: {} as unknown, version: 0, exists: false };
   const sb = {
     db,
+    delays: [] as number[], // a slow answer (ms) for the next reads: it holds the row as it was when asked
     from: () => ({
       select: () => ({
         eq: () => ({
-          maybeSingle: async () => ({ data: db.exists ? { data: JSON.parse(JSON.stringify(db.data)), version: db.version } : null, error: null }),
+          maybeSingle: async () => {
+            const row = db.exists ? { data: JSON.parse(JSON.stringify(db.data)), version: db.version } : null;
+            const wait = sb.delays.shift();
+            if (wait) await new Promise((r) => setTimeout(r, wait));
+            return { data: row, error: null };
+          },
         }),
       }),
     }),
@@ -52,6 +58,20 @@ describe('saving to your account', () => {
     expect(now.courses.map((c) => c.id).sort()).toEqual(['PLlaptop', 'PLphone']);
     expect(now.stats['2026-12-06'].s).toBe(900);
     expect(sb.db.version).toBe(2);
+  });
+
+  it('bringing changes in while a save is under way waits for it (nothing is undone, even for a moment)', async () => {
+    const sb = fakeSupabase();
+    const phone = new CloudPlace(sb as never, 'u1'), laptop = new CloudPlace(sb as never, 'u1');
+    const p: Store = await phone.load(), l: Store = await laptop.load();
+    p.stats['2026-12-06'] = { s: 600, c: 1 };
+    await phone.save(p);
+    l.stats['2026-12-06'] = { s: 300, c: 0 };
+    sb.delays = [20]; // the coming-back-to-the-tab read is slow (it asks first), the save's own one quick
+    await Promise.all([laptop.save(l), laptop.pull(l)]);
+    expect((sb.db.data as Store).stats['2026-12-06'].s).toBe(900);
+    expect(l.stats['2026-12-06'].s).toBe(900);
+    expect(await laptop.newer()).toBe(false);
   });
 
   it('a brand-new account loads as an empty store', async () => {

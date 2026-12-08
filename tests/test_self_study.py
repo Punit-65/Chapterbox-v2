@@ -312,11 +312,15 @@ def test_planned_self_study_practice_and_material_sessions(app):
     assert S.page_for(blk) == 'self'
     assert all(S.page_for(x) == ('self' if (x.get('prac') or x.get('rev') or x['s'] == M.owner_key(o)) else 'watch') for x in t['sessions'] if not x.get('self'))
     S.start_session(blk['id'])
-    later(when, 45)
+    later(when, 10)
+    S.finish_session(kind='revise', partial=True)                        # stopped early: it stays on today's plan
+    assert not C.session_done(s, blk, s['py']['today'])
+    S.start_session(blk['id'])
+    later(when, 55)
     S.finish_session(kind='revise')
     assert C.session_done(s, blk, s['py']['today'])
     k = M.study_clock(s, S.clock())[0]
-    assert s['stats'][k]['sk'] == {'revise': 2700}
+    assert s['stats'][k]['sk'] == {'revise': 3300}
 
 
 def test_ticking_a_topic_adds_no_study_time(app):
