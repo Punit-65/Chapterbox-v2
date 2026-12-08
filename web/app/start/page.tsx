@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { FriendsStep } from '@/components/Invite';
+import { ReminderOffer } from '@/components/Reminder';
 import { ExamButtons, StarterPicker } from '@/components/Starters';
 import { useStore } from '@/components/StoreProvider';
 import { courseOf, courseVideos, findVideo, fmtDur, today, type Course, type Video } from '@/lib/model';
@@ -163,6 +164,7 @@ function FirstChapter({ lists, onGo }: { lists: List[]; onGo: (to?: string) => v
         <button className="primary" onClick={() => onGo(watch(vids[0]?.id || ''))} disabled={!vids.length}>▶ Start: {vids[0]?.title.slice(0, 60) || 'first lecture'}</button>
         <button className="link" onClick={() => onGo('/')}>Go to Home instead</button>
       </div>
+      <ReminderOffer where="start" />
     </>
   );
 }

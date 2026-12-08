@@ -60,7 +60,7 @@ const fakeYouTube = () => {
   } };
 };
 async function newContext(signedIn, viewport = { width: 1280, height: 860 }) {
-  const context = await browser.newContext({ viewport });
+  const context = await browser.newContext({ viewport, serviceWorkers: 'block' }); // (e2e/app.mjs checks the service worker)
   await context.route(SB + '/**', pretendSupabase);
   await context.addInitScript(fakeYouTube);
   if (signedIn) await signIn(context);

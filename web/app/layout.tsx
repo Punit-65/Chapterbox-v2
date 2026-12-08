@@ -31,6 +31,8 @@ export const metadata: Metadata = {
     images: ['/og.png'],
   },
   manifest: '/manifest.webmanifest',
+  // 📲 added to an iPhone's Home Screen: opens full screen, under its own name (and can get 🔔 reminders)
+  appleWebApp: { capable: true, title: 'ChapterBox', statusBarStyle: 'black' },
 };
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#0f1115' };
 

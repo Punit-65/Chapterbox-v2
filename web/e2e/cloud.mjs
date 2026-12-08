@@ -28,7 +28,7 @@ const until = async (fn, what, ms = 8000) => {
 
 // ---------------- the check ----------------
 const browser = await chromium.launch();
-const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, serviceWorkers: 'block' }); // (e2e/app.mjs checks the service worker)
 await context.route(SB + '/**', pretendSupabase);
 // signed in already (as after "Continue with Google"): the session supabase-js keeps, put there once per tab
 await context.addInitScript(([k, v]) => {

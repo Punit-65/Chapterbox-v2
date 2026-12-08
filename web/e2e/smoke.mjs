@@ -16,7 +16,7 @@ mkdirSync(shots, { recursive: true });
 const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok -', m); };
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, serviceWorkers: 'block' }); // (e2e/app.mjs checks the service worker)
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 
@@ -497,7 +497,7 @@ ok(await page.locator('.moresheet').count() === 0 && (await page.locator('.tabba
 ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the menu fits on a phone');
 
 // 🧭 the coach, on a set clock (Monday 7 December 2026, 6:30 in the morning in India), with the backup's coach settings
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true, serviceWorkers: 'block' }); // (e2e/app.mjs checks the service worker)
 const cp = await ctx.newPage();
 cp.on('pageerror', (e) => errors.push(String(e)));
 await cp.addInitScript(fakeYouTube);

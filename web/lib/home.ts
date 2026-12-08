@@ -31,6 +31,21 @@ export function short(sec: number): string {
 
 export { dayDiff, fmtDay };
 export const isDay = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
+
+/** 🔥 Your longest streak ever: days in a row with at least a minute of study, days off not breaking it (like streak()). */
+export function bestStreak(s: Store): number {
+  const off = s.settings?.offDays || {};
+  const days = Object.keys(s.stats || {}).filter((d) => isDay(d) && studied(s.stats[d]) >= 60).sort();
+  let best = 0, run = 0, prev = '';
+  for (const d of days) {
+    let x = prev ? addDays(prev, 1) : d;
+    for (let i = 0; x < d && off[x] && i < 400; i++) x = addDays(x, 1);
+    run = prev && x === d ? run + 1 : 1;
+    best = Math.max(best, run);
+    prev = d;
+  }
+  return best;
+}
 /** A real date written as 2026-12-06. */
 export function validDay(x: unknown): x is string {
   if (!isDay(x)) return false;

@@ -11,7 +11,10 @@ export const session = {
   access_token: `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: ME, exp: EXP, aud: 'authenticated', role: 'authenticated', email: user.email })}.dGVzdA`,
   token_type: 'bearer', expires_in: 3600, expires_at: EXP, refresh_token: 'refresh-test', user,
 };
-export const db = { stores: [], profiles: [], daily: [], groups: [], members: [], starters: [] };
+export const db = { stores: [], profiles: [], daily: [], groups: [], members: [], starters: [], reminders: [], push_subs: [] };
+// 🔔 the site's public push key (supabase/reminders.sql): null until the reminders function first runs
+export const push = { key: null, calls: [] };
+const PUSH_KEY = 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM';
 export const writes = []; // every change: [method, table]
 const KEY = { profiles: ['id'], daily: ['user_id', 'day'], stores: ['user_id'] };
 const myGroups = () => db.members.filter((m) => m.user_id === ME).map((m) => m.group_id);
@@ -46,6 +49,35 @@ function filters(params) {
 const pick = (r, sel) => (!sel || sel === '*' ? { ...r } : Object.fromEntries(sel.split(',').map((c) => [c.trim(), r[c.trim()]])));
 
 export const rpc = {
+  // 🔔 supabase/reminders.sql
+  push_key() {
+    return { status: 200, body: push.key };
+  },
+  save_push_sub({ p_endpoint, p_p256dh, p_auth }) {
+    push.calls.push(['save_push_sub', p_endpoint]);
+    if (!/^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]+\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)\//.test(p_endpoint || ''))
+      return err(400, 'P0001', 'This browser\'s push service isn\'t supported');
+    if (!/^[A-Za-z0-9_-]{86,88}=*$/.test(p_p256dh || '') || !/^[A-Za-z0-9_-]{21,24}=*$/.test(p_auth || '')) return err(400, 'P0001', 'Bad push keys');
+    const have = db.push_subs.find((x) => x.endpoint === p_endpoint);
+    if (have) Object.assign(have, { user_id: ME, p256dh: p_p256dh, auth: p_auth, active: true });
+    else db.push_subs.push({ endpoint: p_endpoint, user_id: ME, p256dh: p_p256dh, auth: p_auth, active: true });
+    return { status: 200, body: null };
+  },
+  drop_push_sub({ p_endpoint }) {
+    push.calls.push(['drop_push_sub', p_endpoint]);
+    for (const x of db.push_subs) if (x.endpoint === p_endpoint && x.user_id === ME) x.active = false;
+    return { status: 200, body: null };
+  },
+  set_reminder(a) {
+    push.calls.push(['set_reminder', a]);
+    if (!(a.p_at >= 0 && a.p_at <= 1439)) return err(400, 'P0001', 'Pick a time');
+    if (!a.p_tz) return err(400, 'P0001', 'Unknown time zone');
+    const row = { user_id: ME, enabled: a.p_enabled ?? true, at_min: a.p_at, tz: a.p_tz, day: a.p_day, today: a.p_today, goal: a.p_goal, streak: a.p_streak, since: a.p_since };
+    const have = db.reminders.find((x) => x.user_id === ME);
+    if (have) Object.assign(have, row);
+    else db.reminders.push(row);
+    return { status: 200, body: null };
+  },
   group_preview({ p_code }) { // supabase/setup.sql: what an invite link shows (signed out too)
     const g = db.groups.find((x) => x.code === String(p_code).trim().toUpperCase());
     if (!g) return { status: 200, body: null };
@@ -168,10 +200,14 @@ export async function pretendSupabase(route) {
   if (p === '/auth/v1/token') return send({ status: 200, body: session });
   if (p === '/auth/v1/logout') return route.fulfill({ status: 204, headers: cors });
   if (p.startsWith('/storage/v1/')) return pretendStorage(route, req, url, method, send);
+  if (p === '/functions/v1/reminders' && method === 'GET') { // its first run makes the key pair
+    push.key ??= PUSH_KEY;
+    return send({ status: 200, body: { key: push.key } });
+  }
   if (!p.startsWith('/rest/v1/')) return send(err(404, 'PGRST000', 'not here'));
   const body = req.postData() ? JSON.parse(req.postData()) : undefined;
   const name = p.slice('/rest/v1/'.length);
-  const open = name === 'rpc/group_preview' || (name === 'starters' && method === 'GET'); // granted to anon too
+  const open = name === 'rpc/group_preview' || name === 'rpc/push_key' || (name === 'starters' && method === 'GET'); // granted to anon too
   if (h.authorization !== `Bearer ${session.access_token}` && !open) return send(err(401, 'PGRST301', 'JWT expired'));
   if (name.startsWith('rpc/')) {
     const fn = rpc[name.slice(4)];
