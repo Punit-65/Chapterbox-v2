@@ -83,7 +83,7 @@ await page.getByRole('button', { name: 'Make it' }).click();
 await page.getByText('1 member · 0 studying now').waitFor();
 const g = db.groups[0];
 ok(g?.name === 'Night owls' && g.owner === ME, 'group made');
-ok((await page.locator('.tile.me').innerText()).includes('Punit (you)'), 'you are on its board');
+ok((await page.locator('.mate.me').innerText()).includes('Punit (you)'), 'you are on its board');
 
 // ---- a friend joins: she studied more today and is studying right now ----
 const k = dayIn('Asia/Kolkata');
@@ -94,7 +94,7 @@ for (let i = 1; i <= 10; i++) db.daily.push({ user_id: ASHA, day: addDays(k, -i)
 db.daily.push({ user_id: ASHA, day: k, secs: 5400 });
 await page.getByTitle('Refresh now').click();
 await page.getByText('2 members · 1 studying now').waitFor();
-const top = page.locator('.tile').first();
+const top = page.locator('.mate').first();
 const t1 = await top.innerText();
 ok(t1.includes('🥇') && t1.includes('Asha') && t1.includes('studying now') && t1.includes('Boards in 40 days'), 'Asha is first, studying now, with her status');
 ok(/1:40:\d\d/.test(t1) && t1.includes('of 2h 0m'), 'her time today counts the timer she is running (1:30 + 10 min), against her 2 h goal');
@@ -156,7 +156,7 @@ await page.goto(BASE + '/study');
 await page.getByRole('button', { name: '▶ Start' }).click();
 await until(() => me()?.since, 'starting a timer goes up at once');
 await page.goto(BASE + '/friends');
-await page.locator('.tile.me', { hasText: 'studying now' }).waitFor();
+await page.locator('.mate.me', { hasText: 'studying now' }).waitFor();
 ok(await page.locator('.card.you i.live.on').count() === 1, 'you show as studying now');
 await page.getByRole('button', { name: '✕ Cancel' }).click();
 await page.getByRole('button', { name: 'Yes', exact: true }).click();

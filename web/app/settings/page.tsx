@@ -29,6 +29,7 @@ export default function Settings() {
     a.href = URL.createObjectURL(new Blob([JSON.stringify(c.data)], { type: 'application/json' }));
     a.download = `chapterbox-browser-copy-${new Date(c.at).toISOString().slice(0, 10)}.json`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
   return (

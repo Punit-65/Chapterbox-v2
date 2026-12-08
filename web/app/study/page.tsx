@@ -14,7 +14,7 @@ import { allCards, cardsCsv, cardsFor, dueCards, type Card } from '@/lib/cards';
 import { filesOf, size } from '@/lib/files';
 import {
   addDays, courseVideos, dueReviews, fmtDur, isSelf, ownerKey, ownerOf, partLen, parts, progress, reachOf, reviewed, setDone,
-  today, type Course, type Store, type Video,
+  today, tzOf, type Course, type Store, type Video,
 } from '@/lib/model';
 import {
   deleteLog, KINDS, logSelf, MATERIAL_TYPES, materials, newMaterial, nextTopic, parseTopics, running, selfLog, startSelf,
@@ -429,7 +429,10 @@ function TopicRowView({ c, v, busy }: { c: Course; v: Video; busy: boolean }) {
     <div className="topic">
       <div className="row">
         <button className={`tick${done ? ' on' : ''}`} aria-label={done ? 'Not done after all' : 'Mark done'}
-          onClick={() => update((s) => setDone(s, v, p, !done, today(s), (x, y) => brainOf(s).difficulty(s, x, y)), { toast: done ? 'Unticked' : `✓ ${v.title}. Only timed or logged time counts as study` })}>
+          onClick={() => update((s) => {
+            const vv = s.videos.find((x) => x.id === v.id); // the store's copy now, found again by its id
+            if (vv) setDone(s, vv, p, !done, today(s), (x, y) => brainOf(s).difficulty(s, x, y));
+          }, { toast: done ? 'Unticked' : `✓ ${v.title}. Only timed or logged time counts as study` })}>
           {done ? '✓' : ''}
         </button>
         <div className="grow">
@@ -450,9 +453,12 @@ function TopicRowView({ c, v, busy }: { c: Course; v: Video; busy: boolean }) {
             onChange={(e) => {
               const t = e.target.value;
               setText(t);
-              update(() => {
-                if (t.trim()) v.notes['0'] = t;
-                else delete v.notes['0'];
+              update((s) => {
+                const vv = s.videos.find((x) => x.id === v.id);
+                if (!vv) return;
+                vv.notes ||= {};
+                if (t.trim()) vv.notes['0'] = t;
+                else delete vv.notes['0'];
               }, { delay: 1500 });
             }} />
           <div className="small" style={{ margin: '.6rem 0 .2rem' }}><b>🃏 Flashcards</b></div>
@@ -568,6 +574,7 @@ function CardsTab({ onReview }: { onReview: Review }) {
     a.href = URL.createObjectURL(new Blob([cardsCsv(store)], { type: 'text/csv' }));
     a.download = 'chapterbox-flashcards.csv';
     a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000); // not at once: Safari may not have started the download yet
   };
   return (
     <div className="card">
@@ -613,7 +620,7 @@ function LogTab() {
   for (let i = 0; i < 7; i++) for (const [kk, secs] of Object.entries<number>(store.stats[addDays(k, -i)]?.sk || {})) kinds[kk] = (kinds[kk] || 0) + (+secs || 0);
   const week = Object.entries(kinds).filter(([, secs]) => secs >= 60).sort((a, b) => b[1] - a[1]);
   const [sure, setSure] = useState('');
-  const tz = store.py?.tz || 'Asia/Kolkata';
+  const tz = tzOf(store); // checked: a bad time zone from an old backup would crash the tab
   return (
     <div className="card">
       <div className="bh"><span>Last 14 days</span></div>

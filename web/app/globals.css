@@ -367,8 +367,8 @@ input[type=search] { font: inherit; color: var(--text); background: var(--panel2
 i.live { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: #4a5160; margin: 0 .45rem .08rem 0; vertical-align: middle; }
 i.live.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
 .board { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .7rem; margin: .4rem 0; }
-.board .tile { margin: 0; }
-.board .tile.me { border-color: #3a5a8a; }
+.board .mate { margin: 0; } /* not .tile: that's the 📊 chart tiles, with less padding than a card */
+.board .mate.me { border-color: #3a5a8a; }
 .big-clock { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; margin: .2rem 0; }
 .code { font: 600 1.2rem ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: .35rem .7rem; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
@@ -393,7 +393,7 @@ button.icon { border-radius: 999px; padding: .2rem .7rem; font-size: .9rem; }
 .ddrow b { color: var(--accent); min-width: 56px; font-variant-numeric: tabular-nums; }
 .ddf form { margin-top: .4rem; }
 .ddf input[type=date] { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: .4rem .5rem; color-scheme: dark; }
-button.x { background: none; border: 0; color: var(--muted); padding: .2rem .45rem; }
+button.x { background: none; border: 0; color: var(--muted); padding: .3rem .5rem; } /* ✕ / 🗑 / ↻ small buttons, everywhere */
 button.x:hover { color: #ff8a80; }
 .todaybox .bar { margin: .5rem 0 .25rem; height: 8px; border-radius: 4px; }
 .todaybox .bar > i { background: var(--accent); }
@@ -472,7 +472,6 @@ button.x:hover { color: #ff8a80; }
 .eachday { display: grid; grid-template-columns: auto 1fr 1fr; gap: .2rem .8rem; align-items: center; }
 .card.inner { background: var(--panel2); margin: .6rem 0; }
 .card.inner input[type=text], .card.inner select { background: var(--bg); }
-button.x { padding: .3rem .5rem; }
 details.more { margin-top: .8rem; }
 details.more[open] summary { margin-bottom: .4rem; }
 .setup .tabs { margin-bottom: .2rem; }

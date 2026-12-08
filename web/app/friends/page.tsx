@@ -197,12 +197,13 @@ function GroupView({ fr, g, uid, onChanged }: { fr: Friends; g: Group; uid: stri
     const t = setInterval(() => document.visibilityState === 'visible' && void read(), FRESH);
     return () => clearInterval(t);
   }, [read]);
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000); // the clocks of people studying now keep ticking
-    return () => clearInterval(t);
-  }, []);
   const rows = data ? ranking(data.people, data.days, period, now, uid) : [];
   const on = rows.filter((r) => r.studying).length;
+  useEffect(() => {
+    // the clocks of people studying now keep ticking every second; with nobody studying, once a minute is enough
+    const t = setInterval(() => setNow(Date.now()), on ? 1000 : 60_000);
+    return () => clearInterval(t);
+  }, [on > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       <div className="row" style={{ marginTop: '.4rem' }}>
@@ -221,7 +222,7 @@ function GroupView({ fr, g, uid, onChanged }: { fr: Friends; g: Group; uid: stri
       )}
       <div className="board">
         {rows.map((r, i) => (
-          <div className={`card tile${r.me ? ' me' : ''}`} key={r.id}>
+          <div className={`card mate${r.me ? ' me' : ''}`} key={r.id}>
             <div>{['🥇', '🥈', '🥉'][i] ?? `${i + 1}.`} <i className={`live${r.studying ? ' on' : ''}`} /><b>{r.name}</b>{r.me ? ' (you)' : ''}</div>
             <div className="big-clock">{clock(r.total)}</div>
             {period === 'today' && r.goal > 0 && (

@@ -29,14 +29,24 @@ export default function Callback() {
       }
       location.replace(to);
     };
-    let tries = 0;
-    const check = async () => {
-      const { data } = await sb.auth.getSession();
-      if (data.session) back();
-      else if (++tries < 20) setTimeout(check, 250);
-      else setErr('Signing in did not finish. Go back and try again.');
+    // as soon as the session is there (on a slow phone network swapping the code for it can take a while), with a
+    // look now in case it already is, and a message only if nothing came in 20 seconds
+    let gone = false;
+    const done = () => {
+      if (gone) return;
+      gone = true;
+      back();
     };
-    void check();
+    const { data: sub } = sb.auth.onAuthStateChange((_e, s) => void (s && done()));
+    void sb.auth.getSession().then(({ data }) => void (data.session && done()), () => {});
+    const late = setTimeout(() => {
+      if (!gone) setErr('Signing in did not finish. Go back and try again.');
+    }, 20_000);
+    return () => {
+      gone = true;
+      clearTimeout(late);
+      sub.subscription.unsubscribe();
+    };
   }, []);
   return (
     <main className="splash">
