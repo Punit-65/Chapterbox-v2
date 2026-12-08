@@ -3,6 +3,7 @@
 // this month), who is studying right now, goals and streaks. The same groups as the Streamlit app's 👥 Friends.
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { sharerFor } from '@/components/FriendsSync';
+import { InviteButtons } from '@/components/Invite';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
 import { addDays, fmtDur, studied, today } from '@/lib/model';
@@ -212,6 +213,12 @@ function GroupView({ fr, g, uid, onChanged }: { fr: Friends; g: Group; uid: stri
       </div>
       {err && <p className="error">Couldn&apos;t read the group: {err}</p>}
       {data && <p className="muted small">{rows.length} member{rows.length !== 1 ? 's' : ''} · {on} studying now</p>}
+      {data && rows.length <= 1 && (
+        <div className="card">
+          <p style={{ marginTop: 0 }}>Just you so far. Send your friends the link: they join with one tap, then you see each other’s study time here.</p>
+          <InviteButtons g={g} from={data.people.find((p) => p.id === uid)?.name} />
+        </div>
+      )}
       <div className="board">
         {rows.map((r, i) => (
           <div className={`card tile${r.me ? ' me' : ''}`} key={r.id}>
@@ -258,9 +265,11 @@ function GroupBox({ fr, g, uid, people, onChanged }: { fr: Friends; g: Group; ui
   const others = people.filter((p) => p.id !== uid);
   return (
     <details className="card">
-      <summary>{g.name}: invite code, {mine ? 'settings' : 'leave'}</summary>
+      <summary>{g.name}: invite friends, {mine ? 'settings' : 'leave'}</summary>
       {g.about && <p className="pre">{g.about}</p>}
-      <p className="small"><b>Invite code</b> · friends join with it (Friends → Make a group or join one)</p>
+      <p className="small"><b>Invite friends</b> · the link joins this group with one tap</p>
+      <InviteButtons g={g} from={people.find((p) => p.id === uid)?.name} />
+      <p className="small"><b>Invite code</b> · or friends type it in Friends → Make a group or join one</p>
       <div className="row">
         <code className="code">{g.code}</code>
         <button onClick={() => navigator.clipboard?.writeText(g.code).then(() => toast('📋 Code copied'), () => toast('Select the code and copy it'))}>Copy</button>
@@ -343,7 +352,7 @@ function NewOrJoin({ fr, open, onDone }: { fr: Friends; open: boolean; onDone: (
         <form onSubmit={(e) => {
           e.preventDefault();
           if (!name.trim()) return setErr('Give it a name');
-          void act(() => fr.createGroup(name.trim().slice(0, 40), about.trim().slice(0, 200)), '👥 Group made. Send its invite code to your friends', () => {
+          void act(() => fr.createGroup(name.trim().slice(0, 40), about.trim().slice(0, 200)), '👥 Group made. Send your friends its link', () => {
             setName('');
             setAbout('');
           });

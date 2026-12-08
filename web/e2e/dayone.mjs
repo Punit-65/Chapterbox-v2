@@ -1,0 +1,211 @@
+// The first day of someone new, checked in a browser against the pretend Supabase (e2e/fakesb.mjs):
+//  A. Riya's WhatsApp invite: the landing page says whose group it is; after sign-in one tap joins it; then JEE, the
+//     suggested lectures added with one tap (from the kept copies, no YouTube), and the first chapter plays.
+//     Home shows what friends did today, with a 👋 nudge; Friends has the WhatsApp invite; Courses adds more starters.
+//  B. No invite: NEET, then "Make my group and invite friends" gives a WhatsApp link.
+// Run like e2e/cloud.mjs (a build with the pretend project's settings, served on :3100), then: node e2e/dayone.mjs
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { ASHA, db, ME, pretendSupabase, SB, session, writes } from './fakesb.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const BASE = process.env.BASE || 'http://localhost:3100';
+const shots = path.resolve(import.meta.dirname, 'shots');
+mkdirSync(shots, { recursive: true });
+const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok -', m); };
+const until = async (fn, what, ms = 8000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (await fn()) return ok(true, what);
+  throw new Error('FAILED (waited ' + ms / 1000 + ' s): ' + what);
+};
+const dayIn = (tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+
+// ---- the kept copies of the starter playlists (made up: 3 lectures each, the second without chapters) ----
+const JEE = ['PLxyGaR3hEy3gYPGsrnKx-XAi3yV6rocEx', 'PLxyGaR3hEy3hVmPjmool3j3U78cTYxYq-', 'PLxyGaR3hEy3jWivnsFTb5uvzpHZK3qvDj', 'PLxyGaR3hEy3hUTwPWVhqBOR0l_1o3vyCs', 'PLxyGaR3hEy3hJnlzYRfM6-sFuIEj0WRoC'];
+const NEET = ['PLru9htpOg_gdu2KTm-9x3I0POx4gcR8GF', 'PLru9htpOg_gfntexp5UewLaoKphx6H8ix', 'PLru9htpOg_gdafDcr6je8zPI62LosWk_Y', 'PLsgHooHkqhhOpw_jgw7uGzmrWiGT2axH3'];
+[...JEE, ...NEET].forEach((id, n) => {
+  const y = (i) => (`v${n}x${i}`.padEnd(11, 'q')).slice(0, 11);
+  db.starters.push({ id, data: { p: { id, t: `YouTube's long title ${n}` }, at: '2026-12-08T16:00:00Z', v: [
+    { y: y(0), t: `Topic ${n}.1 in One Shot`, d: 9000, c: [[0, 'Introduction'], [600, 'Basics'], [4000, 'PYQs']] },
+    { y: y(1), t: `Topic ${n}.2 in One Shot`, d: 7200, c: [] },
+    { y: y(2), t: `Topic ${n}.3 in One Shot`, d: 5400, c: [[0, 'Start'], [2700, 'Questions']] },
+  ] } });
+});
+
+// ---- Riya's group, and her friend Kabir who hasn't studied today ----
+const RIYA = ASHA, KABIR = '33333333-3333-4333-8333-333333333333';
+const k = dayIn('Asia/Kolkata');
+db.profiles.push(
+  { id: RIYA, name: 'Riya Sharma', status: '', tz: 'Asia/Kolkata', day: k, today: 7800, goal: 7200, streak: 9, since: null, updated_at: new Date().toISOString() },
+  { id: KABIR, name: 'Kabir', status: '', tz: 'Asia/Kolkata', day: k, today: 0, goal: 3600, streak: 4, since: null, updated_at: new Date().toISOString() },
+);
+db.groups.push({ id: 'g-riya', name: 'Night owls', about: 'JEE 2027, every night', code: 'RIYA2027', owner: RIYA, goal: 0, created_at: new Date().toISOString() });
+db.members.push({ group_id: 'g-riya', user_id: RIYA, joined_at: new Date().toISOString() }, { group_id: 'g-riya', user_id: KABIR, joined_at: new Date().toISOString() });
+
+const browser = await chromium.launch();
+const errors = [];
+const fakeYouTube = () => {
+  window.YT = { Player: class {
+    constructor(el, o) {
+      this.o = o; this.vid = o.videoId; this.t = o.playerVars.start || 0; this.state = o.playerVars.autoplay ? 1 : 5;
+      const f = document.createElement('iframe'); el.replaceWith(f);
+      this.iv = setInterval(() => { if (this.state === 1) this.t += 1; }, 100);
+      setTimeout(() => o.events?.onReady?.({ target: this }), 50);
+    }
+    getPlayerState() { return this.state; } getCurrentTime() { return this.t; } getDuration() { return 9000; }
+    getVideoUrl() { return 'https://www.youtube.com/watch?v=' + this.vid; } getVideoData() { return { video_id: this.vid }; }
+    loadVideoById(x) { this.vid = x.videoId; this.t = x.startSeconds || 0; this.state = 1; } cueVideoById(x) { this.vid = x.videoId; this.state = 5; }
+    pauseVideo() { this.state = 2; } seekTo(t) { this.t = t; } playVideo() { this.state = 1; } setPlaybackRate() {} getPlaybackRate() { return 10; }
+    isMuted() { return false; } mute() {} unMute() {} destroy() { clearInterval(this.iv); }
+  } };
+};
+async function newContext(signedIn, viewport = { width: 1280, height: 860 }) {
+  const context = await browser.newContext({ viewport });
+  await context.route(SB + '/**', pretendSupabase);
+  await context.addInitScript(fakeYouTube);
+  if (signedIn) await signIn(context);
+  return context;
+}
+async function signIn(context) {
+  await context.addInitScript(([key, v]) => {
+    try {
+      if (!sessionStorage.getItem('seeded')) {
+        localStorage.setItem(key, v);
+        sessionStorage.setItem('seeded', '1');
+      }
+    } catch {}
+  }, ['sb-fakeproj-auth-token', JSON.stringify(session)]);
+}
+const youtubeCalls = [];
+async function watchApi(context) {
+  await context.route(BASE + '/api/youtube**', (route) => {
+    const u = new URL(route.request().url());
+    youtubeCalls.push(u.search);
+    if (u.searchParams.get('status')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ key: false }) });
+    return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'YouTube answered 429' }) });
+  });
+}
+
+// ================= A. opened from Riya's WhatsApp invite =================
+let context = await newContext(false, { width: 390, height: 844 });
+await watchApi(context);
+let page = await context.newPage();
+page.on('pageerror', (e) => errors.push(String(e)));
+await page.goto(BASE + '/join?code=riya2027&ref=wa-invite');
+await page.getByText('Riya invited you to study together').waitFor();
+ok((await page.locator('.invitebar').innerText()).includes('in “Night owls” (2 people so far).'), 'signed out: the invite says whose group it is and how many are in it');
+ok(await page.evaluate(() => JSON.parse(localStorage.getItem('chapterbox:ref') || '{}').ref) === 'wa-invite', 'the sign-up is tagged as coming from an invite');
+ok(await page.evaluate(() => JSON.parse(localStorage.getItem('chapterbox:invite') || '{}').code) === 'RIYA2027', 'the invite is remembered through the sign-in');
+await page.screenshot({ path: `${shots}/join-signed-out.png` });
+
+// "Continue with Google" … and back on the invite link, signed in
+await signIn(context);
+await page.goto(BASE + '/join?code=RIYA2027&ref=wa-invite');
+await page.getByRole('button', { name: 'Join “Night owls”' }).waitFor();
+ok((await page.locator('main').innerText()).includes('Riya invited you to “Night owls” · 2 people'), 'signed in: the invite, with your Google name to edit');
+ok((await page.locator('input[type=text]').first().inputValue()) === 'Punit Test', 'your Google name is offered');
+await page.screenshot({ path: `${shots}/join-signed-in.png` });
+await page.getByRole('button', { name: 'Join “Night owls”' }).click();
+await page.getByRole('heading', { name: 'What are you preparing for?' }).waitFor();
+ok(db.members.some((m) => m.group_id === 'g-riya' && m.user_id === ME) && db.profiles.some((p) => p.id === ME && p.name === 'Punit Test'),
+  'one tap: your profile is made and you are in the group; someone new goes on to pick their courses');
+ok(await page.evaluate(() => !localStorage.getItem('chapterbox:invite')), 'the invite is used up');
+
+// ---- the first day: JEE, the suggested lectures, one tap ----
+await page.screenshot({ path: `${shots}/start-exam.png` });
+await page.getByRole('button', { name: /^JEE/ }).click();
+await page.getByRole('heading', { name: 'Your JEE lectures' }).waitFor();
+ok(await page.locator('button.sopt.on').count() === 3, 'each subject has the suggested series picked');
+ok((await page.locator('button.sopt.on').first().innerText()).includes('Manzil 2026'), "Physics: PW's Manzil 2026");
+await page.screenshot({ path: `${shots}/start-pick.png`, fullPage: true });
+ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the picker fits on a phone');
+await page.getByRole('button', { name: 'Add 3 subjects' }).click();
+await page.getByRole('heading', { name: 'Start your first chapter' }).waitFor(); // in Riya's group already: no friends step
+await until(() => (db.stores[0]?.data.courses || []).length === 5, 'Physics, the three chemistry playlists and Maths are added and saved');
+const s1 = db.stores[0].data;
+ok(s1.courses.map((c) => c.title).join() === 'Physics · PW Manzil 2026,Physical Chemistry · PW Manzil 2026,Organic Chemistry · PW Manzil 2026,Inorganic Chemistry · PW Manzil 2026,Maths · PW Manzil 2026',
+  'under their short names');
+ok(s1.courses.every((c) => c.starter === 'jee') && s1.settings.exam === 'jee', 'remembered as JEE');
+const lec = s1.videos.find((v) => v.ytId === 'v0x0qqqqqqq'), split = s1.videos.find((v) => v.ytId === 'v0x1qqqqqqq');
+ok(lec.chapters.map((c) => c.title).join() === 'Introduction,Basics,PYQs', 'with their chapters, from the kept copy');
+ok(split.chapters.map((c) => c.start).join() === '0,1800,3600,5400', 'a lecture without chapters is cut into 30-minute parts');
+ok(!youtubeCalls.some((q) => !q.includes('status')), 'YouTube was never asked');
+await page.screenshot({ path: `${shots}/start-go.png`, fullPage: true });
+await page.getByRole('button', { name: /^▶ Start: Topic 0\.1/ }).click();
+await page.waitForURL(/\/watch\?v=/);
+await page.locator('.cbl-item').first().waitFor();
+ok((await page.locator('.cbl-item').first().innerText()).includes('Introduction'), 'the first chapter opens in the player');
+await until(() => db.stores[0].data.settings.start?.exam === 'jee', 'the first day is marked done (Home won’t send you back)');
+
+// ---- Home: what friends did today, a nudge for Kabir ----
+await page.goto(BASE + '/');
+await page.locator('.feed').waitFor();
+const feedText = await page.locator('.feed').innerText();
+ok(feedText.includes('Riya Sharma studied 2h 10m today · goal reached ✓') && feedText.includes('Kabir hasn’t studied yet today · 🔥 4-day streak on the line'),
+  'Home: what your friends did today');
+const nudge = await page.locator('.feed a.nudge').getAttribute('href');
+ok(nudge.startsWith('https://wa.me/?text=') && decodeURIComponent(nudge).includes('Hey Kabir, study with me on ChapterBox today?'), '👋 a WhatsApp nudge for Kabir');
+ok(await page.locator('.feed a.nudge').count() === 1, 'only for friends who haven’t studied');
+await page.locator('.feed').screenshot({ path: `${shots}/home-feed.png` });
+
+// ---- Friends: the WhatsApp invite with the group's link ----
+await page.goto(BASE + '/friends');
+await page.getByText('3 members').waitFor();
+await page.getByText('Night owls: invite friends, leave').click();
+const wa = decodeURIComponent(await page.locator('details a.btn.wa').getAttribute('href'));
+ok(wa.includes(`${BASE}/join?code=RIYA2027&ref=wa-invite`) && wa.includes('Punit here!'), 'Friends: Invite on WhatsApp sends the join link');
+
+// ---- Courses: more starters, and a starter's link is read from its copy ----
+await page.goto(BASE + '/courses');
+await page.getByText('Popular free courses for JEE and NEET').click();
+ok(await page.locator('.starters button.sopt.on', { hasText: '✓ Added' }).count() === 3, 'Courses: the ones you have say ✓ Added');
+await page.locator('details .tabs').getByRole('button', { name: 'NEET', exact: true }).click();
+await page.locator('button.sopt', { hasText: 'Aagaz 2026' }).nth(0).click(); // Physics: none
+await page.locator('button.sopt', { hasText: 'Aagaz 2026' }).nth(1).click(); // Chemistry: none
+await page.getByRole('button', { name: 'Add Biology' }).click();
+await page.getByText('✓ Added Biology').waitFor();
+await until(() => db.stores[0].data.courses.some((c) => c.title === 'Biology · ALLEN Aagaz 2026'), 'Courses: one more subject, with one tap');
+await page.getByPlaceholder('https://www.youtube.com/playlist?list=…').fill('https://www.youtube.com/playlist?list=PLsgHooHkqhhOpw_jgw7uGzmrWiGT2axH3');
+await page.getByRole('button', { name: 'Add', exact: true }).click();
+await page.getByText('Added “Biology · Unacademy NCERT 360°”: 3 lectures').waitFor();
+ok(!youtubeCalls.some((q) => !q.includes('status')), "pasting a starter playlist's link uses its copy, not YouTube");
+
+// ---- Settings: how the site reads YouTube ----
+await page.goto(BASE + '/settings');
+await page.getByText('Works without setup, from YouTube').waitFor();
+ok((await page.locator('.card', { hasText: 'Adding YouTube links' }).innerText()).includes('YOUTUBE_API_KEY'), 'Settings: what adding the YouTube key would change, and where');
+await context.close();
+
+// ================= B. no invite: NEET, then make your own group =================
+for (const t of ['stores', 'profiles', 'members']) db[t] = db[t].filter((r) => (r.user_id || r.id) !== ME);
+db.groups = db.groups.filter((g) => g.owner !== ME);
+context = await newContext(true, { width: 390, height: 844 });
+await watchApi(context);
+page = await context.newPage();
+page.on('pageerror', (e) => errors.push(String(e)));
+await page.goto(BASE + '/');
+await page.getByRole('heading', { name: 'What are you preparing for?' }).waitFor();
+await page.getByRole('button', { name: /^NEET/ }).click();
+await page.getByRole('button', { name: 'Add 3 subjects' }).click();
+await page.getByRole('heading', { name: 'Study with friends?' }).waitFor();
+await until(() => (db.stores[0]?.data.courses || []).length === 3, 'NEET: Physics, Chemistry and Biology added');
+await page.screenshot({ path: `${shots}/start-friends.png` });
+await page.getByRole('button', { name: 'Make my group and invite friends' }).click();
+await page.getByText('“Punit’s study group” is ready').waitFor();
+const mine = db.groups.find((g) => g.owner === ME);
+ok(mine && db.members.some((m) => m.group_id === mine.id && m.user_id === ME), 'your group is made, with you in it');
+const wa2 = decodeURIComponent(await page.locator('a.btn.wa').getAttribute('href'));
+ok(wa2.includes(`/join?code=${mine.code}&ref=wa-invite`), 'and Invite on WhatsApp sends its link');
+await page.screenshot({ path: `${shots}/start-invite.png` });
+await page.getByRole('button', { name: 'Next' }).click();
+await page.getByRole('heading', { name: 'Start your first chapter' }).waitFor();
+ok(await page.locator('.tabs button').count() === 3, 'the last step: a tab per subject, each with its lectures');
+await page.getByRole('button', { name: 'Go to Home instead' }).click();
+await page.locator('.feed').waitFor();
+ok((await page.locator('.feed').innerText()).includes('Nobody else is in “Punit’s study group” yet'), 'Home: until a friend joins, the invite stays on Home');
+await page.locator('.feed button.x').click();
+await until(() => db.stores[0].data.settings.hideInvite, 'and can be hidden');
+ok(!writes.some(([m, t]) => t === 'starters' && m !== 'GET'), 'nothing ever writes the starter copies');
+ok(!errors.length, 'no errors on the page' + (errors.length ? ': ' + errors.join(' | ') : ''));
+await browser.close();
+console.log('day-one check passed');

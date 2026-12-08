@@ -3,8 +3,10 @@
 // included) against your daily goal, 🎯 D-days, today's tasks (the 🧭 coach's sessions and your own to-dos), your subjects
 // with a ▶ each, the 📆 study calendar, this week, the week in review on Sundays and what the coach has to say.
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CoachBox, Subjects, Tasks } from '@/components/Board';
+import FriendsFeed from '@/components/FriendsFeed';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
 import { WeekReviewSunday } from '@/components/WeekReview';
@@ -12,10 +14,22 @@ import { addDday, calendarData, dayDiff, ddayRows, delDday, dLabel, fmtDay, hms,
 import { addDays, fmtDur, localNow, owners, progress, streak, studied, today, tzOf } from '@/lib/model';
 import { running } from '@/lib/selfstudy';
 import { dailyGoal } from '@/lib/social';
+import { EXAMS } from '@/lib/starters';
+import { cloudOn } from '@/lib/supabase';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** Brand new (signed in, nothing added, never seen the first-day steps or the tour): the first-day page instead. */
+const isNew = (s: ReturnType<typeof useStore>['store']) =>
+  cloudOn() && !s.settings?.start && !s.settings?.tour && !s.courses.length && !s.videos.length && !Object.keys(s.stats || {}).length;
+
 export default function Home() {
   const { store } = useStore();
+  const router = useRouter();
+  const fresh = isNew(store);
+  useEffect(() => {
+    if (fresh) router.replace('/start');
+  }, [fresh, router]);
+  if (fresh) return null; // (not even the tour: the first-day page shows instead)
   const k = today(store);
   const subjects = owners(store).filter((o) => progress(store, o).total > 0);
   const days = Array.from({ length: 7 }, (_, i) => addDays(k, i - 6));
@@ -32,15 +46,25 @@ export default function Home() {
         <div className="card">
           <div className="bh">Subjects</div>
           <p style={{ marginTop: 0 }}>No courses yet.</p>
-          <p className="muted">Add a YouTube playlist or lecture, your own book or topic list, or bring your data from the ChapterBox app with a backup file.</p>
+          {cloudOn() && (
+            <>
+              <p className="muted">Preparing for JEE or NEET? Add free full-syllabus lectures for every subject in one tap, already split into chapters.</p>
+              <div className="row" style={{ marginBottom: '.7rem' }}>
+                {EXAMS.map((e) => <Link key={e.id} className="btn primary" href={`/start?exam=${e.id}`}>{e.name} lectures</Link>)}
+              </div>
+            </>
+          )}
+          <p className="muted">Or add any YouTube playlist or lecture, your own book or topic list, or bring your data from the ChapterBox app with a backup file.</p>
           <div className="row">
-            <Link className="btn primary" href="/courses" data-tour="add-course">Add a course</Link>
+            <Link className={cloudOn() ? 'btn' : 'btn primary'} href="/courses" data-tour="add-course">Add a course</Link>
             <Link className="btn" href="/study?tab=material">Add your own material</Link>
           </div>
         </div>
       ) : (
         <Subjects />
       )}
+
+      <FriendsFeed />
 
       <Calendar />
 

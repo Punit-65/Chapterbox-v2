@@ -14,15 +14,16 @@ The Streamlit app in the folder above keeps working as before. Nothing here chan
 
 | Page | What it does |
 |---|---|
-| 🏠 Home | Like YPT: today's study time ticking (a running timer included) against your daily goal, your streak, 🎯 D-days to count down to (exams, goal dates, and the coach's subject deadlines), today's tasks (the coach's sessions on the clock, the one to do now with ▶ Start, reviews and flashcards that are due, and your own to-dos; ones not done carry over to the next day), every subject with ▶ to start its timer on what comes next (the coach's session for it, the next chapter or the next topic), the 📆 study calendar (a month at a time, ✓ on days you reached your goal), this week's study time, the week review on Sundays and what the coach says |
+| 🚀 First day | Someone new picks JEE, NEET or something else, and the popular free one-shot series for each subject are added with one tap (kept copies of the playlists, already in chapters, so no waiting for YouTube), then joins the group whose invite they opened (or makes one and sends its link on WhatsApp), and the first chapter plays in under a minute. Every step can be skipped; Home sends only brand-new accounts there |
+| 🏠 Home | Like YPT: today's study time ticking (a running timer included) against your daily goal, your streak, 🎯 D-days to count down to (exams, goal dates, and the coach's subject deadlines), today's tasks (the coach's sessions on the clock, the one to do now with ▶ Start, reviews and flashcards that are due, and your own to-dos; ones not done carry over to the next day), every subject with ▶ to start its timer on what comes next (the coach's session for it, the next chapter or the next topic), 👥 what your friends did today ("Riya studied 2h 10m today", with a 👋 WhatsApp nudge for those who haven't started), the 📆 study calendar (a month at a time, ✓ on days you reached your goal), this week's study time, the week review on Sundays and what the coach says |
 | ▶️ Watch | Like the old ChapterBox website: each chapter plays as its own clip (its own 0:00 → end and progress bar, our own controls instead of YouTube's: play, ❓, speed, mute, full screen; keys Space, ← →, Shift+N / Shift+P, F), then the next one by itself. Beside it the lecture's chapters (thumbnail, part number, length, how hard, ✓ done, ☆ revise; All / To do / ⭐ Revise) and, on wide screens, your playlists with their lectures. Under it ⏮ Prev, ↺ Restart, ☆ Revise, Mark done, Next ⏭, 😀😐😵 ratings, ❓ confusing moments (say what it was, jump back to it later, clear it), notes and 🃏 flashcards per chapter, 🧠 *Quiz me on this chapter* (with Claude, step 6), ✂️ split a lecture with no chapters. A coach session plays just its planned part of a chapter, and ⏱ *Time my study of this chapter* teaches the coach your real pace |
 | 📖 Self study | Study without a video: a ⏱ timer (with a 🌱 *Just 5 minutes* start) that keeps running on your other devices, your own books, notes, question banks and topic lists (one topic per line, with times like `45m`, `1:15` or pages `p. 12-40`), 📎 PDFs and pictures kept with each of them (open them from there; big phone photos are made smaller first), adding time you already studied, and a log. It counts towards your study time and streak, and the timer shows on every page, with ⛶ Focus for a full-screen timer that keeps the screen on. The coach's self-study sessions for today, 💡 ideas for your self-study time (confusing moments to clear up, practice, hard chapters, due reviews) and how much self-study time a day the coach should plan |
 | 🧭 Coach | Plans your study to the minute, the same plan as the Streamlit app's coach (checked in tests): five steps to set it up (😴 sleep, 📅 your week, ⏱ study time, 📚 subjects with deadlines and priorities, ✅ check & save), then 📍 today on a clock (how your energy is today, a day off, ↻ re-plan from now, busy times), 📆 the next days and the week as a table (download it as a calendar file or a CSV), 🎯 each subject's deadline with what is left and when it will finish, 🤖 its chance to make it from your real habits, with 🛠 ways to fix one that runs late, and the 🗓 week review |
 | 🤖 Insights | Four small models trained on your own history, the same as the Streamlit app's (checked in tests): ⏱ how long an hour of video really takes you per subject, 🕐 the hours you really study (a week heatmap and your best 2-hour windows), 📈 hundreds of possible futures for each subject's finish date and its chance to make its deadline, 🔴 which coming chapters will be hard for you (from your 😀😐😵 ratings), and 📖 watching vs studying on your own over the last 30 days. Switches for whether the plan uses your learned pace and best times. Every chart can show its numbers as a table |
 | 🃏 Flashcards and 🔁 reviews | Cards under any chapter or topic: write them, or turn `Q: …` / `A: …` lines and `term :: meaning` in your notes into cards in one click. Practise them (keys: Space, then 1 to 4) on the same schedule as the ChapterBox app, so cards move both ways in a backup, and download them for Anki. Chapters you rate 😵 Hard or star come back for quick reviews after 1, 3, 7, 16 and 35 days (switch it off in ⚙️ Settings) |
 | 🔎 Search | One box for your chapter names, your notes and your flashcards (every word has to be there, in any order), with ▶ Open to go straight to the chapter |
-| 👥 Friends | Study groups like YPT: make a group or join one with its invite code, and a live board of everyone's study time (today, this week, this month), who is studying right now, goals and streaks. The same groups as the Streamlit app's 👥 Friends, so friends on either app see each other. Nothing is shared until you press 👥 Start, and then only your name, a status line, your study time per day, your goal, your streak and whether a timer is running |
-| 📚 Courses | Add a playlist or lecture by its link (needs a YouTube API key, step 5), the 📥 Grab chapters bookmark (no key needed), split lectures into parts (with Claude, step 6, the parts get 🏷 topic names from what is said in them), import a backup (adds only, never removes), download a backup |
+| 👥 Friends | Study groups like YPT: make a group and invite friends with its link (on WhatsApp, the share sheet, or copied: `/join?code=…` shows whose group it is and joins with one tap, even through sign-up), or join one with its invite code, and a live board of everyone's study time (today, this week, this month), who is studying right now, goals and streaks. The same groups as the Streamlit app's 👥 Friends, so friends on either app see each other. Nothing is shared until you press 👥 Start, and then only your name, a status line, your study time per day, your goal, your streak and whether a timer is running |
+| 📚 Courses | 🚀 Popular free courses for JEE and NEET (one tap per subject), add a playlist or lecture by its link (works without setup, better with a YouTube API key, step 5), the 📥 Grab chapters bookmark (no key needed), split lectures into parts (with Claude, step 6, the parts get 🏷 topic names from what is said in them), import a backup (adds only, never removes), download a backup |
 | ⚙️ Settings | Your account, where your data is, your time zone, your daily goal, spaced review on or off, 🤖 retrain the models now, 🧠 whether Claude is on for you, a copy of your data kept in the browser as a safety net |
 
 Phases 1 to 3 are done. What's left is in [PLAN.md](PLAN.md).
@@ -50,6 +51,11 @@ people keep with their material. It makes a private storage bucket, `materials`,
 and delete their own files: 25 MB a file, 100 MB an account, and 800 MB for everyone together, so the free plan's 1 GB
 is never passed (change the numbers in the file and run it again for more). Without it the site works, and adding a
 file says it isn't switched on yet.
+
+Then a new query with all of [`supabase/starters.sql`](../supabase/starters.sql) → **Run**, for the 🚀 popular courses
+someone new adds with one tap: a table, `starters`, with each playlist's lectures and chapters, which everyone can read
+and only a write key kept inside the database can change. Fill it as the file says. Without it (or for a playlist it
+doesn't have) the site reads the playlist from YouTube instead, which is slower.
 
 ### 3. Cloudflare Pages
 
@@ -91,7 +97,7 @@ official API, and falls back to the key-less way if the key fails (for example w
 3. In the Pages project: **Settings → Variables and Secrets → Add** → type **Secret**, name `YOUTUBE_API_KEY`, paste the
    key → **Save**. Then redeploy (step 3, last paragraph).
 
-The free quota (10,000 units a day) is about 100 playlists a day. Only people signed in to your site can use it. The
+**⚙️ Settings → Adding YouTube links** shows whether the site has the key. The free quota (10,000 units a day) is about 100 playlists a day. Only people signed in to your site can use it. The
 API gives the chapters written in video descriptions; for YouTube's automatic chapters, use the 📥 bookmark.
 
 ### 6. Optional: Claude, for 🧠 quizzes and 🏷 topic names
@@ -149,6 +155,7 @@ nothing real is touched:
 NEXT_PUBLIC_SUPABASE_URL=https://fakeproj.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_test npm run build
 npx wrangler pages dev out --port 3100 &
 npm run e2e:cloud    # then build again without those two values before npm run e2e
+npm run e2e:dayone   # the same build: someone new from a WhatsApp invite, JEE starters, first chapter, friends on Home
 ```
 
 GitHub runs the first three on every push.

@@ -83,6 +83,8 @@ export async function handleYouTube(request: Request, env: Env, f: Fetch = fetch
   const who = await f(`${sbUrl.replace(/\/+$/, '')}/auth/v1/user`, { headers: { apikey: sbKey, authorization: `Bearer ${token}` } });
   if (!who.ok) return json({ error: 'Sign in first' }, 401);
   const q = new URL(request.url).searchParams;
+  // Settings asks whether the site has its own key (adding one makes playlists reliable): yes or no, never the key
+  if (q.get('status')) return json({ key: !!key });
   // With a key: the official API, all at once. Without one (or when it fails, e.g. the day's quota is used up):
   // YouTube's public web JSON, in small steps the page drives (lib/ytfree.ts).
   if (key && !q.get('v') && !q.get('cont')) {

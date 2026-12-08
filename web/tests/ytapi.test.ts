@@ -95,6 +95,16 @@ describe('the /api/youtube function', () => {
     expect(r.status).toBe(400);
     expect((await r.json()).error).toMatch("doesn't look like");
   });
+  it('tells signed-in people whether the site has its own key (yes or no, never the key)', async () => {
+    const ask = (token?: string) => new Request('https://chapterbox.pages.dev/api/youtube?status=1', { headers: token ? { authorization: `Bearer ${token}` } : {} });
+    const calls: string[] = [];
+    const yes = await handleYouTube(ask('good'), env, fakeFetch(calls));
+    expect(await yes.json()).toEqual({ key: true });
+    const no = await handleYouTube(ask('good'), { ...env, YOUTUBE_API_KEY: '' }, fakeFetch(calls));
+    expect(await no.json()).toEqual({ key: false });
+    expect(calls.filter((c) => c.includes('youtube'))).toEqual([]); // no quota spent on it
+    expect((await handleYouTube(ask(), env, fakeFetch())).status).toBe(401);
+  });
   it('is what Cloudflare calls for GET requests', () => {
     expect(typeof onRequestGet).toBe('function');
   });
