@@ -730,3 +730,19 @@ button.li.golec.first .t::after { content: ' · start here'; color: var(--accent
 .feed .fi i.live { margin: 0 .1rem 0 0; }
 .feed .nudge { padding: .25rem .6rem; font-size: .8rem; border-radius: 999px; white-space: nowrap; }
 .feed .bh .hint { text-decoration: none; }
+
+/* 🔥 the streak on Home, 🔔 reminder and 📲 install offers */
+.todaybox .streakrow { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin: -.1rem 0 .55rem; padding-bottom: .55rem; border-bottom: 1px solid var(--line); }
+.streak { display: inline-flex; align-items: baseline; gap: .3rem; padding: .2rem .7rem; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); white-space: nowrap; }
+.streak b { font-size: 1.35rem; line-height: 1.2; }
+.streak.on { background: color-mix(in srgb, var(--warn) 16%, var(--panel)); border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+.streak.due { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+.streak.due + span { color: #ffb3ad; }
+.todaybox .streakrow a { text-decoration: none; white-space: nowrap; }
+.remindbar { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; padding: .7rem .9rem; }
+.remindbar input[type=time] { width: auto; padding: .25rem .4rem; }
+.remindbar .grow { min-width: 12rem; }
+.li.remindrow { flex-wrap: wrap; }
+.li.remindrow .grow { flex: 1 1 18rem; }
+.remindbar .offer { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .7rem; }
+.remindbar .offer .at { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; }

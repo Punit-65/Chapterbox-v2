@@ -6,11 +6,14 @@ import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { forgetTranscripts } from '@/lib/aiclient';
 import { forgetFiles } from '@/lib/files';
+import '@/lib/install'; // catches the browser's "install this app" offer as early as it comes
+import { registerWorker, unsubscribe } from '@/lib/push';
 import { attachRef, captureRef } from '@/lib/ref';
 import { type Store } from '@/lib/model';
 import { cloudOn, supabase } from '@/lib/supabase';
 import { BrowserPlace, CloudPlace, forgetCopy, type Place } from '@/lib/sync';
 import FriendsSync from './FriendsSync';
+import { ReminderSync } from './Reminder';
 import SignIn from './SignIn';
 
 type SaveState = 'saved' | 'waiting' | 'saving' | 'error';
@@ -56,6 +59,7 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
   // ---- who is signed in ----
   useEffect(() => {
     captureRef(); // a ?ref= tag from a marketing link, saved on the account if this visit signs up
+    void registerWorker()?.catch(() => {}); // public/sw.js: opens offline, shows 🔔 reminders, makes the site installable
     const sb = supabase();
     if (!sb) return;
     sb.auth.getSession().then(({ data }) => setSession(data.session));
@@ -203,6 +207,7 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     await flush();
     const id = session?.user.id;
+    await unsubscribe(supabase()).catch(() => {}); // this browser stops getting your 🔔 reminders
     await supabase()?.auth.signOut();
     if (id) forgetCopy(id); // signed out on purpose: leave none of your data in this browser
     forgetTranscripts();
@@ -238,6 +243,7 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
     <StoreCtx.Provider value={value}>
       {children}
       {session && <FriendsSync />}
+      {session && <ReminderSync />}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </StoreCtx.Provider>
   );

@@ -7,11 +7,14 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CoachBox, Subjects, Tasks } from '@/components/Board';
 import FriendsFeed from '@/components/FriendsFeed';
+import { InstallOffer } from '@/components/Install';
 import Page from '@/components/Page';
+import { ReminderOffer } from '@/components/Reminder';
 import { useStore } from '@/components/StoreProvider';
 import { WeekReviewSunday } from '@/components/WeekReview';
-import { addDday, calendarData, dayDiff, ddayRows, delDday, dLabel, fmtDay, hms, LEVEL_NAMES, monthView, myDdays, short, type Dday, type Month } from '@/lib/home';
+import { addDday, bestStreak, calendarData, dayDiff, ddayRows, delDday, dLabel, fmtDay, hms, LEVEL_NAMES, monthView, myDdays, short, type Dday, type Month } from '@/lib/home';
 import { addDays, fmtDur, localNow, owners, progress, streak, studied, today, tzOf } from '@/lib/model';
+import { atText, remindOf } from '@/lib/remind';
 import { running } from '@/lib/selfstudy';
 import { dailyGoal } from '@/lib/social';
 import { EXAMS } from '@/lib/starters';
@@ -39,6 +42,8 @@ export default function Home() {
     <Page>
       <Top />
       <TodayClock />
+      <ReminderOffer where="home" />
+      <InstallOffer />
 
       <Tasks />
 
@@ -159,8 +164,25 @@ function TodayClock() {
   const goal = dailyGoal(store, k);
   const p = goal ? Math.min(1, total / goal) : 0;
   const st = streak(store, k);
+  const counted = total >= 60; // (a running timer counts once it's past a minute; it's saved when you stop it)
+  const now = counted && !(studied(store.stats[k]) >= 60) ? st + 1 : st;
+  const rem = remindOf(store);
+  const best = bestStreak(store);
   return (
     <div className="card todaybox">
+      <div className="streakrow">
+        <span className={`streak${counted ? ' on' : now ? ' due' : ''}`} title="Days in a row with at least a minute of study (days off don’t break it)">
+          <span aria-hidden="true">🔥</span> <b>{now}</b> {now === 1 ? 'day' : 'days'}
+        </span>
+        <span className="small grow">
+          {counted
+            ? `Today counts ✓ Come back tomorrow for ${now + 1}.`
+            : now
+              ? `Study a minute today to make it ${now + 1}.`
+              : 'Study a minute today to start a streak.'}
+        </span>
+        {rem?.on && <Link className="small muted" href="/settings#reminder" title="Daily reminder">🔔 {atText(rem.at)}</Link>}
+      </div>
       <div className="muted small">{run ? 'Studied today, this session included' : 'Studied today'}</div>
       <div className="clock">{hms(total)}</div>
       {goal ? (
@@ -172,7 +194,7 @@ function TodayClock() {
         <div className="muted small">Rest day 🌿</div>
       )}
       <div className="stats" style={{ marginTop: '.6rem' }}>
-        <div><div className="n">🔥 {st}</div><div className="muted small">{st ? `day${st === 1 ? '' : 's'} in a row` : 'study today to start a streak'}</div></div>
+        <div><div className="n">{Math.max(best, now)}</div><div className="muted small">best streak (days)</div></div>
         <div><div className="n">{store.stats[k]?.c || 0}</div><div className="muted small">chapters done today</div></div>
       </div>
     </div>

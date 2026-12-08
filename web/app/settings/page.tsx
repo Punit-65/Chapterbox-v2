@@ -3,7 +3,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ClaudeCard } from '@/components/Claude';
+import { InstallCard } from '@/components/Install';
 import Page from '@/components/Page';
+import { ReminderCard } from '@/components/Reminder';
 import { useStore } from '@/components/StoreProvider';
 import { startTour } from '@/components/Tour';
 import { brainOf, forgetBrain } from '@/lib/ml';
@@ -86,6 +88,10 @@ export default function Settings() {
             onChange={(e) => update((s) => void (s.settings.revise = e.target.checked), { toast: e.target.checked ? '🔁 Spaced review on' : 'Spaced review off' })} />
         </label>
       </div>
+
+      <ReminderCard />
+
+      <InstallCard />
 
       <div className="card">
         <div className="bh">Learning</div>
