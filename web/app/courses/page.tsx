@@ -114,7 +114,7 @@ function Courses() {
     a.href = URL.createObjectURL(blob);
     a.download = `chapterbox-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000); // not at once: Safari may not have started the download yet
   };
 
   // React won't put a javascript: address in a link, so the bookmark's is set by hand
@@ -172,7 +172,10 @@ function Courses() {
             </span>
             <button onClick={() => {
               const vs = noChapters;
-              update((s) => { void s; splitLectures(vs, splitMin); }, { toast: `✂️ Split into ${splitMin}-minute parts` });
+              update((s) => {
+                const ids = new Set(vs.map((v) => v.id)); // the store's copies now, found again by their ids
+                splitLectures(s.videos.filter((v) => ids.has(v.id)), splitMin);
+              }, { toast: `✂️ Split into ${splitMin}-minute parts` });
               void nameSplit(vs, (note) => toast(note.trim()));
             }}>
               ✂️ Split them into {splitMin}-minute parts

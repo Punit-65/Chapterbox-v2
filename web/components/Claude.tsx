@@ -41,14 +41,14 @@ export function useNameParts() {
 }
 
 type Quizzed = { gen: number; qs: Question[]; picks: (number | null)[] };
-const QUIZZES = new Map<string, Quizzed>(); // until the site is left (like the Streamlit app's session); cards you keep are saved
+const QUIZZES = new Map<string, Quizzed>(); // by account and chapter, until the site is left (like the Streamlit app's session); cards you keep are saved
 
 /** 🧠 Claude asks a few questions about this chapter. Answer them here, and keep the ones worth remembering as 🃏
  *  flashcards. Shows only when Claude is on for you. */
 export function Quiz({ v, p, parts }: { v: Video; p: Part; parts: Part[] }) {
   const ai = useAi();
-  const { store, update, toast } = useStore();
-  const k = `${v.id}|${p.key}`;
+  const { store, update, toast, user } = useStore();
+  const k = `${user?.id || ''}|${v.id}|${p.key}`; // by account too: another account signed in in this tab doesn't see yours
   const [qz, setQz] = useState<Quizzed | undefined>(() => QUIZZES.get(k));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');

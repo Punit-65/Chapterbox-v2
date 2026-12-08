@@ -18,7 +18,7 @@ import { followFree, pageFor, runRange, startFree } from '@/lib/coach/session';
 import { addDoubt, doubtNote, doubtsIn, sameDoubt, setDoubtNote, type Doubt } from '@/lib/home';
 import {
   autoNext, findPart, findVideo, fmt, fmtDur, isCourse, lectureNum, ownerKey, ownerOf, ownerVideos, partLen, partName, parts, rate, reachOf, setDone,
-  played, today, toggleStar, watched, ytOwners, type Part, type Video,
+  played, today, toggleStar, watched, ytOwners, type Part, type Store, type Video,
 } from '@/lib/model';
 import {
   chapterItems, firstOpen, lectureGroups, lectureProgress, lectureToOpen, level, neighbours, nextLecture, playable, resumeAt, thumb, type Spot,
@@ -42,6 +42,9 @@ const FACES = [[1, '😀 Easy'], [2, '😐 OK'], [3, '😵 Hard']] as const;
 /** Auto-play doesn't start the next chapter by itself after this long without you touching the page (ms): chapters
  *  playing on for someone who went away would all count as watched. */
 const AWAY = 30 * 60_000;
+/** The video as the store holds it now, found again by its id: change that one, not a copy kept from an earlier render
+ *  (the store may hold a newer copy of it, so a change to the old one would be lost). */
+const inStore = (s: Store, v: Video) => s.videos.find((x) => x.id === v.id);
 
 function Watch() {
   const { store, rev, update, toast } = useStore();
@@ -50,16 +53,20 @@ function Watch() {
   const q = useSearchParams();
   const groups = useMemo(() => lectureGroups(store), [rev]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** the part the address asks for (?v= lecture, ?p= part, ?t= seconds into it), if it can be played */
+  const asked = (): Sel | null => {
+    const vv = store.videos.find((x) => x.id === q.get('v'));
+    if (!playable(vv)) return null;
+    const ps = parts(store, vv);
+    const pi = q.get('p');
+    const p = pi !== null && /^\d+$/.test(pi) && ps[+pi] ? ps[+pi] : firstOpen(store, vv);
+    const t = q.get('t'); // a moment in it (seconds into the part), e.g. a confusing moment to watch again
+    const at = t !== null && /^\d+$/.test(t) ? Math.min(+t, Math.max(0, partLen(vv, p) - 1)) : resumeAt(vv, p);
+    return { vid: vv.id, idx: p.idx, from: at, nonce: 0, play: q.get('play') !== '0' };
+  };
   const initial = (): Sel | null => {
-    const asked = store.videos.find((x) => x.id === q.get('v'));
-    if (playable(asked)) {
-      const ps = parts(store, asked);
-      const pi = q.get('p');
-      const p = pi !== null && /^\d+$/.test(pi) && ps[+pi] ? ps[+pi] : firstOpen(store, asked);
-      const t = q.get('t'); // a moment in it (seconds into the part), e.g. a confusing moment to watch again
-      const at = t !== null && /^\d+$/.test(t) ? Math.min(+t, Math.max(0, partLen(asked, p) - 1)) : resumeAt(asked, p);
-      return { vid: asked.id, idx: p.idx, from: at, nonce: 0, play: q.get('play') !== '0' };
-    }
+    const a = asked();
+    if (a) return a;
     // where you were last, else your first lecture: at the first part not done yet (where you stopped in it)
     const last = store.videos.find((x) => x.id === store.currentId);
     const v = playable(last) ? last : store.videos.find((x) => playable(x));
@@ -69,6 +76,17 @@ function Watch() {
   };
   const [sel, setSel] = useState<Sel | null>(initial);
   const control = useRef<PlayerControl | null>(null);
+  // Already on Watch and the address changes (a lecture or moment opened from the bar, 🔎 Search, or Back/Forward):
+  // open what it asks for. Not when it only follows what's playing (below), so that doesn't start the part again.
+  const addr = `${q.get('v')}|${q.get('p')}|${q.get('t')}`;
+  const seenAddr = useRef(addr);
+  useEffect(() => {
+    if (seenAddr.current === addr) return;
+    seenAddr.current = addr;
+    const a = asked();
+    if (!a || (sel && a.vid === sel.vid && a.idx === sel.idx && q.get('t') === null)) return;
+    setSel((old) => ({ ...a, nonce: (old?.nonce ?? 0) + 1 }));
+  }, [addr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const v = sel ? store.videos.find((x) => x.id === sel.vid) : undefined;
   const ps = v ? parts(store, v) : [];
@@ -122,7 +140,10 @@ function Watch() {
     const secs = t - p.start;
     if (Math.abs(secs - lastKept.current) < 5) return;
     lastKept.current = secs;
-    update((s) => void watched(s, v, p, secs, today(s), start - p.start), { delay: 15000 });
+    update((s) => {
+      const vv = inStore(s, v);
+      if (vv) watched(s, vv, p, secs, today(s), start - p.start);
+    }, { delay: 15000 });
   };
   /** the video really played for secs seconds: that is the study time it counts (not its length, not how far you jumped) */
   const onPlayed = (secs: number) => {
@@ -142,11 +163,13 @@ function Watch() {
     const end = to ?? (len || Math.max(0, at - p.start)); // where what played ends, in the chapter
     const got = { reach: 0, done: false, was: !!v.done[p.key] };
     update((s) => {
-      watched(s, v, p, end, today(s), start - p.start);
-      got.reach = reachOf(v, p);
-      if ((to == null || to >= len - 5) && got.reach >= (len || end) - 5 && !v.done[p.key])
-        setDone(s, v, p, true, today(s), (x, y) => brainOf(s).difficulty(s, x, y));
-      got.done = !!v.done[p.key];
+      const vv = inStore(s, v);
+      if (!vv) return;
+      watched(s, vv, p, end, today(s), start - p.start);
+      got.reach = reachOf(vv, p);
+      if ((to == null || to >= len - 5) && got.reach >= (len || end) - 5 && !vv.done[p.key])
+        setDone(s, vv, p, true, today(s), (x, y) => brainOf(s).difficulty(s, x, y));
+      got.done = !!vv.done[p.key];
     });
     const all = got.done || got.reach >= end - 5;
     if (!all)
@@ -203,12 +226,18 @@ function Watch() {
   const done = !!v.done[p.key];
   const toggleDone = (vv: Video, pp: Part) => {
     const on = !vv.done[pp.key];
-    update((s) => setDone(s, vv, pp, on, today(s), (x, y) => brainOf(s).difficulty(s, x, y)), { toast: on ? `✓ ${partName(vv, pp)}` : 'Unticked' });
+    update((s) => {
+      const now = inStore(s, vv);
+      if (now) setDone(s, now, pp, on, today(s), (x, y) => brainOf(s).difficulty(s, x, y));
+    }, { toast: on ? `✓ ${partName(vv, pp)}` : 'Unticked' });
     return on;
   };
   const star = (vv: Video, pp: Part) => {
     let res = { on: false, days: null as number | null };
-    update((s) => void (res = toggleStar(s, vv, pp, today(s), (x, y) => brainOf(s).difficulty(s, x, y))));
+    update((s) => {
+      const now = inStore(s, vv);
+      if (now) res = toggleStar(s, now, pp, today(s), (x, y) => brainOf(s).difficulty(s, x, y));
+    });
     toast((res.on ? '⭐ Added to your revise list' : '☆ Removed from your revise list') +
       (res.days ? `. It comes back for a review in ${res.days} day${res.days > 1 ? 's' : ''}` : ''));
   };
@@ -293,7 +322,10 @@ function Watch() {
               <span className="row small faces">
                 How was it?
                 {FACES.map(([r, label]) => (
-                  <button key={r} className={v.rate?.[p.key] === r ? 'primary' : ''} onClick={() => update((s) => rate(s, v, p, r, today(s)), {
+                  <button key={r} className={v.rate?.[p.key] === r ? 'primary' : ''} onClick={() => update((s) => {
+                    const vv = inStore(s, v);
+                    if (vv) rate(s, vv, p, r, today(s));
+                  }, {
                     toast: r === 1 ? '😀 Marked easy' : r === 2 ? '😐 Got it' : reviewsOn ? '😵 Marked hard: it comes back for a quick review' : '😵 Marked hard',
                   })}>{label}</button>
                 ))}
@@ -314,7 +346,10 @@ function Watch() {
             <div className="card small">
               This lecture has no chapters. Split it into equal parts, or get the real chapters with the 📥 bookmark in 📚 Courses.{' '}
               <button disabled={!v.duration} onClick={() => {
-                update((s) => { void s; splitLectures([v], 20); }, { toast: '✂️ Split into 20-minute parts' });
+                update((s) => {
+                  const vv = inStore(s, v);
+                  if (vv) splitLectures([vv], 20);
+                }, { toast: '✂️ Split into 20-minute parts' });
                 go(v.id, 0, false, 0);
                 void nameSplit([v], (note) => toast(note.trim()));
               }}>
@@ -419,9 +454,12 @@ function Notes({ v, p }: { v: Video; p: Part }) {
       <textarea id="notes" value={text} placeholder={'What you want to remember… Lines like "Q: …" then "A: …", or "term :: meaning", can become flashcards (🃏 below).'} onChange={(e) => {
         const t = e.target.value;
         setText(t);
-        update(() => {
-          if (t.trim()) v.notes[p.key] = t;
-          else delete v.notes[p.key];
+        update((s) => {
+          const vv = inStore(s, v);
+          if (!vv) return;
+          vv.notes ||= {};
+          if (t.trim()) vv.notes[p.key] = t;
+          else delete vv.notes[p.key];
         }, { delay: 1500 });
       }} />
     </div>

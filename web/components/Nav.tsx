@@ -40,6 +40,12 @@ export default function Nav() {
   const { saveState, saveError } = useStore();
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [path]);
+  useEffect(() => {
+    if (!more) return;
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMore(false);
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [more]);
   const label = { saved: 'Saved', waiting: '…', saving: 'Saving…', error: '⚠ Not saved' }[saveState];
   const on = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
   const rest = PAGES.filter(([href]) => !TABS.includes(href));

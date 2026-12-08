@@ -223,6 +223,10 @@ export default function Player(props: Props) {
     const pct = (Math.min(Math.max(rel / len, 0), 1) * 100).toFixed(2) + '%';
     if (fill.current) fill.current.style.width = pct;
     if (knob.current) knob.current.style.left = pct;
+    if (track.current) {
+      track.current.setAttribute('aria-valuenow', pct.slice(0, -1));
+      track.current.setAttribute('aria-valuetext', `${clock(rel)} of ${clock(len)}`);
+    }
   };
 
   /** count the clock time it has been playing since the last look (a gap over 90 s, like a computer that slept, isn't

@@ -34,9 +34,11 @@ export function useTodayPlan(): { t: Today | null; k: string; now: number; clock
   const [k, now] = studyClock(store, clock);
   const on = coachOn(store);
   const current = on && planIsCurrent(store, clock);
+  // made for the same clock it is checked against: right after a new study day began, new Date() can already be in the
+  // next day while clock isn't yet, and a plan made for that day would never count as current (made again and again)
   useEffect(() => {
-    if (on && !current) update((s) => void todayPlan(s, new Date(), brainOf(s)));
-  });
+    if (on && !current) update((s) => void todayPlan(s, clock, brainOf(s)));
+  }, [on, current, clock]); // eslint-disable-line react-hooks/exhaustive-deps
   return { t: current ? (store.py!.today as Today) : null, k, now, clock };
 }
 
