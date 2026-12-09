@@ -7,6 +7,7 @@ import {
   type Owner, type Part, type Store, type Video,
 } from '../model';
 import { pySum, roundHalfEven, shortHash, stableJson } from '../py';
+import { watchedOnly } from '../practice';
 import {
   ENERGY, PRIO, cal, cfgOf, dayInfo, fitCap, subOf, targetMin, type Brain, type Cfg, type DayInfo, type Level, type Sub,
 } from './schedule';
@@ -449,6 +450,7 @@ export function unitDone(s: Store, u: PUnit): boolean {
   if (v.done?.[u.key]) return true;
   const c = findPart(s, v, u.key);
   if (!c) return true;
+  if (watchedOnly(s, v, c)) return true; // the video is watched; only its 🧩 practice task is left (that's on Watch)
   return !!u.cut && reachOf(v, c) >= u.to - 5;
 }
 

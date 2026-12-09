@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import CardsPanel from '@/components/CardsPanel';
+import Practice from '@/components/Practice';
 import { Quiz, useNameParts } from '@/components/Claude';
 import Page from '@/components/Page';
 import Player, { type PlayerControl } from '@/components/Player';
@@ -24,6 +25,7 @@ import {
   chapterItems, firstOpen, lectureGroups, lectureProgress, lectureToOpen, level, neighbours, nextLecture, playable, resumeAt, thumb, type Spot,
 } from '@/lib/watch';
 import { brainOf } from '@/lib/ml';
+import { finishPart, needsPractice, watchedOnly } from '@/lib/practice';
 import { running } from '@/lib/selfstudy';
 import { splitLectures } from '@/lib/youtube';
 
@@ -161,17 +163,24 @@ function Watch() {
     if (!v || !p) return;
     const len = partLen(v, p);
     const end = to ?? (len || Math.max(0, at - p.start)); // where what played ends, in the chapter
-    const got = { reach: 0, done: false, was: !!v.done[p.key] };
+    const got = { reach: 0, done: false, was: !!v.done[p.key], prac: false };
     update((s) => {
       const vv = inStore(s, v);
       if (!vv) return;
       watched(s, vv, p, end, today(s), start - p.start);
       got.reach = reachOf(vv, p);
       if ((to == null || to >= len - 5) && got.reach >= (len || end) - 5 && !vv.done[p.key])
-        setDone(s, vv, p, true, today(s), (x, y) => brainOf(s).difficulty(s, x, y));
+        finishPart(s, vv, p, today(s), (x, y) => brainOf(s).difficulty(s, x, y)); // (a coding chapter: once its 🧩 task is solved)
       got.done = !!vv.done[p.key];
+      got.prac = needsPractice(s, vv, p);
     });
     const all = got.done || got.reach >= end - 5;
+    if (all && got.prac && to == null) {
+      // watched, but a coding chapter is done only once you solve its task: no rolling on to the next video
+      toast('🧩 Chapter watched. Solve its practice task to finish it');
+      document.getElementById('practice')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     if (!all)
       toast(`⏭ You skipped ahead, so only what you watched counts (up to ${fmt(got.reach)}).` +
         (to == null ? ' Tick Mark done if you already know this chapter' : ' Play on from there to finish this part'));
@@ -224,8 +233,16 @@ function Watch() {
     );
 
   const done = !!v.done[p.key];
+  const pending = needsPractice(store, v, p);
   const toggleDone = (vv: Video, pp: Part) => {
     const on = !vv.done[pp.key];
+    if (on && needsPractice(store, vv, pp)) {
+      // a coding chapter can't be ticked: solving its 🧩 task is what finishes it
+      if (vv.id === v.id && pp.key === p.key) document.getElementById('practice')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      else go(vv.id, pp.idx, false);
+      toast('🧩 Solve this chapter’s practice task to mark it done');
+      return false;
+    }
     update((s) => {
       const now = inStore(s, vv);
       if (now) setDone(s, now, pp, on, today(s), (x, y) => brainOf(s).difficulty(s, x, y));
@@ -296,10 +313,10 @@ function Watch() {
                   title="Your revise list: a starred chapter comes back for spaced reviews after you finish it">
                   {v.stars?.[p.key] ? '★ Revise' : '☆ Revise'}
                 </button>
-                <button className={done ? '' : 'primary'} title={done ? 'Click again to undo' : 'Mark this chapter done'} onClick={() => {
+                <button className={done ? '' : 'primary'} title={done ? 'Click again to undo' : pending ? 'A coding chapter is done once you solve its practice task' : 'Mark this chapter done'} onClick={() => {
                   if (toggleDone(v, p) && autoNext(store) && next) goTo(next, false);
                 }}>
-                  {done ? '✓ Done' : 'Mark done'}
+                  {done ? '✓ Done' : pending ? '🧩 Solve to finish' : 'Mark done'}
                 </button>
                 <button disabled={!next} onClick={() => goTo(next)} title="The next part (Shift+N)">Next ⏭</button>
               </div>
@@ -362,6 +379,7 @@ function Watch() {
 
         {/* under the player (on a phone: under the chapter list) */}
         <div className="extra">
+          <Practice key={`pr|${v.id}|${p.key}`} v={v} p={p} onNext={next ? () => goTo(next, false) : undefined} />
           <Doubts key={`d|${v.id}|${p.key}`} v={v} p={p} what={ps.length > 1 ? 'chapter' : 'video'} onJump={(t) => control.current?.seek(t)} />
           <Notes key={`${v.id}|${p.key}`} v={v} p={p} />
           <details className="card flash">
@@ -372,7 +390,10 @@ function Watch() {
         </div>
 
         <aside className="chapters">
-          <ChapterList items={chapterItems(store, v)} current={p.key} thumb={thumb(v.ytId)} onPick={pick}
+          <ChapterList items={chapterItems(store, v).map((x) => {
+            const pp = findPart(store, v, x.key);
+            return { ...x, prac: !!pp && watchedOnly(store, v, pp) };
+          })} current={p.key} thumb={thumb(v.ytId)} onPick={pick}
             onDone={(key) => {
               const pp = findPart(store, v, key);
               if (pp) toggleDone(v, pp);

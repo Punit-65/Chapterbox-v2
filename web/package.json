@@ -11,7 +11,8 @@
     "e2e": "node e2e/smoke.mjs",
     "e2e:cloud": "node e2e/cloud.mjs",
     "e2e:dayone": "node e2e/dayone.mjs",
-    "e2e:app": "node e2e/app.mjs"
+    "e2e:app": "node e2e/app.mjs",
+    "e2e:practice": "node e2e/practice.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -51,7 +51,7 @@ export function ChapterList({ items, current, thumb, onPick, onDone, onStar }: {
                 <div className="cbl-title">{x.title}</div>
                 <div className="cbl-meta">
                   <span className={`cbl-dot ${DOT[x.diff] ?? DOT[1]}`} title={DIFF[x.diff]} />
-                  Part {x.n} of {items.length}{x.note ? ' · 📝' : ''}{x.q ? ' · ❓' : ''}
+                  Part {x.n} of {items.length}{x.note ? ' · 📝' : ''}{x.q ? ' · ❓' : ''}{x.prac ? <span className="cbl-prac" title="Watched: solve its practice task to finish it"> · 🧩 to solve</span> : ''}
                 </div>
               </div>
               <div className="cbl-side">
