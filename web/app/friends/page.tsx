@@ -3,6 +3,7 @@
 // this month), who is studying right now, goals and streaks. The same groups as the Streamlit app's 👥 Friends.
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { sharerFor } from '@/components/FriendsSync';
+import { FriendsLocked } from '@/components/Guest';
 import { InviteButtons } from '@/components/Invite';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
@@ -21,7 +22,9 @@ export default function FriendsPage() {
   return (
     <Page>
       <h1>Friends</h1>
-      {user && supabase() ? (
+      {user?.guest ? (
+        <FriendsLocked />
+      ) : user && supabase() ? (
         <FriendsMain key={user.id} uid={user.id} />
       ) : (
         <div className="card">

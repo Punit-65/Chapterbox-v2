@@ -25,6 +25,7 @@ The Streamlit app in the folder above keeps working as before. Nothing here chan
 | 👥 Friends | Study groups like YPT: make a group and invite friends with its link (on WhatsApp, the share sheet, or copied: `/join?code=…` shows whose group it is and joins with one tap, even through sign-up), or join one with its invite code, and a live board of everyone's study time (today, this week, this month), who is studying right now, goals and streaks. The same groups as the Streamlit app's 👥 Friends, so friends on either app see each other. Nothing is shared until you press 👥 Start, and then only your name, a status line, your study time per day, your goal, your streak and whether a timer is running |
 | 📚 Courses | 🚀 Popular free courses for JEE and NEET (one tap per subject) and programming (C, Python, C++, Java, HTML, CSS and JavaScript, in Hindi or English: tap the languages you want), add a playlist or lecture by its link (works without setup, better with a YouTube API key, step 5), the 📥 Grab chapters bookmark (no key needed), split lectures into parts (with Claude, step 6, the parts get 🏷 topic names from what is said in them), import a backup (adds only, never removes), download a backup |
 | ⚙️ Settings | Your account, where your data is, your time zone, your daily goal, spaced review on or off, 🤖 retrain the models now, 🧠 whether Claude is on for you, a copy of your data kept in the browser as a safety net, 🔔 Daily reminder (a notification at the time you pick, even when ChapterBox is closed, and none on days you've already reached your goal; or a repeating event in Google Calendar, Apple Calendar or Outlook) and 📲 Install the app |
+| 👤 Guests | *Continue as guest* on the landing page: no Google needed, and everything works the same (saved to a guest account in Supabase, so it survives reloads) except 👥 Friends, which shows 🔒 with a button to sign in. *Save my progress with Google* (⚙️ Settings, or the locked Friends page) adds Google to that same account, so nothing moves; if that Google account already has ChapterBox, the guest's lectures, ticks and study time are added to it (the account's own settings stay). A guest can't sign back in after signing out, so Settings warns first. Needs step 4b |
 | 📲 The app | ChapterBox installs like an app from the browser (Chrome, Edge, Samsung Internet: one tap in ⚙️ Settings; iPhone and iPad: Share → Add to Home Screen): an icon on the home screen that opens full screen, with shortcuts to the timer, Watch and Friends. It opens without a connection too (the pages you've opened, with your data from the copy in the browser) |
 
 Phases 1 to 3 are done. What's left is in [PLAN.md](PLAN.md).
@@ -96,6 +97,19 @@ In Supabase: **Authentication → URL Configuration**:
 Google itself needs no change: it sends people to Supabase, and Supabase sends them to your site. Using your own domain
 later? Add it in the Pages project under **Custom domains**, and add `https://your.domain/**` here too.
 
+### 4b. Supabase: guests ("Continue as guest")
+
+1. **Authentication → Sign In / Providers**: turn on **Allow anonymous sign-ins** and **Allow manual linking** (the
+   second lets a guest add Google later and keep everything) → **Save**.
+2. **SQL Editor → New query** → paste all of [`supabase/guests.sql`](../supabase/guests.sql) → **Run**. It keeps guests
+   out of 👥 Friends tables and functions; nothing else changes.
+3. Recommended against bots making lots of guests: **Authentication → Attack Protection** → CAPTCHA (Cloudflare
+   Turnstile). Supabase also allows only 30 guest sign-ins per hour from one IP address.
+
+Guests are rows in `auth.users` with `is_anonymous = true` (in the dashboard's Users list they show as *Anonymous*).
+Count real people with `select count(*) from auth.users where not is_anonymous;`. A guest who adds Google becomes a
+normal account (`is_anonymous` turns false, same id).
+
 ### 5. Recommended: a YouTube API key, so "Add" reads playlists reliably
 
 Without a key, "Add" still tries: it reads YouTube's public web data a few lectures at a time (lib/ytfree.ts). YouTube
@@ -166,6 +180,7 @@ NEXT_PUBLIC_SUPABASE_URL=https://fakeproj.supabase.co NEXT_PUBLIC_SUPABASE_PUBLI
 npx wrangler pages dev out --port 3100 &
 npm run e2e:cloud    # then build again without those two values before npm run e2e
 npm run e2e:dayone   # the same build: someone new from a WhatsApp invite, JEE starters, first chapter, friends on Home, programming
+npm run e2e:guest    # the same build: 👤 continue as guest, 🔒 Friends, saving to Google (new or existing account)
 npm run e2e:app      # the same build: 📲 installing, opening offline, 🔔 reminders (Settings, Home, a push arriving, iPhone), 🔥 streak
 ```
 

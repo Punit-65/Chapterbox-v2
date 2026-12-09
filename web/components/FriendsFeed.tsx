@@ -16,7 +16,7 @@ const EVERY = 60_000;
 export default function FriendsFeed() {
   const { store, user, update } = useStore();
   const sb = supabase();
-  const fr = useMemo(() => (sb && user ? new Friends(sb, user.id) : null), [sb, user]);
+  const fr = useMemo(() => (sb && user && !user.guest ? new Friends(sb, user.id) : null), [sb, user]); // guests: no Friends
   const [people, setPeople] = useState<Profile[] | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
   const [now, setNow] = useState(() => Date.now());

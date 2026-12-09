@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { cleanCode, pendingInvite, previewGroup, rememberInvite, type Preview } from '@/lib/invite';
 import { supabase } from '@/lib/supabase';
+import { GuestButton } from './Guest';
 
 const FEATURES: [string, string, string][] = [
   ['▶', 'Lectures, chapter by chapter', 'Paste a YouTube playlist or lecture. Every video is split into its chapters, each plays as its own clip and ticks itself off when it ends. No chapters? It cuts the video into parts.'],
@@ -95,6 +96,7 @@ export default function Landing() {
         </p>
         <GoogleButton label="Start free with Google" />
         <p className="muted small">Takes 10 seconds. Works on phone and laptop.</p>
+        <GuestButton />
       </header>
 
       <figure className="lshot">
@@ -130,6 +132,7 @@ export default function Landing() {
       <footer className="lend">
         <h2>Your next lecture is 3 hours long. Make it 9 chapters.</h2>
         <GoogleButton label="Start free with Google" />
+        <GuestButton />
         <p className="muted small">
           Made by a student. <a href="https://github.com/Punit-65/Chapterbox-v2">Open source on GitHub</a>.
         </p>

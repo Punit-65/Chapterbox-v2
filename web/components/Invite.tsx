@@ -50,7 +50,7 @@ export function InviteButtons({ g, from, big }: { g: Pick<Group, 'name' | 'code'
 export function FriendsStep({ onDone }: { onDone: (joined: boolean) => void }) {
   const { store, user, toast } = useStore();
   const sb = supabase();
-  const fr = useMemo(() => (sb && user ? new Friends(sb, user.id) : null), [sb, user]);
+  const fr = useMemo(() => (sb && user && !user.guest ? new Friends(sb, user.id) : null), [sb, user]); // guests skip this step
   const [state, setState] = useState<'loading' | 'invite' | 'start' | 'made'>('loading');
   const [code] = useState(() => pendingInvite());
   const [prev, setPrev] = useState<Preview | null>(null);

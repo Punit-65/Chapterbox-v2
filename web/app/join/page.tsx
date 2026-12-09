@@ -5,6 +5,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { FriendsLocked } from '@/components/Guest';
 import { FriendsStep } from '@/components/Invite';
 import Page from '@/components/Page';
 import { useStore } from '@/components/StoreProvider';
@@ -12,7 +13,7 @@ import { cleanCode, previewGroup, rememberInvite } from '@/lib/invite';
 import { supabase } from '@/lib/supabase';
 
 export default function Join() {
-  const { store } = useStore();
+  const { store, user } = useStore();
   const router = useRouter();
   const [state, setState] = useState<'loading' | 'ok' | 'bad' | 'none'>('loading');
   useEffect(() => {
@@ -26,7 +27,8 @@ export default function Join() {
     <Page>
       <h1>Join a study group</h1>
       {state === 'loading' && <p className="muted">Reading the invite…</p>}
-      {state === 'ok' && <FriendsStep onDone={(joined) => router.replace(joined && !fresh ? '/friends' : '/start')} />}
+      {state === 'ok' && user?.guest && <FriendsLocked title="Joining a study group needs a Google account." />}
+      {state === 'ok' && !user?.guest && <FriendsStep onDone={(joined) => router.replace(joined && !fresh ? '/friends' : '/start')} />}
       {(state === 'bad' || state === 'none') && (
         <div className="card">
           <p style={{ marginTop: 0 }}>

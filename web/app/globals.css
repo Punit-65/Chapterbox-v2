@@ -766,3 +766,8 @@ details.practice summary { color: var(--text); font-weight: 600; }
 .pchecks li.no { color: var(--warn); }
 @media (max-width: 900px) { .pgrid { grid-template-columns: 1fr; } }
 .cbl-prac { color: var(--warn); }
+
+/* 👤 guests (components/Guest.tsx) */
+.guest button.link { text-decoration: underline; font-weight: 600; color: var(--text); }
+.card.locked { border-style: dashed; }
+.tablock { font-size: .75em; margin-left: .2em; opacity: .7; }

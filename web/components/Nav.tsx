@@ -37,7 +37,8 @@ const TABS = ['/', '/watch', '/study', '/friends'];
 
 export default function Nav() {
   const path = usePathname() || '/';
-  const { saveState, saveError } = useStore();
+  const { saveState, saveError, user } = useStore();
+  const lock = (href: string) => (href === '/friends' && user?.guest ? <span className="tablock" aria-label="(needs Google sign-in)">🔒</span> : null);
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [path]);
   useEffect(() => {
@@ -55,14 +56,14 @@ export default function Nav() {
         <Link href="/" className="brand"><i className="mark" aria-hidden="true" />ChapterBox</Link>
         <div className="links">
           {PAGES.map(([href, name]) => (
-            <Link key={href} href={href} className={on(href) ? 'on' : ''}>{name}</Link>
+            <Link key={href} href={href} className={on(href) ? 'on' : ''}>{name}{lock(href)}</Link>
           ))}
         </div>
         <span className={`save ${saveState}`} title={saveError || undefined}>{label}</span>
       </nav>
       <nav className="tabbar" aria-label="Pages">
         {TABS.map((href) => (
-          <Link key={href} href={href} className={on(href) ? 'on' : ''}>{ICONS[href]}<span>{PAGES.find((x) => x[0] === href)![1]}</span></Link>
+          <Link key={href} href={href} className={on(href) ? 'on' : ''}>{ICONS[href]}<span>{PAGES.find((x) => x[0] === href)![1]}{lock(href)}</span></Link>
         ))}
         <button className={more || rest.some(([href]) => on(href)) ? 'on' : ''} aria-expanded={more} onClick={() => setMore(!more)}>
           {ICONS.more}<span>More</span>
