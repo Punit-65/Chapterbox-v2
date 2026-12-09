@@ -1,14 +1,16 @@
 // The first day of someone new, checked in a browser against the pretend Supabase (e2e/fakesb.mjs):
 //  A. Riya's WhatsApp invite: the landing page says whose group it is; after sign-in one tap joins it; then JEE, the
-//     suggested lectures added with one tap (from the kept copies, no YouTube), and the first chapter plays.
-//     Home shows what friends did today, with a 👋 nudge; Friends has the WhatsApp invite; Courses adds more starters.
-//  B. No invite: NEET, then "Make my group and invite friends" gives a WhatsApp link.
-//  C. Programming: tap two languages, pick a course for each (one long video with chapters), start from a chapter.
+//     suggested lectures added with one tap (from the kept copies, no YouTube), and straight into Watch with the first
+//     chapter playing and "your first 5 minutes" filling up under it; leaving the page saves the seconds played up to
+//     then. Home, while you're new, is short (▶ Continue, your first 5 minutes) and shows what friends did today, with
+//     a 👋 nudge; "Show everything" opens the rest. Friends has the WhatsApp invite; Courses adds more starters.
+//  B. No invite: NEET, straight into Watch; Home then invites you to make a group, which gives a WhatsApp link.
+//  C. Programming: tap two languages, pick a course for each (one long video with chapters): C's first chapter plays.
 // Run like e2e/cloud.mjs (a build with the pretend project's settings, served on :3100), then: node e2e/dayone.mjs
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { ASHA, db, ME, pretendSupabase, SB, session, writes } from './fakesb.mjs';
+import { ASHA, db, ME, pretendSupabase, rpc, SB, session, writes } from './fakesb.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const BASE = process.env.BASE || 'http://localhost:3100';
@@ -66,10 +68,34 @@ const fakeYouTube = () => {
     isMuted() { return false; } mute() {} unMute() {} destroy() { clearInterval(this.iv); }
   } };
 };
+// Leaving the page, the way a browser tells it: when the tab is hidden, each 'visibilitychange' listener runs and the
+// promise jobs it started run before the next listener (a script's own dispatchEvent runs them all first, which would
+// hide the order mattering). window.__visibility('hidden' | 'visible') plays that out.
+const realVisibility = () => {
+  const add = Document.prototype.addEventListener, remove = Document.prototype.removeEventListener, them = new Set();
+  Document.prototype.addEventListener = function (type, fn, o) {
+    if (type === 'visibilitychange' && this === document) them.add(fn);
+    return add.call(this, type, fn, o);
+  };
+  Document.prototype.removeEventListener = function (type, fn, o) {
+    if (type === 'visibilitychange' && this === document) them.delete(fn);
+    return remove.call(this, type, fn, o);
+  };
+  window.__visibility = async (state) => {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+    const e = new Event('visibilitychange', { bubbles: true });
+    for (const fn of [...them]) {
+      if (typeof fn === 'function') fn.call(document, e);
+      else fn.handleEvent(e);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  };
+};
 async function newContext(signedIn, viewport = { width: 1280, height: 860 }) {
   const context = await browser.newContext({ viewport, serviceWorkers: 'block' }); // (e2e/app.mjs checks the service worker)
   await context.route(SB + '/**', pretendSupabase);
   await context.addInitScript(fakeYouTube);
+  await context.addInitScript(realVisibility);
   if (signedIn) await signIn(context);
   return context;
 }
@@ -128,7 +154,7 @@ ok((await page.locator('button.sopt.on').first().innerText()).includes('Manzil 2
 await page.screenshot({ path: `${shots}/start-pick.png`, fullPage: true });
 ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the picker fits on a phone');
 await page.getByRole('button', { name: 'Add 3 subjects' }).click();
-await page.getByRole('heading', { name: 'Start your first chapter' }).waitFor(); // in Riya's group already: no friends step
+await page.waitForURL(/\/watch\?v=/); // nothing in between: straight to the first lecture
 await until(() => (db.stores[0]?.data.courses || []).length === 5, 'Physics, the three chemistry playlists and Maths are added and saved');
 const s1 = db.stores[0].data;
 ok(s1.courses.map((c) => c.title).join() === 'Physics · PW Manzil 2026,Physical Chemistry · PW Manzil 2026,Organic Chemistry · PW Manzil 2026,Inorganic Chemistry · PW Manzil 2026,Maths · PW Manzil 2026',
@@ -138,16 +164,42 @@ const lec = s1.videos.find((v) => v.ytId === 'v0x0qqqqqqq'), split = s1.videos.f
 ok(lec.chapters.map((c) => c.title).join() === 'Introduction,Basics,PYQs', 'with their chapters, from the kept copy');
 ok(split.chapters.map((c) => c.start).join() === '0,1800,3600,5400', 'a lecture without chapters is cut into 30-minute parts');
 ok(!youtubeCalls.some((q) => !q.includes('status')), 'YouTube was never asked');
-await page.screenshot({ path: `${shots}/start-go.png`, fullPage: true });
-await page.getByRole('button', { name: /^▶ Start: Topic 0\.1/ }).click();
-await page.waitForURL(/\/watch\?v=/);
 await page.locator('.cbl-item').first().waitFor();
-ok((await page.locator('.cbl-item').first().innerText()).includes('Introduction'), 'the first chapter opens in the player');
+ok((await page.locator('.cbl-item').first().innerText()).includes('Introduction') && (await page.locator('.wtop').innerText()).includes('Topic 0.1 in One Shot'),
+  'adding them opens the first lecture of the first subject, at its first chapter');
 await until(() => db.stores[0].data.settings.start?.exam === 'jee', 'the first day is marked done (Home won’t send you back)');
 
-// ---- Home: what friends did today, a nudge for Kabir ----
+// ---- Watch, while you're new: your first 5 minutes fill up as the video plays ----
+const line = page.locator('.firstmin');
+ok((await line.innerText()).includes('Your first 5 minutes'), 'under the player: your first 5 minutes');
+const shown = async () => {
+  const m = /(\d+):(\d\d) \/ 5:00/.exec(await line.innerText());
+  return m ? +m[1] * 60 + +m[2] : -1;
+};
+await until(async () => (await shown()) >= 5, 'they fill up while the video plays (counted every 5 seconds)', 12000);
+await page.screenshot({ path: `${shots}/watch-first.png` });
+// leaving the page (the phone's home button, another app, closing the tab): the save has the seconds played up to then,
+// not only up to the player's last count (it counts every 5 s here, every 15 s for everyone else)
+const studiedIn = (data) => Object.values(data?.stats || {}).reduce((a, d) => a + (d.s || 0) + (d.x || 0), 0);
+const saves = [], saveStore = rpc.save_store;
+rpc.save_store = (args) => (saves.push(studiedIn(args.p_data)), saveStore(args)); // what each save had
+await page.waitForTimeout(3500); // ~3.5 s more played, not counted yet
+const was = saves.length;
+await page.evaluate(() => window.__visibility('hidden'));
+await until(() => saves.length > was, 'leaving the page saves at once');
+ok(saves[was] >= 8, `and that save has the time played until then (${saves[was]} s; the player last counted 5 s)`);
+await page.evaluate(() => window.__visibility('visible'));
+rpc.save_store = saveStore;
+
+// ---- Home, while you're new: short, with what friends did today and a nudge for Kabir ----
 await page.goto(BASE + '/');
 await page.locator('.feed').waitFor();
+const first = page.locator('.first');
+ok((await first.textContent()).includes('Your first 5 minutes') && (await first.locator('.ft').innerText()) === 'Introduction'
+  && (await first.getByRole('link', { name: '▶ Continue' }).getAttribute('href')).includes('&p=0'),
+  'Home while you’re new: ▶ Continue the chapter you were on, and your first 5 minutes');
+ok(await page.locator('.tasks').count() === 0 && await page.locator('.streakrow').count() === 0, 'not the whole dashboard yet');
+await page.screenshot({ path: `${shots}/home-new.png`, fullPage: true });
 const feedText = await page.locator('.feed').innerText();
 ok(feedText.includes('Riya Sharma studied 2h 10m today · goal reached ✓') && feedText.includes('Kabir hasn’t studied yet today · 🔥 4-day streak on the line'),
   'Home: what your friends did today');
@@ -155,6 +207,9 @@ const nudge = await page.locator('.feed a.nudge').getAttribute('href');
 ok(nudge.startsWith('https://wa.me/?text=') && decodeURIComponent(nudge).includes('Hey Kabir, study with me on ChapterBox today?'), '👋 a WhatsApp nudge for Kabir');
 ok(await page.locator('.feed a.nudge').count() === 1, 'only for friends who haven’t studied');
 await page.locator('.feed').screenshot({ path: `${shots}/home-feed.png` });
+await page.getByRole('button', { name: 'Show everything: tasks, calendar, coach' }).click();
+await page.locator('.todaybox .streakrow').waitFor();
+ok(await page.locator('.tasks').count() === 1 && await page.locator('.first').count() === 0, '“Show everything” opens the whole Home');
 
 // ---- Friends: the WhatsApp invite with the group's link ----
 await page.goto(BASE + '/friends');
@@ -200,20 +255,24 @@ await page.goto(BASE + '/');
 await page.getByRole('heading', { name: 'What do you want to study?' }).waitFor();
 await page.getByRole('button', { name: /^NEET/ }).click();
 await page.getByRole('button', { name: 'Add 3 subjects' }).click();
-await page.getByRole('heading', { name: 'Study with friends?' }).waitFor();
+await page.waitForURL(/\/watch\?v=/);
 await until(() => (db.stores[0]?.data.courses || []).length === 3, 'NEET: Physics, Chemistry and Biology added');
-await page.screenshot({ path: `${shots}/start-friends.png` });
-await page.getByRole('button', { name: 'Make my group and invite friends' }).click();
-await page.getByText('“Punit’s study group” is ready').waitFor();
+await page.locator('.cbl-item').first().waitFor();
+ok((await page.locator('.wtop').innerText()).includes('Topic 5.1 in One Shot'), 'and Physics’ first lecture plays: no friends step on the way');
+// friends come later: Home invites you to make a group
+await page.goto(BASE + '/');
+const invite = page.locator('.feed', { hasText: 'Study with friends' });
+await invite.waitFor();
+await invite.getByRole('link', { name: 'Invite friends' }).click();
+await page.getByRole('button', { name: 'Start', exact: true }).click();
+await page.getByLabel('Group name').fill('Punit’s study group');
+await page.getByRole('button', { name: 'Make it' }).click();
+await page.getByText('Just you so far').waitFor();
 const mine = db.groups.find((g) => g.owner === ME);
-ok(mine && db.members.some((m) => m.group_id === mine.id && m.user_id === ME), 'your group is made, with you in it');
-const wa2 = decodeURIComponent(await page.locator('a.btn.wa').getAttribute('href'));
+ok(mine && db.members.some((m) => m.group_id === mine.id && m.user_id === ME), 'Home → Invite friends: your group is made, with you in it');
+const wa2 = decodeURIComponent(await page.locator('a.btn.wa').first().getAttribute('href'));
 ok(wa2.includes(`/join?code=${mine.code}&ref=wa-invite`), 'and Invite on WhatsApp sends its link');
-await page.screenshot({ path: `${shots}/start-invite.png` });
-await page.getByRole('button', { name: 'Next' }).click();
-await page.getByRole('heading', { name: 'Start your first chapter' }).waitFor();
-ok(await page.locator('.tabs button').count() === 3, 'the last step: a tab per subject, each with its lectures');
-await page.getByRole('button', { name: 'Go to Home instead' }).click();
+await page.goto(BASE + '/');
 await page.locator('.feed').waitFor();
 ok((await page.locator('.feed').innerText()).includes('Nobody else is in “Punit’s study group” yet'), 'Home: until a friend joins, the invite stays on Home');
 await page.locator('.feed button.x').click();
@@ -242,7 +301,7 @@ ok((await page.locator('.ssub .bh').allTextContents()).map((t) => t.trim()).join
 ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the language picker fits on a phone');
 await page.screenshot({ path: `${shots}/start-code.png`, fullPage: true });
 await page.getByRole('button', { name: 'Add 2 languages' }).click();
-await page.getByRole('heading', { name: 'Study with friends?' }).waitFor();
+await page.waitForURL(/\/watch\?v=/);
 await until(() => (db.stores[0]?.data.courses || []).length === 2, 'two courses added and saved');
 const s3 = db.stores[0].data;
 ok(s3.courses.map((c) => c.id).join() === `${CODE.c},${CODE.python}` && /^C · /.test(s3.courses[0].title) && /^Python · /.test(s3.courses[1].title),
@@ -250,16 +309,15 @@ ok(s3.courses.map((c) => c.id).join() === `${CODE.c},${CODE.python}` && /^C · /
 ok(s3.courses.every((c) => c.starter === 'code') && s3.settings.exam === 'code', 'remembered as programming');
 ok(s3.videos.find((v) => v.ytId === CODE.c).chapters.map((c) => c.title).join() === 'Introduction,Install and first program,Variables,Loops',
   'one long video, with its chapters from the kept copy');
-await page.getByRole('button', { name: 'Not now →' }).click();
-await page.getByRole('heading', { name: 'Start your first chapter' }).waitFor();
-ok((await page.locator('.tabs button').allInnerTexts()).join() === 'C,Python', 'a tab per language');
-ok((await page.locator('.card .bh .hint').innerText()) === '4 chapters' && await page.locator('button.golec.ch').count() === 4,
-  'a course that is one video lists its chapters to start from');
-await page.screenshot({ path: `${shots}/start-code-go.png`, fullPage: true });
-await page.locator('button.golec.ch', { hasText: 'Variables' }).click();
-await page.waitForURL(/\/watch\?v=.*&p=2/);
 await page.locator('.cbl-item.cbl-cur').waitFor();
-ok((await page.locator('.cbl-item.cbl-cur').innerText()).includes('Variables'), 'and the chapter you tapped opens in the player');
+const cVideo = s3.videos.find((v) => v.ytId === CODE.c).id;
+ok(new URL(page.url()).searchParams.get('v') === cVideo && (await page.locator('.cbl-item.cbl-cur').innerText()).includes('Introduction')
+  && await page.locator('.cbl-item').count() === 4, 'C plays first (the languages’ order): its one long video, at its first chapter');
+await page.screenshot({ path: `${shots}/start-code-go.png`, fullPage: true });
+await page.locator('.cbl-item', { hasText: 'Variables' }).click();
+await page.waitForURL(/\/watch\?v=.*&p=2/);
+await page.locator('.cbl-item.cbl-cur', { hasText: 'Variables' }).waitFor();
+ok(true, 'and another chapter is one tap away in the list beside it');
 ok(!writes.some(([m, t]) => t === 'starters' && m !== 'GET'), 'nothing ever writes the starter copies');
 ok(!errors.length, 'no errors on the page' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close();

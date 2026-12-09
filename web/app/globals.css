@@ -83,7 +83,7 @@ label.row { color: var(--muted); }
   .moresheet a.on { background: var(--panel); }
   .moresheet svg { width: 20px; height: 20px; color: var(--muted); }
   .moreshade { position: fixed; inset: 0; z-index: -1; }
-  .page { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+  main.page { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); } /* (main.: the plain .page rule below would win) */
   .toast { bottom: calc(5rem + env(safe-area-inset-bottom)) !important; }
 }
 
@@ -398,6 +398,15 @@ button.x:hover { color: #ff8a80; }
 .todaybox .bar { margin: .5rem 0 .25rem; height: 8px; border-radius: 4px; }
 .todaybox .bar > i { background: var(--accent); }
 .todaybox .bar.ok > i { background: var(--ok); }
+/* someone new: Home's one card and Watch's line under the player (components/FirstDay.tsx) */
+.first .ft { font-size: 1.15rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.first .hint { font-variant-numeric: tabular-nums; }
+.homeall { text-align: center; margin: 1.2rem 0; }
+.firstmin { margin: .7rem 0 0; }
+.firstmin .fm { display: flex; gap: .5rem; align-items: baseline; font-size: .88rem; }
+.firstmin .fm .muted { font-variant-numeric: tabular-nums; }
+.firstmin .bar { height: 4px; margin: .35rem 0 .3rem; }
+.firstmin .bar > i { background: var(--accent); transition: width .4s; }
 .task { display: flex; gap: .6rem; align-items: center; padding: .45rem 0; border-bottom: 1px solid var(--line); }
 .task .t { overflow-wrap: anywhere; }
 .task.done .t { color: var(--muted); text-decoration: line-through; }
@@ -716,13 +725,6 @@ button.sopt.on .radio { border: 5px solid var(--accent); }
 .sgo .primary { padding: .65rem 1.2rem; }
 .sgo .muted { flex: 1 1 200px; }
 @media (max-width: 840px) { .page .sgo { bottom: calc(3.6rem + env(safe-area-inset-bottom)); } }
-button.li.golec { width: 100%; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; text-align: left; padding: .6rem 0; }
-button.li.golec:hover:not(:disabled) { background: var(--panel2); }
-button.li.golec img { width: 96px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; flex: none; background: #000; }
-button.li.golec .grow { display: flex; flex-direction: column; }
-button.li.golec .play { color: var(--accent); font-size: 1.1rem; padding: 0 .4rem; }
-button.li.golec.first .t::after { content: ' · start here'; color: var(--accent); font-weight: 500; font-size: .8rem; }
-button.li.golec.ch .at { width: 4.2rem; flex: none; color: var(--muted); font-variant-numeric: tabular-nums; font-size: .85rem; }
 
 /* 👥 invites: WhatsApp green, and the banner on the landing page when an invite link was opened */
 .invite { margin: .5rem 0; }

@@ -2,16 +2,21 @@
 // 🏠 Home, in the style of YPT (the study-timer app) like the Streamlit app's: today's study time ticking (a running timer
 // included) against your daily goal, 🎯 D-days, today's tasks (the 🧭 coach's sessions and your own to-dos), your subjects
 // with a ▶ each, the 📆 study calendar, this week, the week in review on Sundays and what the coach has to say.
+// Someone new (came in through the first-day page, has lectures, under 5 minutes of study in all) gets a short Home
+// instead: the chapter to go on with and their first 5 minutes filling up (components/FirstDay.tsx), the reminder offer,
+// their subjects and friends. "Show everything" opens the whole Home; after 5 minutes it's the whole Home by itself.
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CoachBox, Subjects, Tasks } from '@/components/Board';
+import { FirstSteps } from '@/components/FirstDay';
 import FriendsFeed from '@/components/FriendsFeed';
 import { InstallOffer } from '@/components/Install';
 import Page from '@/components/Page';
 import { ReminderOffer } from '@/components/Reminder';
 import { useStore } from '@/components/StoreProvider';
 import { WeekReviewSunday } from '@/components/WeekReview';
+import { isNewcomer } from '@/lib/firstday';
 import { addDday, bestStreak, calendarData, dayDiff, ddayRows, delDday, dLabel, fmtDay, hms, LEVEL_NAMES, monthView, myDdays, short, type Dday, type Month } from '@/lib/home';
 import { addDays, fmtDur, localNow, owners, progress, streak, studied, today, tzOf } from '@/lib/model';
 import { atText, remindOf } from '@/lib/remind';
@@ -29,12 +34,25 @@ export default function Home() {
   const { store } = useStore();
   const router = useRouter();
   const fresh = isNew(store);
+  const [all, setAll] = useState(false);
   useEffect(() => {
     if (fresh) router.replace('/start');
   }, [fresh, router]);
   if (fresh) return null; // (not even the tour: the first-day page shows instead)
   const k = today(store);
   const subjects = owners(store).filter((o) => progress(store, o).total > 0);
+  if (cloudOn() && !all && subjects.length && isNewcomer(store))
+    return (
+      <Page>
+        <Top />
+        <FirstSteps />
+        <ReminderOffer where="home" />
+        <InstallOffer />
+        <Subjects />
+        <FriendsFeed />
+        <p className="homeall"><button className="link small" onClick={() => setAll(true)}>Show everything: tasks, calendar, coach</button></p>
+      </Page>
+    );
   const days = Array.from({ length: 7 }, (_, i) => addDays(k, i - 6));
   const most = Math.max(3600, ...days.map((d) => studied(store.stats[d])));
 

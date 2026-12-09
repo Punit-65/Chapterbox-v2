@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ClaudeCard } from '@/components/Claude';
 import { SaveWithGoogle } from '@/components/Guest';
 import { InstallCard } from '@/components/Install';
@@ -153,6 +153,11 @@ function GoalBox() {
   const { store, update } = useStore();
   const saved = Math.trunc(+store.settings?.goal || 60);
   const [text, setText] = useState(String(saved));
+  const typing = useRef(false);
+  // changed somewhere else (another device, a backup brought in): shown here too, unless you're typing in it
+  useEffect(() => {
+    if (!typing.current) setText(String(saved));
+  }, [saved]);
   return (
     <label className="row nowrap" style={{ color: 'var(--text)', margin: 0 }}>
       <input type="number" className="mins" min={10} max={960} step={5} value={text} aria-label="Daily goal in minutes"
@@ -161,7 +166,11 @@ function GoalBox() {
           const n = Math.round(+e.target.value);
           if (e.target.value && n >= 10 && n <= 960) update((s) => void (s.settings.goal = n), { delay: 1500 });
         }}
-        onBlur={() => setText(String(saved))} />
+        onFocus={() => void (typing.current = true)}
+        onBlur={() => {
+          typing.current = false;
+          setText(String(saved));
+        }} />
       <span className="muted small">min a day</span>
     </label>
   );
