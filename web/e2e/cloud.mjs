@@ -49,7 +49,7 @@ const dayIn = (tz, ms = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZo
 const addDays = (k, n) => new Date(Date.parse(k + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 
 await page.goto(BASE + '/');
-await page.getByRole('heading', { name: 'What are you preparing for?' }).waitFor();
+await page.getByRole('heading', { name: 'What do you want to study?' }).waitFor();
 ok(db.stores.length === 0, 'signed in: a new, empty account goes to the first-day steps');
 await page.getByRole('button', { name: 'Skip for now' }).click();
 await page.getByText('No courses yet.').waitFor();

@@ -3,6 +3,7 @@
 //     suggested lectures added with one tap (from the kept copies, no YouTube), and the first chapter plays.
 //     Home shows what friends did today, with a 👋 nudge; Friends has the WhatsApp invite; Courses adds more starters.
 //  B. No invite: NEET, then "Make my group and invite friends" gives a WhatsApp link.
+//  C. Programming: tap two languages, pick a course for each (one long video with chapters), start from a chapter.
 // Run like e2e/cloud.mjs (a build with the pretend project's settings, served on :3100), then: node e2e/dayone.mjs
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -31,6 +32,12 @@ const NEET = ['PLru9htpOg_gdu2KTm-9x3I0POx4gcR8GF', 'PLru9htpOg_gfntexp5UewLaoKp
     { y: y(2), t: `Topic ${n}.3 in One Shot`, d: 5400, c: [[0, 'Start'], [2700, 'Questions']] },
   ] } });
 });
+// programming courses are one long video each (its id is the starter's id): C's suggested one, Python's first in English
+const CODE = { c: 'irqbmMNs2Bo', python: 'rfscVS0vtbw' };
+for (const [lang, id] of Object.entries(CODE))
+  db.starters.push({ id, data: { p: { id, t: `${lang} full course` }, at: '2026-12-08T16:00:00Z', v: [
+    { y: id, t: `${lang} Tutorial for Beginners (full course)`, d: 36000, c: [[0, 'Introduction'], [900, 'Install and first program'], [4000, 'Variables'], [9000, 'Loops']] },
+  ] } });
 
 // ---- Riya's group, and her friend Kabir who hasn't studied today ----
 const RIYA = ASHA, KABIR = '33333333-3333-4333-8333-333333333333';
@@ -106,12 +113,13 @@ ok((await page.locator('main').innerText()).includes('Riya invited you to “Nig
 ok((await page.locator('input[type=text]').first().inputValue()) === 'Punit Test', 'your Google name is offered');
 await page.screenshot({ path: `${shots}/join-signed-in.png` });
 await page.getByRole('button', { name: 'Join “Night owls”' }).click();
-await page.getByRole('heading', { name: 'What are you preparing for?' }).waitFor();
+await page.getByRole('heading', { name: 'What do you want to study?' }).waitFor();
 ok(db.members.some((m) => m.group_id === 'g-riya' && m.user_id === ME) && db.profiles.some((p) => p.id === ME && p.name === 'Punit Test'),
   'one tap: your profile is made and you are in the group; someone new goes on to pick their courses');
 ok(await page.evaluate(() => !localStorage.getItem('chapterbox:invite')), 'the invite is used up');
 
 // ---- the first day: JEE, the suggested lectures, one tap ----
+ok((await page.locator('.exams').innerText()).includes('Learn to code: C, Python, C++, Java, HTML, CSS, JavaScript'), 'Programming is one of the choices');
 await page.screenshot({ path: `${shots}/start-exam.png` });
 await page.getByRole('button', { name: /^JEE/ }).click();
 await page.getByRole('heading', { name: 'Your JEE lectures' }).waitFor();
@@ -157,8 +165,10 @@ ok(wa.includes(`${BASE}/join?code=RIYA2027&ref=wa-invite`) && wa.includes('Punit
 
 // ---- Courses: more starters, and a starter's link is read from its copy ----
 await page.goto(BASE + '/courses');
-await page.getByText('Popular free courses for JEE and NEET').click();
+await page.getByText('Popular free courses for JEE, NEET and programming').click();
 ok(await page.locator('.starters button.sopt.on', { hasText: '✓ Added' }).count() === 3, 'Courses: the ones you have say ✓ Added');
+await page.locator('details .tabs').getByRole('button', { name: 'Programming', exact: true }).click();
+ok(await page.locator('.langs button').count() === 7 && await page.getByRole('button', { name: 'Pick a language' }).isDisabled(), 'Courses: Programming has its seven languages, none picked');
 await page.locator('details .tabs').getByRole('button', { name: 'NEET', exact: true }).click();
 await page.locator('button.sopt', { hasText: 'Aagaz 2026' }).nth(0).click(); // Physics: none
 await page.locator('button.sopt', { hasText: 'Aagaz 2026' }).nth(1).click(); // Chemistry: none
@@ -177,14 +187,17 @@ ok((await page.locator('.card', { hasText: 'Adding YouTube links' }).innerText()
 await context.close();
 
 // ================= B. no invite: NEET, then make your own group =================
-for (const t of ['stores', 'profiles', 'members']) db[t] = db[t].filter((r) => (r.user_id || r.id) !== ME);
-db.groups = db.groups.filter((g) => g.owner !== ME);
+const fresh = () => {
+  for (const t of ['stores', 'profiles', 'members']) db[t] = db[t].filter((r) => (r.user_id || r.id) !== ME);
+  db.groups = db.groups.filter((g) => g.owner !== ME);
+};
+fresh();
 context = await newContext(true, { width: 390, height: 844 });
 await watchApi(context);
 page = await context.newPage();
 page.on('pageerror', (e) => errors.push(String(e)));
 await page.goto(BASE + '/');
-await page.getByRole('heading', { name: 'What are you preparing for?' }).waitFor();
+await page.getByRole('heading', { name: 'What do you want to study?' }).waitFor();
 await page.getByRole('button', { name: /^NEET/ }).click();
 await page.getByRole('button', { name: 'Add 3 subjects' }).click();
 await page.getByRole('heading', { name: 'Study with friends?' }).waitFor();
@@ -205,6 +218,48 @@ await page.locator('.feed').waitFor();
 ok((await page.locator('.feed').innerText()).includes('Nobody else is in “Punit’s study group” yet'), 'Home: until a friend joins, the invite stays on Home');
 await page.locator('.feed button.x').click();
 await until(() => db.stores[0].data.settings.hideInvite, 'and can be hidden');
+await context.close();
+
+// ================= C. Programming: two languages, a course each, start from a chapter =================
+fresh();
+context = await newContext(true, { width: 390, height: 844 });
+await watchApi(context);
+page = await context.newPage();
+page.on('pageerror', (e) => errors.push(String(e)));
+await page.goto(BASE + '/');
+await page.getByRole('heading', { name: 'What do you want to study?' }).waitFor();
+await page.getByRole('button', { name: /^Programming/ }).click();
+await page.getByRole('heading', { name: 'Learn to code' }).waitFor();
+ok(await page.locator('button.sopt').count() === 0 && await page.getByRole('button', { name: 'Pick a language' }).isDisabled(),
+  'nothing is picked until you tap a language');
+const langs = page.locator('.langs');
+await langs.getByRole('button', { name: 'Python', exact: true }).click();
+ok(await page.locator('.ssub').count() === 1 && await page.locator('button.sopt.on').count() === 1, 'Python: its courses show, one picked');
+ok((await page.locator('button.sopt.on').innerText()).includes('Hindi'), 'the most-watched Hindi course first');
+await page.locator('button.sopt', { hasText: 'English' }).first().click(); // English instead
+await langs.getByRole('button', { name: 'C', exact: true }).click();
+ok((await page.locator('.ssub .bh').allTextContents()).map((t) => t.trim()).join() === 'C,Python', 'C too, in the languages’ order');
+ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the language picker fits on a phone');
+await page.screenshot({ path: `${shots}/start-code.png`, fullPage: true });
+await page.getByRole('button', { name: 'Add 2 languages' }).click();
+await page.getByRole('heading', { name: 'Study with friends?' }).waitFor();
+await until(() => (db.stores[0]?.data.courses || []).length === 2, 'two courses added and saved');
+const s3 = db.stores[0].data;
+ok(s3.courses.map((c) => c.id).join() === `${CODE.c},${CODE.python}` && /^C · /.test(s3.courses[0].title) && /^Python · /.test(s3.courses[1].title),
+  'C’s suggested course and the English Python course, under short names');
+ok(s3.courses.every((c) => c.starter === 'code') && s3.settings.exam === 'code', 'remembered as programming');
+ok(s3.videos.find((v) => v.ytId === CODE.c).chapters.map((c) => c.title).join() === 'Introduction,Install and first program,Variables,Loops',
+  'one long video, with its chapters from the kept copy');
+await page.getByRole('button', { name: 'Not now →' }).click();
+await page.getByRole('heading', { name: 'Start your first chapter' }).waitFor();
+ok((await page.locator('.tabs button').allInnerTexts()).join() === 'C,Python', 'a tab per language');
+ok((await page.locator('.card .bh .hint').innerText()) === '4 chapters' && await page.locator('button.golec.ch').count() === 4,
+  'a course that is one video lists its chapters to start from');
+await page.screenshot({ path: `${shots}/start-code-go.png`, fullPage: true });
+await page.locator('button.golec.ch', { hasText: 'Variables' }).click();
+await page.waitForURL(/\/watch\?v=.*&p=2/);
+await page.locator('.cbl-item.cbl-cur').waitFor();
+ok((await page.locator('.cbl-item.cbl-cur').innerText()).includes('Variables'), 'and the chapter you tapped opens in the player');
 ok(!writes.some(([m, t]) => t === 'starters' && m !== 'GET'), 'nothing ever writes the starter copies');
 ok(!errors.length, 'no errors on the page' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close();

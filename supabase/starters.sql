@@ -1,10 +1,11 @@
--- ChapterBox 🚀 starter courses: popular free YouTube playlists (JEE, NEET) with their lectures and chapters, read once
--- from YouTube and kept here, so someone new adds their subjects with one tap, even when YouTube won't answer the site.
--- Run this once in the same Supabase project (SQL Editor → New query → paste → Run). Safe to run again.
--- Everyone can read the playlists. They are written only through put_starter() with the write key kept in
--- private.keys (the private schema isn't reachable through the API). The list of playlists is in web/lib/starters.ts;
--- to fill or refresh one, read its lectures (YouTube id, title, length in seconds, chapters as [start, title]) into
--- the JSON below and call put_starter(key, playlist id, json). Without a row, the site reads that playlist from YouTube.
+-- ChapterBox 🚀 starter courses: popular free YouTube courses (JEE, NEET, programming) with their lectures and chapters,
+-- read once from YouTube and kept here, so someone new adds their subjects with one tap, even when YouTube won't answer
+-- the site. Run this once in the same Supabase project (SQL Editor → New query → paste → Run). Safe to run again.
+-- Everyone can read them. They are written only through put_starter() with the write key kept in private.keys (the
+-- private schema isn't reachable through the API). The list of courses is in web/lib/starters.ts; each is a playlist
+-- (id = playlist id) or one long video (id = its 11-character video id, and v holds just that video).
+-- To fill or refresh one, read its lectures (YouTube id, title, length in seconds, chapters as [start, title]) into
+-- the JSON below and call put_starter(key, id, json). Without a row, the site reads that course from YouTube.
 
 create schema if not exists private;
 revoke all on schema private from public;
@@ -17,7 +18,7 @@ insert into private.keys (name, value) values ('starters_write', encode(extensio
   on conflict (name) do nothing;
 
 create table if not exists public.starters (
-  id         text primary key check (id ~ '^[A-Za-z0-9_-]{10,64}$'),   -- the YouTube playlist id
+  id         text primary key check (id ~ '^[A-Za-z0-9_-]{10,64}$'),   -- the YouTube playlist id (or video id)
   data       jsonb not null check (pg_column_size(data) < 800000),     -- {p: {id, t}, at, v: [{y, t, d, c: [[start, title]]}]}
   updated_at timestamptz not null default now()
 );

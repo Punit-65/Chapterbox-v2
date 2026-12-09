@@ -1,8 +1,8 @@
 'use client';
-// 🚀 The first day: what you're preparing for, your subjects' lectures added with one tap (popular free playlists,
-// already split into chapters), study with friends (join the group whose invite you opened, or make yours and send
-// its link on WhatsApp), and your first chapter playing in under a minute. Every step can be skipped; once finished
-// or skipped it's marked in your data (settings.start) and Home doesn't send you here again.
+// 🚀 The first day: what you study for (JEE, NEET, programming or something else), your subjects' lectures added with
+// one tap (popular free courses, already split into chapters), study with friends (join the group whose invite you
+// opened, or make yours and send its link on WhatsApp), and your first chapter playing in under a minute. Every step
+// can be skipped; once finished or skipped it's marked in your data (settings.start) and Home doesn't send you here again.
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -10,7 +10,7 @@ import { FriendsStep } from '@/components/Invite';
 import { ReminderOffer } from '@/components/Reminder';
 import { ExamButtons, StarterPicker } from '@/components/Starters';
 import { useStore } from '@/components/StoreProvider';
-import { courseOf, courseVideos, findVideo, fmtDur, today, type Course, type Video } from '@/lib/model';
+import { courseOf, courseVideos, findVideo, fmt, fmtDur, parts, today, type Course, type Video } from '@/lib/model';
 import { examOf, type Exam } from '@/lib/starters';
 import { cloudOn } from '@/lib/supabase';
 import { readLink } from '@/lib/ytclient';
@@ -24,7 +24,7 @@ export default function Start() {
   const [exam, setExam] = useState<Exam | null>(() => examOf(store.settings?.exam));
   const [step, setStep] = useState<Step>('exam');
   useEffect(() => {
-    const e = examOf(new URLSearchParams(location.search).get('exam')); // Home's "JEE lectures" button
+    const e = examOf(new URLSearchParams(location.search).get('exam')); // Home's "JEE lectures" (…) buttons
     if (!e) return;
     setExam(e);
     setStep('pick');
@@ -56,8 +56,8 @@ export default function Start() {
 
       {step === 'exam' && (
         <>
-          <h1>What are you preparing for?</h1>
-          <p className="lead">We’ll add free full-syllabus lectures for it, already split into chapters you can tick off.</p>
+          <h1>What do you want to study?</h1>
+          <p className="lead">We’ll add free full courses for it from YouTube, already split into chapters you can tick off.</p>
           <ExamButtons
             onPick={(e) => {
               setExam(e);
@@ -76,8 +76,17 @@ export default function Start() {
 
       {step === 'pick' && exam && (
         <>
-          <h1>Your {exam.name} lectures</h1>
-          <p className="lead">The most-watched free one-shot series on YouTube, one per subject. Tap to pick another teacher, or none.</p>
+          {exam.pick === 'some' ? (
+            <>
+              <h1>Learn to code</h1>
+              <p className="lead">Tap the languages you want to learn. Each has the most-watched free full courses on YouTube, in Hindi or English, already split into chapters.</p>
+            </>
+          ) : (
+            <>
+              <h1>Your {exam.name} lectures</h1>
+              <p className="lead">The most-watched free one-shot series on YouTube, one per subject. Tap to pick another teacher, or none.</p>
+            </>
+          )}
           <StarterPicker exam={exam} button="Add" onAdded={(r) => {
             if (!r.courses.length) return;
             setAdded(r.courses);
@@ -120,12 +129,17 @@ export default function Start() {
   );
 }
 
-/** The last step: the first lectures of what you just added; tap one and it plays (your study time counts while it does). */
+/** The last step: the first lectures of what you just added (or, for a course that is one long video, its chapters);
+ *  tap one and it plays (your study time counts while it does). */
 type List = { id: string; title: string; vids: Video[] };
 function FirstChapter({ lists, onGo }: { lists: List[]; onGo: (to?: string) => void }) {
+  const { store } = useStore();
   const [ci, setCi] = useState(0);
   const c = lists[ci];
   const vids = c?.vids || [];
+  const one = vids.length === 1 && vids[0].chapters.length > 1 ? vids[0] : null;
+  const ps = one ? parts(store, one) : [];
+  const cut = !!one && one.chapters.every((c, i) => c.title === `Part ${i + 1}`); // no chapters of its own: cut into parts
   useEffect(() => {
     if (ci >= lists.length) setCi(0);
   }, [ci, lists.length]);
@@ -137,7 +151,7 @@ function FirstChapter({ lists, onGo }: { lists: List[]; onGo: (to?: string) => v
         <button className="primary" onClick={() => onGo('/')}>Go to Home</button>
       </>
     );
-  const watch = (vid: string) => `/watch?v=${encodeURIComponent(vid)}&p=0`;
+  const watch = (vid: string, p = 0) => `/watch?v=${encodeURIComponent(vid)}&p=${p}`;
   return (
     <>
       <h1>Start your first chapter</h1>
@@ -148,20 +162,30 @@ function FirstChapter({ lists, onGo }: { lists: List[]; onGo: (to?: string) => v
         </div>
       )}
       <div className="card">
-        <div className="bh"><span>{c.title}</span><span className="hint">{vids.length} lectures</span></div>
-        {vids.slice(0, 40).map((v, i) => (
+        <div className="bh"><span>{c.title}</span><span className="hint">{one ? `${ps.length} ${cut ? 'parts' : 'chapters'}` : `${vids.length} ${vids.length === 1 ? 'lecture' : 'lectures'}`}</span></div>
+        {one && ps.slice(0, 40).map((p) => (
+          <button key={p.key} className={`li golec ch${p.idx === 0 ? ' first' : ''}`} onClick={() => onGo(watch(one.id, p.idx))}>
+            <span className="at">{fmt(p.start)}</span>
+            <span className="grow">
+              <span className="t">{p.title}</span>
+              {p.len ? <span className="s">{fmtDur(p.len)}</span> : null}
+            </span>
+            <span className="play" aria-hidden="true">▶</span>
+          </button>
+        ))}
+        {!one && vids.slice(0, 40).map((v, i) => (
           <button key={v.id} className={`li golec${i === 0 ? ' first' : ''}`} onClick={() => onGo(watch(v.id))}>
             <img src={`https://i.ytimg.com/vi/${v.ytId}/mqdefault.jpg`} alt="" loading="lazy" />
             <span className="grow">
               <span className="t">{v.title}</span>
-              <span className="s">{v.chapters.length ? `${v.chapters.length} chapters` : 'one part'}{v.duration ? ` · ${fmtDur(v.duration)}` : ''}</span>
+              <span className="s">{v.chapters.length > 1 ? `${v.chapters.length} chapters` : 'one part'}{v.duration ? ` · ${fmtDur(v.duration)}` : ''}</span>
             </span>
             <span className="play" aria-hidden="true">▶</span>
           </button>
         ))}
       </div>
       <div className="row snav">
-        <button className="primary" onClick={() => onGo(watch(vids[0]?.id || ''))} disabled={!vids.length}>▶ Start: {vids[0]?.title.slice(0, 60) || 'first lecture'}</button>
+        <button className="primary" onClick={() => onGo(watch(vids[0]?.id || ''))} disabled={!vids.length}>▶ Start: {(one ? ps[0]?.title : vids[0]?.title)?.slice(0, 60) || 'first lecture'}</button>
         <button className="link" onClick={() => onGo('/')}>Go to Home instead</button>
       </div>
       <ReminderOffer where="start" />

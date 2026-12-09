@@ -173,6 +173,22 @@ describe('reading YouTube without a key', () => {
     const d = await readFree(q('url=' + encodeURIComponent(`https://www.youtube.com/playlist?list=${PL}`)), f);
     expect(d).toMatchObject({ p: { t: 'New' }, v: [{ y: 'aaaaaaaaaaa', t: 'One', d: 3723 }, { y: 'bbbbbbbbbbb', t: 'Two', d: 545 }], cont: 'c9' });
   });
+  it('in the newer layout, pages on past the first 100 lectures (not to the comments)', async () => {
+    const lockup = (id: string) => ({ lockupViewModel: { contentId: id, contentType: 'LOCKUP_CONTENT_TYPE_VIDEO', metadata: { lockupMetadataViewModel: { title: { content: id } } } } });
+    const more = (token: string) => ({ continuationItemViewModel: { continuationCommand: { innertubeCommand: { continuationCommand: { token } } } } });
+    const comments = { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'comments' } } } };
+    const f = (async (_u: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      const page = body.continuation === 'p2'
+        ? { contents: [lockup('aaaaaaaaaaa')], onResponseReceivedActions: [{ appendContinuationItemsAction: { continuationItems: [lockup('ccccccccccc')] } }], panels: [comments] }
+        : { metadata: { playlistMetadataRenderer: { title: 'Long' } }, panels: [comments], contents: [lockup('aaaaaaaaaaa'), lockup('bbbbbbbbbbb'), more('p2')] };
+      return new Response(JSON.stringify(page));
+    }) as unknown as typeof fetch;
+    const d = await readFree(q('url=' + encodeURIComponent(`https://www.youtube.com/playlist?list=${PL}`)), f);
+    expect([d.v.map((x) => x.y), d.cont]).toEqual([['aaaaaaaaaaa', 'bbbbbbbbbbb'], 'p2']);
+    const next = await readFree(q(`pl=${PL}&cont=p2`), f);
+    expect([next.v.map((x) => x.y), next.cont]).toEqual([['ccccccccccc'], undefined]);
+  });
   it('gets chapters from the description, else from YouTube’s chapter panel', async () => {
     expect((await readFree(q('v=aaaaaaaaaaa'), freeFetch())).v[0]).toEqual({ y: 'aaaaaaaaaaa', t: 'Free aaaaaaaaaaa', d: 600, c: [[0, 'Intro'], [600, 'Limits'], [1200, 'Laws']] });
     expect((await readFree(q('v=bbbbbbbbbbb'), freeFetch())).v[0].c).toEqual([[0, 'Start'], [90, 'Middle']]);

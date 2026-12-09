@@ -23,7 +23,7 @@ The Streamlit app in the folder above keeps working as before. Nothing here chan
 | 🃏 Flashcards and 🔁 reviews | Cards under any chapter or topic: write them, or turn `Q: …` / `A: …` lines and `term :: meaning` in your notes into cards in one click. Practise them (keys: Space, then 1 to 4) on the same schedule as the ChapterBox app, so cards move both ways in a backup, and download them for Anki. Chapters you rate 😵 Hard or star come back for quick reviews after 1, 3, 7, 16 and 35 days (switch it off in ⚙️ Settings) |
 | 🔎 Search | One box for your chapter names, your notes and your flashcards (every word has to be there, in any order), with ▶ Open to go straight to the chapter |
 | 👥 Friends | Study groups like YPT: make a group and invite friends with its link (on WhatsApp, the share sheet, or copied: `/join?code=…` shows whose group it is and joins with one tap, even through sign-up), or join one with its invite code, and a live board of everyone's study time (today, this week, this month), who is studying right now, goals and streaks. The same groups as the Streamlit app's 👥 Friends, so friends on either app see each other. Nothing is shared until you press 👥 Start, and then only your name, a status line, your study time per day, your goal, your streak and whether a timer is running |
-| 📚 Courses | 🚀 Popular free courses for JEE and NEET (one tap per subject), add a playlist or lecture by its link (works without setup, better with a YouTube API key, step 5), the 📥 Grab chapters bookmark (no key needed), split lectures into parts (with Claude, step 6, the parts get 🏷 topic names from what is said in them), import a backup (adds only, never removes), download a backup |
+| 📚 Courses | 🚀 Popular free courses for JEE and NEET (one tap per subject) and programming (C, Python, C++, Java, HTML, CSS and JavaScript, in Hindi or English: tap the languages you want), add a playlist or lecture by its link (works without setup, better with a YouTube API key, step 5), the 📥 Grab chapters bookmark (no key needed), split lectures into parts (with Claude, step 6, the parts get 🏷 topic names from what is said in them), import a backup (adds only, never removes), download a backup |
 | ⚙️ Settings | Your account, where your data is, your time zone, your daily goal, spaced review on or off, 🤖 retrain the models now, 🧠 whether Claude is on for you, a copy of your data kept in the browser as a safety net, 🔔 Daily reminder (a notification at the time you pick, even when ChapterBox is closed, and none on days you've already reached your goal; or a repeating event in Google Calendar, Apple Calendar or Outlook) and 📲 Install the app |
 | 📲 The app | ChapterBox installs like an app from the browser (Chrome, Edge, Samsung Internet: one tap in ⚙️ Settings; iPhone and iPad: Share → Add to Home Screen): an icon on the home screen that opens full screen, with shortcuts to the timer, Watch and Friends. It opens without a connection too (the pages you've opened, with your data from the copy in the browser) |
 
@@ -54,9 +54,9 @@ is never passed (change the numbers in the file and run it again for more). With
 file says it isn't switched on yet.
 
 Then a new query with all of [`supabase/starters.sql`](../supabase/starters.sql) → **Run**, for the 🚀 popular courses
-someone new adds with one tap: a table, `starters`, with each playlist's lectures and chapters, which everyone can read
-and only a write key kept inside the database can change. Fill it as the file says. Without it (or for a playlist it
-doesn't have) the site reads the playlist from YouTube instead, which is slower.
+someone new adds with one tap: a table, `starters`, with each course's lectures and chapters (a playlist, or one long
+video), which everyone can read and only a write key kept inside the database can change. Fill it as the file says.
+Without it (or for a course it doesn't have) the site reads the course from YouTube instead, which is slower.
 
 Then, for 🔔 daily reminders, a new query with all of [`supabase/reminders.sql`](../supabase/reminders.sql) → **Run**
 (put your project's URL in it first, where it says `project_url`), and deploy the function in
@@ -165,7 +165,7 @@ nothing real is touched:
 NEXT_PUBLIC_SUPABASE_URL=https://fakeproj.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_test npm run build
 npx wrangler pages dev out --port 3100 &
 npm run e2e:cloud    # then build again without those two values before npm run e2e
-npm run e2e:dayone   # the same build: someone new from a WhatsApp invite, JEE starters, first chapter, friends on Home
+npm run e2e:dayone   # the same build: someone new from a WhatsApp invite, JEE starters, first chapter, friends on Home, programming
 npm run e2e:app      # the same build: 📲 installing, opening offline, 🔔 reminders (Settings, Home, a push arriving, iPhone), 🔥 streak
 ```
 

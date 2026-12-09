@@ -1,7 +1,10 @@
 // 🚀 The starter courses: the catalog is well formed, and adding one makes a course you can study right away.
 import { describe, expect, it } from 'vitest';
-import { courseVideos, emptyStore, ensure } from '@/lib/model';
-import { addStarter, allOptions, checkShare, EXAMS, examOf, hasOption, optionById, PART_MIN, readStarter, starterFor, type StarterList } from '@/lib/starters';
+import { courseVideos, emptyStore, ensure, parts } from '@/lib/model';
+import {
+  addStarter, allOptions, checkShare, EXAMS, examOf, facts, hasList, hasOption, hrs, linkOf, oneVideo, optionById, PART_MIN,
+  readStarter, starterFor, type StarterList,
+} from '@/lib/starters';
 import type { Share } from '@/lib/youtube';
 
 const LIST: StarterList = { id: 'PLxyGaR3hEy3gYPGsrnKx-XAi3yV6rocEx', name: 'Physics · PW Manzil 2026', lectures: 26, hours: 178.5 };
@@ -13,32 +16,69 @@ const share = (): Share => ({
   ],
 });
 
+const C = optionById('apna-c')!.lists[0]; // a programming course that is one long video with chapters
+
 describe('the catalog', () => {
-  it('has JEE and NEET, each subject with a suggested series first', () => {
-    expect(EXAMS.map((e) => e.id)).toEqual(['jee', 'neet']);
+  it('has JEE, NEET and programming, each subject with a suggested series first', () => {
+    expect(EXAMS.map((e) => e.id)).toEqual(['jee', 'neet', 'code']);
     expect(examOf('jee')!.subjects.map((s) => s.subject)).toEqual(['Physics', 'Chemistry', 'Maths']);
     expect(examOf('neet')!.subjects.map((s) => s.subject)).toEqual(['Physics', 'Chemistry', 'Biology']);
+    expect(examOf('code')!.subjects.map((s) => s.subject)).toEqual(['C', 'Python', 'C++', 'Java', 'HTML', 'CSS', 'JavaScript']);
+    expect(EXAMS.map((e) => [e.pick, e.unit])).toEqual([['each', 'subject'], ['each', 'subject'], ['some', 'language']]);
     expect(examOf('other')).toBeNull();
     for (const e of EXAMS) for (const s of e.subjects) expect(s.options.length).toBeGreaterThan(0);
   });
-  it('every playlist is a real-looking YouTube playlist id, listed once, with a short name', () => {
-    const ids = allOptions().flatMap((o) => o.lists.map((l) => l.id));
-    expect(new Set(ids).size).toBe(ids.length);
-    for (const o of allOptions()) {
-      expect(optionById(o.id)).toBe(o);
-      for (const l of o.lists) {
-        expect(l.id).toMatch(/^PL[\w-]{16,40}$/);
-        expect(l.name).toMatch(/^[A-Z][\w ]+ · /);
-        expect(l.lectures).toBeGreaterThan(0);
-        expect(l.hours).toBeGreaterThan(0);
-      }
+  it('every language has courses in Hindi and in English, Hindi first', () => {
+    for (const s of examOf('code')!.subjects) {
+      expect(s.options.map((o) => o.lang).join(' ')).toMatch(/^Hindi( Hindi)* English( English)*$/);
+      expect(s.options.length).toBeLessThanOrEqual(4);
+      const first = s.options[0].lists[0];
+      expect(oneVideo(first) ? first.chapters : first.lectures).toBeGreaterThan(1); // the suggested one has chapters
     }
   });
-  it('knows a starter playlist by its YouTube link', () => {
+  it('every starter is a real-looking YouTube playlist or video, listed once, with a short name', () => {
+    const ids = allOptions().flatMap((o) => o.lists.map((l) => l.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(allOptions().map((o) => o.id)).size).toBe(allOptions().length);
+    for (const e of EXAMS)
+      for (const s of e.subjects)
+        for (const o of s.options) {
+          expect(optionById(o.id)).toBe(o);
+          for (const l of o.lists) {
+            if (oneVideo(l)) {
+              expect(l.lectures).toBe(1);
+              expect(l.chapters === 0 || l.chapters! > 1).toBe(true); // 0: no chapters, cut into parts
+              expect(linkOf(l)).toBe(`https://www.youtube.com/watch?v=${l.id}`);
+            } else {
+              expect(l.id).toMatch(/^PL[\w-]{16,40}$/);
+              expect(linkOf(l)).toBe(`https://www.youtube.com/playlist?list=${l.id}`);
+            }
+            if (o.lists.length === 1) expect(l.name.startsWith(`${s.subject} · `)).toBe(true); // the Add button says "Add Python"
+            expect(l.name).toMatch(/^[A-Z][\w +#]* · \S/);
+            expect(l.lectures).toBeGreaterThan(0);
+            expect(l.hours).toBeGreaterThan(0);
+          }
+        }
+  });
+  it('says what each one is in a line', () => {
+    expect(facts(optionById('pw-physics')!)).toBe('Hinglish · 26 lectures · 179 h');
+    expect(facts(optionById('pw-chemistry')!)).toBe('Hinglish · 24 lectures · 154 h · 3 playlists');
+    expect(facts({ id: 'x', series: '', channel: '', lang: 'English', lists: [{ id: 'rfscVS0vtbw', name: 'Python · x', lectures: 1, hours: 4.45, chapters: 18 }] }))
+      .toBe('English · one video, 18 chapters · 4.5 h');
+    expect(facts(optionById('apna-html')!)).toBe('Hindi · one video in 30-minute parts · 2 h');
+    expect(facts(optionById('harry-java')!)).toBe('Hindi · 113 lectures · 29 h');
+    expect([hrs(0.4), hrs(1.2), hrs(6.9), hrs(10.53), hrs(178.5)]).toEqual(['24 min', '1 h', '7 h', '11 h', '179 h']);
+  });
+  it('knows a starter by its YouTube link', () => {
     expect(starterFor(`https://www.youtube.com/playlist?list=${LIST.id}`)?.name).toBe(LIST.name);
     expect(starterFor(`https://www.youtube.com/watch?v=wE0xrUuJLnk&list=${LIST.id}&index=2`)?.id).toBe(LIST.id);
     expect(starterFor('https://www.youtube.com/playlist?list=PLsomethingElse12345')).toBeNull();
     expect(starterFor('https://youtu.be/wE0xrUuJLnk')).toBeNull();
+    // a course that is one video: by its own link (not when the link is to another playlist)
+    expect(starterFor(`https://youtu.be/${C.id}?t=120`)).toBe(C);
+    expect(starterFor(`https://www.youtube.com/watch?v=${C.id}`)).toBe(C);
+    expect(starterFor(`https://www.youtube.com/watch?v=${C.id}&list=RD${C.id}&start_radio=1`)).toBe(C);
+    expect(starterFor(`https://www.youtube.com/watch?v=${C.id}&list=PLsomethingElse12345`)).toBeNull();
   });
 });
 
@@ -55,6 +95,20 @@ describe('adding one', () => {
     const o = optionById('pw-physics')!;
     expect(hasOption(s, o)).toBe(true);
     expect(hasOption(s, optionById('pw-maths')!)).toBe(false);
+  });
+  it('a course that is one long video becomes a course with that lecture and its chapters', () => {
+    const s = emptyStore();
+    const copy: Share = { p: { id: C.id, t: 'C Language Tutorial for Beginners (with Notes & Practice Questions)' }, v: [
+      { y: C.id, t: 'C Language Tutorial for Beginners (with Notes & Practice Questions)', d: 37927, c: [[0, 'Introduction'], [618, 'Variables'], [2400, 'Instructions']] },
+    ] };
+    const r = addStarter(s, C, copy, 'code', 1_000);
+    expect(r.course).toMatchObject({ id: C.id, title: C.name, starter: 'code' });
+    const vids = courseVideos(s, r.course!);
+    expect(vids.length).toBe(1);
+    expect(parts(s, vids[0]).map((p) => p.title)).toEqual(['Introduction', 'Variables', 'Instructions']);
+    expect(hasList(s, C.id)).toBe(true);
+    expect(hasOption(s, optionById('apna-c')!)).toBe(true);
+    expect(hasOption(s, optionById('harry-c')!)).toBe(false);
   });
   it('adding it again keeps what you did', () => {
     const s = ensure(emptyStore());
