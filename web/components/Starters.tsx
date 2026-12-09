@@ -113,7 +113,10 @@ export function StarterPicker({ exam, onAdded, button = 'Add' }: { exam: Exam; o
         <button className="primary" disabled={!todo.length || !!busy} onClick={go}>
           {busy || (todo.length ? `${button} ${todo.length === 1 ? todo[0].lists[0].name.split(' · ')[0] : `${todo.length} ${exam.unit}s`}` : chosen.length ? 'All added ✓' : `Pick a ${exam.unit}`)}
         </button>
-        <span className="muted small">Free lectures on YouTube, split into chapters for you. Remove or add more any time in Courses.</span>
+        <span className="muted small">
+          Free lectures on YouTube, split into chapters for you{some ? ', each with a 🧩 practice task: a chapter is done once you solve it' : ''}.
+          Remove or add more any time in Courses.
+        </span>
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import {
 import { makeDiff, todayPlan } from './coach/planner';
 import type { Brain } from './coach/schedule';
 import { pySum, roundHalfEven } from './py';
+import { needsPractice } from './practice';
 
 export const MATERIAL_TYPES: Record<string, string> = { book: '📘 Book', notes: '📝 Notes or PDF', questions: '🧩 Question bank', topics: '📋 Topic list' };
 export const KINDS: Record<string, string> = {
@@ -255,7 +256,7 @@ export function finishRun(
       finished &&= reached;
     }
     if (finished) {
-      if (!v.done[p.key]) {
+      if (!v.done[p.key] && !needsPractice(s, v, p)) { // (a coding chapter is done once its 🧩 task is solved)
         v.done[p.key] = true;
         scheduleReview(s, v, p.key, reviewKind(v, p.key, diffOf(v, p)), today);
       }

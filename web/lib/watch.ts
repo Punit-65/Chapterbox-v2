@@ -50,7 +50,11 @@ export function nextLecture(s: Store, v: Video): Video | null {
   return i >= 0 && i < vids.length - 1 ? vids[i + 1] : null;
 }
 
-export type ChapterItem = { key: string; n: number; title: string; len: string; done: boolean; star: boolean; diff: 0 | 1 | 2; note: boolean; q: boolean };
+export type ChapterItem = {
+  key: string; n: number; title: string; len: string; done: boolean; star: boolean; diff: 0 | 1 | 2; note: boolean; q: boolean;
+  /** watched, but its 🧩 practice task is still to solve */
+  prac?: boolean;
+};
 /** The lecture's chapters for the list beside the player: number, length, done, ⭐ revise, how hard, 📝 notes, ❓ marks. */
 export function chapterItems(s: Store, v: Video): ChapterItem[] {
   const ps = parts(s, v);

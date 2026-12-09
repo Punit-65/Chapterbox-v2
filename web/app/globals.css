@@ -751,3 +751,18 @@ button.li.golec.ch .at { width: 4.2rem; flex: none; color: var(--muted); font-va
 .li.remindrow .grow { flex: 1 1 18rem; }
 .remindbar .offer { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .7rem; }
 .remindbar .offer .at { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; }
+
+/* 🧩 practice task under a coding chapter */
+details.practice { padding: .7rem 1rem; border-left: 3px solid var(--warn); }
+details.practice[open] summary { margin-bottom: .4rem; }
+details.practice summary { color: var(--text); font-weight: 600; }
+.ptask { margin: .4rem 0 .6rem; white-space: pre-wrap; }
+.pwrong { color: var(--warn); margin: .4rem 0 0; }
+.pgrid { display: grid; grid-template-columns: 1fr 400px; gap: .6rem; margin-bottom: .6rem; }
+.pcode { min-height: 220px; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; }
+.pview { width: 400px; max-width: 100%; height: 220px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.pchecks { list-style: none; padding: 0; margin: .5rem 0 0; }
+.pchecks li.ok { color: var(--ok); }
+.pchecks li.no { color: var(--warn); }
+@media (max-width: 900px) { .pgrid { grid-template-columns: 1fr; } }
+.cbl-prac { color: var(--warn); }

@@ -88,6 +88,14 @@ export default function Settings() {
           <input type="checkbox" className="switch" aria-label="Plan spaced reviews" checked={store.settings?.revise !== false}
             onChange={(e) => update((s) => void (s.settings.revise = e.target.checked), { toast: e.target.checked ? '🔁 Spaced review on' : 'Spaced review off' })} />
         </label>
+        <label className="li">
+          <span className="grow">
+            <span className="t">Practice in coding courses</span><br />
+            <span className="s">Each chapter of a programming starter course has a 🧩 task, and counts as done only once you solve it, not when the video ends</span>
+          </span>
+          <input type="checkbox" className="switch" aria-label="Practice tasks in coding courses" checked={store.settings?.practice !== false}
+            onChange={(e) => update((s) => void (s.settings.practice = e.target.checked), { toast: e.target.checked ? '🧩 Practice on' : 'Practice off: ticking a coding chapter is enough' })} />
+        </label>
       </div>
 
       <ReminderCard />
