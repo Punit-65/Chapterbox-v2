@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import CardsPanel from '@/components/CardsPanel';
+import { FirstMinutes } from '@/components/FirstDay';
 import Practice from '@/components/Practice';
 import { Quiz, useNameParts } from '@/components/Claude';
 import Page from '@/components/Page';
@@ -24,9 +25,11 @@ import {
 import {
   chapterItems, firstOpen, lectureGroups, lectureProgress, lectureToOpen, level, neighbours, nextLecture, playable, resumeAt, thumb, type Spot,
 } from '@/lib/watch';
+import { isNewcomer } from '@/lib/firstday';
 import { brainOf } from '@/lib/ml';
 import { finishPart, needsPractice, watchedOnly } from '@/lib/practice';
 import { running } from '@/lib/selfstudy';
+import { cloudOn } from '@/lib/supabase';
 import { splitLectures } from '@/lib/youtube';
 
 export default function WatchPage() {
@@ -268,6 +271,9 @@ function Watch() {
     const pp = findPart(store, v, key);
     if (pp && pp.idx !== p.idx) go(v.id, pp.idx);
   };
+  // someone new (lib/firstday.ts): the line under the player shows their first 5 minutes filling up, so the player tells
+  // the time played every 5 seconds instead of 15 (it's still saved only as often as before)
+  const newcomer = cloudOn() && isNewcomer(store);
 
   return (
     <Page wide>
@@ -300,8 +306,9 @@ function Watch() {
             </div>
           </div>
           <Player ytId={v.ytId} a={to != null ? p.start + from : p.start} b={to != null ? p.start + to : p.end} at={p.start + from} nonce={sel!.nonce} play={sel!.play}
-            onPos={onPos} onEnd={onEnd} onPlayed={onPlayed} onDuration={onDuration} onConfused={confused} onNav={(g) => goTo(g === 'next' ? next : prev)}
-            control={control} />
+            onPos={onPos} onEnd={onEnd} onPlayed={onPlayed} tellEvery={newcomer ? 5000 : undefined} onDuration={onDuration} onConfused={confused}
+            onNav={(g) => goTo(g === 'next' ? next : prev)} control={control} />
+          {cloudOn() && <FirstMinutes />}
 
           <div className="card winfo">
             <div className="row">

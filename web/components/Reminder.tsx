@@ -153,9 +153,9 @@ export function ReminderCard() {
   );
 }
 
-/** One line on Home and on the first-day page: "Get a reminder every day at 7:00 PM [Turn on]". Only where it can
- *  work (signed in, a browser that can get notifications), until you've set one or closed this. */
-export function ReminderOffer({ where }: { where: 'home' | 'start' }) {
+/** One line on Home, and on Watch right after your first 5 minutes: "A reminder at 7:00 PM [Turn on]". Only where it
+ *  can work (signed in, a browser that can get notifications), until you've set one or closed this. */
+export function ReminderOffer({ where }: { where: 'home' | 'watch' }) {
   const { store, update } = useStore();
   const [state, setState] = useState<PushState | null>(null);
   const [at, setAt] = useState(() => suggestAt(store));
@@ -167,7 +167,7 @@ export function ReminderOffer({ where }: { where: 'home' | 'start' }) {
   return (
     <div className="card remindbar">
       <span className="grow offer">
-        <b>🔔 {where === 'start' ? 'Want a nudge every day?' : 'Never miss a day'}</b>
+        <b>🔔 {where === 'watch' ? 'Want a nudge tomorrow too?' : 'Never miss a day'}</b>
         <span className="at">
           <span className="muted">A reminder at</span>
           <input type="time" value={at} step={300} aria-label="Reminder time" onChange={(e) => setAt(e.target.value)} />

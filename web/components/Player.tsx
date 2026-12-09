@@ -6,6 +6,7 @@
 // are drawn straight into the page four times a second (not through React).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { beforeLeave } from '@/lib/leave';
 
 declare global {
   interface Window {
@@ -59,8 +60,11 @@ type Props = {
    *  the page (idle: auto-play doesn't go on by itself for someone who has gone away) */
   onEnd: (end: { from: number; at: number; idle: number }) => void;
   /** the video really played for secs seconds of clock time (paused time is not in it; 2× speed counts as it really
-   *  took): told every 15 seconds or so while it plays, and when it stops */
+   *  took): told every 15 seconds or so while it plays (tellEvery), when it stops, and when you leave the page */
   onPlayed?: (secs: number) => void;
+  /** how often to tell onPlayed while it plays, in ms (default 15 s; Watch asks for less while you are new, so your
+   *  first minutes move along as you watch) */
+  tellEvery?: number;
   onNav?: (go: 'next' | 'prev') => void;
   /** how long the video is (seconds), told once YouTube knows it */
   onDuration?: (secs: number) => void;
@@ -238,7 +242,7 @@ export default function Player(props: Props) {
   };
   /** tell the page the time played so far (once there are a few seconds of it, or now when it stopped) */
   const tellPlayed = (all = false) => {
-    if (S.playMs >= (all ? 1000 : 15_000)) {
+    if (S.playMs >= (all ? 1000 : Math.max(1000, S.data.tellEvery ?? 15_000))) {
       const secs = Math.round(S.playMs / 1000);
       S.playMs -= secs * 1000;
       S.data.onPlayed?.(secs);
@@ -415,9 +419,11 @@ export default function Player(props: Props) {
     };
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', flush);
+    const stopLeave = beforeLeave(flush); // and before the page's data is saved on leaving (lib/leave.ts)
     return () => {
       dead = true;
       flush();
+      stopLeave();
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', flush);
       for (const ev of INPUT) document.removeEventListener(ev, onInput, { capture: true });

@@ -9,6 +9,7 @@ import { forgetFiles } from '@/lib/files';
 import { forgetCarry, mergeGuest, pendingCarry } from '@/lib/guest';
 import '@/lib/install'; // catches the browser's "install this app" offer as early as it comes
 import { registerWorker, unsubscribe } from '@/lib/push';
+import { leaving } from '@/lib/leave';
 import { attachRef, captureRef } from '@/lib/ref';
 import { type Store } from '@/lib/model';
 import { cloudOn, supabase } from '@/lib/supabase';
@@ -57,6 +58,7 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
   const urgent = useRef(false); // a change worth warning about if the tab closes before it's saved (not just watch time)
   const urgentSaving = useRef(false);
   const failed = useRef(false);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const updateRef = useRef<Ctx['update']>(() => {});
 
   // ---- who is signed in ----
@@ -166,10 +168,16 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
     await doSave();
   }, [doSave]);
 
+  /** A message at the bottom for 3.5 s (the same one again shows it for 3.5 s more, not just what was left). */
   const toast = useCallback((msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg((m) => (m === msg ? '' : m)), 3500);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => {
+      toastTimer.current = null;
+      setToastMsg('');
+    }, 3500);
   }, []);
+  useEffect(() => () => void (toastTimer.current && clearTimeout(toastTimer.current)), []);
 
   const update = useCallback<Ctx['update']>(
     (fn, opts) => {
@@ -190,9 +198,13 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
 
   // ---- leaving and coming back ----
   useEffect(() => {
+    // Leaving: first what the page still has to tell (the player: the seconds it played since it last said, lib/leave.ts),
+    // then the save, so it has them.
     const away = () => {
-      if (document.visibilityState === 'hidden') void flush();
-      else void catchUp();
+      if (document.visibilityState === 'hidden') {
+        leaving();
+        void flush();
+      } else void catchUp();
     };
     const catchUp = async () => {
       const p = place.current, s = storeRef.current;
@@ -207,6 +219,7 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
       }
     };
     const unload = (e: BeforeUnloadEvent) => {
+      leaving();
       if (dirty.current) void flush();
       if (urgent.current || urgentSaving.current) e.preventDefault(); // "Leave site?": a tick or a note isn't saved yet
     };
