@@ -38,4 +38,5 @@ Then press **Continue with Google** (on 🏠 Home the first time the app opens, 
 - What friends see: your name, a status line, your study time per day, your daily goal, your streak and whether a timer is running. Never your courses or notes. Only people in your groups see anything.
 - A free project pauses after a week with no use at all; using the app keeps it awake, and **Resume** in the Supabase dashboard brings it back with its data.
 - Limits: 50 people per group, 20 groups per person.
+- The website's *Continue as guest* (web/README.md step 4b, [`guests.sql`](guests.sql)): guests can't use Friends; the database refuses them too.
 - On your own domain (not `*.streamlit.app`)? Add `app_url = "https://your.domain"` under `[social]` and that address to the Redirect URLs (step 1.3).

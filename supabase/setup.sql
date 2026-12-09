@@ -63,6 +63,7 @@ language plpgsql security definer set search_path = public as $$
 declare g groups;
 begin
   if auth.uid() is null then raise exception 'Log in first'; end if;
+  if coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) then raise exception 'Sign in with Google to use Friends'; end if; -- guests (supabase/guests.sql)
   if (select count(*) from groups where owner = auth.uid()) >= 10 then raise exception 'You can own at most 10 groups'; end if;
   insert into groups (name, about, goal, owner) values (trim(p_name), coalesce(trim(p_about), ''), coalesce(p_goal, 0), auth.uid()) returning * into g;
   insert into members (group_id, user_id) values (g.id, auth.uid());
@@ -75,6 +76,7 @@ language plpgsql security definer set search_path = public as $$
 declare g groups;
 begin
   if auth.uid() is null then raise exception 'Log in first'; end if;
+  if coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) then raise exception 'Sign in with Google to use Friends'; end if; -- guests (supabase/guests.sql)
   select * into g from groups where code = upper(trim(p_code));
   if g.id is null then raise exception 'No group with that code'; end if;
   if (select count(*) from members where group_id = g.id) >= 50 then raise exception 'That group is full (50 people)'; end if;

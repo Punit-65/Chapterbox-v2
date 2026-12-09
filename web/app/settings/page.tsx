@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ClaudeCard } from '@/components/Claude';
+import { SaveWithGoogle } from '@/components/Guest';
 import { InstallCard } from '@/components/Install';
 import Page from '@/components/Page';
 import { ReminderCard } from '@/components/Reminder';
@@ -38,7 +39,15 @@ export default function Settings() {
       <div className="card">
         <div className="bh">Account</div>
         <div className="li">
-          {user ? (
+          {user?.guest ? (
+            <>
+              <div className="grow">
+                <div className="t">👤 Guest</div>
+                <div className="s">Saved to a guest account that only this browser can open. Add Google to keep it on every device and to use Friends.</div>
+              </div>
+              <SaveWithGoogle />
+            </>
+          ) : user ? (
             <>
               <div className="grow">
                 <div className="t">{user.name || user.email}</div>
@@ -59,6 +68,7 @@ export default function Settings() {
           )}
         </p>
         {saveError && <p className="error small">Last save failed: {saveError}</p>}
+        {user?.guest && <GuestLeave signOut={signOut} />}
       </div>
 
       <div className="card">
@@ -185,6 +195,22 @@ function YouTubeCard() {
         </>
       )}
       {key === null && <p className="muted small" style={{ margin: 0 }}>Couldn&apos;t check right now (it&apos;s asked through the site&apos;s Cloudflare function).</p>}
+    </div>
+  );
+}
+
+/** Signing a guest out loses the way back to their data, so it asks first. */
+function GuestLeave({ signOut }: { signOut: () => Promise<void> }) {
+  const [sure, setSure] = useState(false);
+  if (!sure) return <p className="small" style={{ margin: '.4rem 0 0' }}><button className="link" onClick={() => setSure(true)}>Sign out of guest mode</button></p>;
+  return (
+    <div className="card inner">
+      <p style={{ marginTop: 0 }}><b>A guest can&apos;t sign back in.</b> After signing out, this guest progress can&apos;t be opened again, on this browser or any other.</p>
+      <p className="muted small">To keep it, save it with Google above, or download a backup in <Link href="/courses">Courses</Link> first.</p>
+      <div className="row">
+        <button onClick={() => setSure(false)}>Keep it</button>
+        <button className="danger" onClick={() => void signOut()}>Sign out and lose it</button>
+      </div>
     </div>
   );
 }

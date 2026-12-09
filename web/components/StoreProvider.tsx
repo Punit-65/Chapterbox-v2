@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { forgetTranscripts } from '@/lib/aiclient';
 import { forgetFiles } from '@/lib/files';
+import { forgetCarry, mergeGuest, pendingCarry } from '@/lib/guest';
 import '@/lib/install'; // catches the browser's "install this app" offer as early as it comes
 import { registerWorker, unsubscribe } from '@/lib/push';
 import { attachRef, captureRef } from '@/lib/ref';
@@ -24,7 +25,8 @@ type Ctx = {
   update: (fn: (s: Store) => void, opts?: { delay?: number; toast?: string }) => void;
   toast: (msg: string) => void;
   place: string;
-  user: { id: string; email?: string; name?: string } | null;
+  /** guest: signed in with "Continue as guest" (no 👥 Friends until they add Google) */
+  user: { id: string; email?: string; name?: string; guest: boolean } | null;
   saveState: SaveState;
   saveError: string;
   signOut: () => Promise<void>;
@@ -55,6 +57,7 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
   const urgent = useRef(false); // a change worth warning about if the tab closes before it's saved (not just watch time)
   const urgentSaving = useRef(false);
   const failed = useRef(false);
+  const updateRef = useRef<Ctx['update']>(() => {});
 
   // ---- who is signed in ----
   useEffect(() => {
@@ -92,6 +95,18 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
         storeRef.current = s;
         setStore(s);
         setRev((r) => r + 1);
+        // signed in to Google from a guest whose Google account already had ChapterBox: add the guest's progress
+        const carry = uid && !session?.user.is_anonymous ? pendingCarry(uid) : null;
+        if (carry) {
+          try {
+            const r = mergeGuest(s, carry.data);
+            forgetCopy(carry.from);
+            updateRef.current((x) => void x, { delay: 0, toast: `👤 Your guest progress is added (${r.added} new lecture${r.added === 1 ? '' : 's'})` });
+          } catch {
+            /* not usable: leave the account as it is */
+          }
+          forgetCarry();
+        }
       },
       (e) => setLoadError(String(e?.message || e)),
     );
@@ -171,6 +186,7 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
     },
     [schedule, toast],
   );
+  updateRef.current = update;
 
   // ---- leaving and coming back ----
   useEffect(() => {
@@ -233,7 +249,7 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
     update,
     toast,
     place: place.current?.describe || '',
-    user: session ? { id: session.user.id, email: session.user.email, name: meta.full_name || meta.name } : null,
+    user: session ? { id: session.user.id, email: session.user.email, name: meta.full_name || meta.name, guest: !!session.user.is_anonymous } : null,
     saveState,
     saveError,
     signOut,
@@ -242,7 +258,7 @@ export default function StoreProvider({ children }: { children: ReactNode }) {
   return (
     <StoreCtx.Provider value={value}>
       {children}
-      {session && <FriendsSync />}
+      {session && !session.user.is_anonymous && <FriendsSync />}
       {session && <ReminderSync />}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </StoreCtx.Provider>
