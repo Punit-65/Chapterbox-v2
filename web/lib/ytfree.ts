@@ -53,7 +53,8 @@ export type FreePage = Share & { cont?: string; few?: boolean };
 
 function pageOf(j: any): { v: Share['v']; cont?: string } {
   const v: Share['v'] = [];
-  const list = find(j, 'playlistVideoListRenderer')[0] ?? find(j, 'appendContinuationItemsAction')[0] ?? j;
+  // only the list itself: elsewhere on the page (its side panels) is the token for the comments, not for more lectures
+  const list = find(j, 'playlistVideoListRenderer')[0] ?? find(j, 'appendContinuationItemsAction')[0] ?? j?.contents ?? j;
   for (const r of find(list, 'playlistVideoRenderer')) {
     if (!ID.test(r?.videoId || '') || r.isPlayable === false) continue;
     v.push({ y: r.videoId, t: text(r.title), d: +(r.lengthSeconds || 0), c: [] });
@@ -65,7 +66,9 @@ function pageOf(j: any): { v: Share['v']; cont?: string } {
     const badge = find(l, 'thumbnailBadgeViewModel').map((b) => b?.text || '').find((t) => /^\d+(:\d\d)+$/.test(t)) || '';
     v.push({ y, t: text(l.metadata?.lockupMetadataViewModel?.title), d: badge.split(':').reduce((a: number, n: string) => a * 60 + +n, 0), c: [] });
   }
-  const cont = find(find(list, 'continuationItemRenderer'), 'continuationCommand').map((c) => c?.token).find(Boolean);
+  // the next page: a "continuation item" at the end of the list (continuationItemViewModel in the newer layout)
+  const more = [...find(list, 'continuationItemRenderer'), ...find(list, 'continuationItemViewModel')];
+  const cont = find(more, 'continuationCommand').map((c) => c?.token).find(Boolean);
   return { v, cont };
 }
 

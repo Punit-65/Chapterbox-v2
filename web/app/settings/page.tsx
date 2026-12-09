@@ -167,7 +167,7 @@ function YouTubeCard() {
         <>
           <p className="small" style={{ marginTop: 0 }}>
             Works without setup, from YouTube&apos;s public pages, but YouTube sometimes doesn&apos;t answer and big playlists take a while. The
-            popular JEE and NEET courses in Courses always work.
+            popular JEE, NEET and programming courses in Courses always work.
           </p>
           <p className="small muted" style={{ marginBottom: 0 }}>
             To make every link reliable, the site&apos;s owner makes a free key: <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener noreferrer">Google Cloud → YouTube Data API v3</a> →

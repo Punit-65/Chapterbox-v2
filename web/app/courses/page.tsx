@@ -231,7 +231,7 @@ function OwnerRow({ o }: { o: Owner }) {
       <div className="grow">
         <div className="t">{o.title}</div>
         <div className="s">
-          {isCourse(o) ? `${vids.length} lectures · ` : ''}{pr.done}/{pr.total} done · {fmtDur(pr.secsTotal - pr.secsDone)} left
+          {isCourse(o) ? `${vids.length} ${vids.length === 1 ? 'lecture' : 'lectures'} · ` : ''}{pr.done}/{pr.total} done · {fmtDur(pr.secsTotal - pr.secsDone)} left
         </div>
         <div className="bar thin"><i style={{ width: `${pr.total ? (pr.done / pr.total) * 100 : 0}%` }} /></div>
         {sure && (

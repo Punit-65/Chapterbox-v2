@@ -700,10 +700,15 @@ button.exam b { font-size: 1.35rem; letter-spacing: -.01em; }
 button.exam span { color: var(--muted); font-size: .85rem; }
 button.exam:hover:not(:disabled) { border-color: var(--accent); }
 .starters .ssub { margin-bottom: 1rem; }
+.langs { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1.1rem; }
+button.lang { border-radius: 999px; padding: .5rem 1.05rem; background: var(--panel); font-weight: 600; }
+button.lang.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+button.lang.on::before { content: '✓'; color: var(--accent); font-weight: 700; }
 button.sopt { width: 100%; text-align: left; align-items: center; gap: .75rem; padding: .7rem .8rem; margin: .35rem 0 0; background: var(--panel); border-radius: 10px; }
 button.sopt .grow { display: flex; flex-direction: column; min-width: 0; }
 button.sopt .t { font-weight: 600; }
 button.sopt .s { color: var(--muted); font-size: .8rem; }
+button.sopt .s .nw { white-space: nowrap; } /* "10 h" never breaks between the number and the h */
 button.sopt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
 button.sopt .radio { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #5a6170; flex: none; }
 button.sopt.on .radio { border: 5px solid var(--accent); }
@@ -717,6 +722,7 @@ button.li.golec img { width: 96px; aspect-ratio: 16/9; object-fit: cover; border
 button.li.golec .grow { display: flex; flex-direction: column; }
 button.li.golec .play { color: var(--accent); font-size: 1.1rem; padding: 0 .4rem; }
 button.li.golec.first .t::after { content: ' · start here'; color: var(--accent); font-weight: 500; font-size: .8rem; }
+button.li.golec.ch .at { width: 4.2rem; flex: none; color: var(--muted); font-variant-numeric: tabular-nums; font-size: .85rem; }
 
 /* 👥 invites: WhatsApp green, and the banner on the landing page when an invite link was opened */
 .invite { margin: .5rem 0; }
