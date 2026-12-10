@@ -1,7 +1,7 @@
 'use client';
 // 🚀 Popular free courses to add with one tap: pick JEE or NEET, keep the suggested series for each subject (or pick
-// another teacher's, or none), and add them all at once; or pick Programming, tap the languages you want to learn and
-// pick a course for each (in Hindi or English). Used on the first-day page (/start) and in Courses.
+// another teacher's, or none), and add them all at once; or pick Programming (or ECE), tap the languages (subjects) you
+// want and pick a course for each (in Hindi, Hinglish or English). Used on the first-day page (/start) and in Courses.
 import { useState } from 'react';
 import { useStore } from './StoreProvider';
 import type { Course } from '@/lib/model';
@@ -33,14 +33,14 @@ export function useAddStarters() {
   };
 }
 
-/** JEE, NEET or Programming, as big buttons (plus whatever `extra` adds, e.g. "Something else"). */
+/** JEE, NEET, Programming or ECE, as big buttons (plus whatever `extra` adds, e.g. "Something else"). */
 export function ExamButtons({ onPick, extra }: { onPick: (e: Exam) => void; extra?: React.ReactNode }) {
   return (
     <div className="exams">
       {EXAMS.map((e) => (
         <button key={e.id} className="exam" onClick={() => onPick(e)}>
           <b>{e.name}</b>
-          <span>{e.about}: {e.subjects.map((s) => s.subject).join(', ')}</span>
+          <span>{e.about}: {e.topics ?? e.subjects.map((s) => s.subject).join(', ')}</span>
         </button>
       ))}
       {extra}
@@ -48,9 +48,9 @@ export function ExamButtons({ onPick, extra }: { onPick: (e: Exam) => void; extr
   );
 }
 
-/** Each subject of an exam with its series to choose from, and one button that adds them all. For programming
- *  (`pick: 'some'`) nothing is picked at first: tap the languages you want (each then shows its courses, the first one
- *  picked), so it stays short. */
+/** Each subject of an exam with its series to choose from, and one button that adds them all. For programming and
+ *  ECE (`pick: 'some'`) nothing is picked at first: tap the languages or subjects you want (each then shows its
+ *  courses, the first one picked), so it stays short. */
 export function StarterPicker({ exam, onAdded, button = 'Add' }: { exam: Exam; onAdded: (a: Added) => void; button?: string }) {
   const { store, toast } = useStore();
   const add = useAddStarters();
@@ -63,6 +63,9 @@ export function StarterPicker({ exam, onAdded, button = 'Add' }: { exam: Exam; o
   const chosen = exam.subjects.map((s) => s.options.find((o) => o.id === pick[s.subject])).filter((o): o is StarterOption => !!o);
   const todo = chosen.filter((o) => !hasOption(store, o));
   const shown = some ? exam.subjects.filter((s) => pick[s.subject]) : exam.subjects;
+  /** "Add Biology", "Add Communication" (whose course is two playlists), "Add 3 subjects". */
+  const what = (opts: StarterOption[]) =>
+    opts.length === 1 ? exam.subjects.find((s) => s.options.includes(opts[0]))?.subject ?? opts[0].lists[0].name.split(' · ')[0] : `${opts.length} ${exam.unit}s`;
   const go = async () => {
     setBusy('Adding…');
     try {
@@ -111,10 +114,10 @@ export function StarterPicker({ exam, onAdded, button = 'Add' }: { exam: Exam; o
       ))}
       <div className="row sgo">
         <button className="primary" disabled={!todo.length || !!busy} onClick={go}>
-          {busy || (todo.length ? `${button} ${todo.length === 1 ? todo[0].lists[0].name.split(' · ')[0] : `${todo.length} ${exam.unit}s`}` : chosen.length ? 'All added ✓' : `Pick a ${exam.unit}`)}
+          {busy || (todo.length ? `${button} ${what(todo)}` : chosen.length ? 'All added ✓' : `Pick a ${exam.unit}`)}
         </button>
         <span className="muted small">
-          Free lectures on YouTube, split into chapters for you{some ? ', each with a 🧩 practice task: a chapter is done once you solve it' : ''}.
+          Free lectures on YouTube, split into chapters for you{exam.id === 'code' ? ', each with a 🧩 practice task: a chapter is done once you solve it' : ''}.
           Remove or add more any time in Courses.
         </span>
       </div>
@@ -122,13 +125,13 @@ export function StarterPicker({ exam, onAdded, button = 'Add' }: { exam: Exam; o
   );
 }
 
-/** Courses' card: what you picked before (or the JEE/NEET/Programming buttons), then the picker. */
+/** Courses' card: what you picked before (or the JEE/NEET/Programming/ECE buttons), then the picker. */
 export function StarterCard({ open }: { open: boolean }) {
   const { store, update, toast } = useStore();
   const [exam, setExam] = useState<Exam | null>(() => examOf(store.settings?.exam));
   return (
     <details className="card" open={open}>
-      <summary>Popular free courses for JEE, NEET and programming</summary>
+      <summary>Popular free courses for JEE, NEET, programming and ECE</summary>
       {!exam ? (
         <ExamButtons onPick={(e) => {
           setExam(e);

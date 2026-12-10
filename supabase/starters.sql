@@ -1,6 +1,7 @@
--- ChapterBox 🚀 starter courses: popular free YouTube courses (JEE, NEET, programming) with their lectures and chapters,
--- read once from YouTube and kept here, so someone new adds their subjects with one tap, even when YouTube won't answer
--- the site. Run this once in the same Supabase project (SQL Editor → New query → paste → Run). Safe to run again.
+-- ChapterBox 🚀 starter courses: popular free YouTube courses (JEE, NEET, programming, ECE) with their lectures and
+-- chapters, read once from YouTube and kept here, so someone new adds their subjects with one tap, even when YouTube
+-- won't answer the site. Run this once in the same Supabase project (SQL Editor → New query → paste → Run). Safe to run
+-- again.
 -- Everyone can read them. They are written only through put_starter() with the write key kept in private.keys (the
 -- private schema isn't reachable through the API). The list of courses is in web/lib/starters.ts; each is a playlist
 -- (id = playlist id) or one long video (id = its 11-character video id, and v holds just that video).

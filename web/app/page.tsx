@@ -71,7 +71,7 @@ export default function Home() {
           <p style={{ marginTop: 0 }}>No courses yet.</p>
           {cloudOn() && (
             <>
-              <p className="muted">Preparing for JEE or NEET, or learning to code? Add free full courses in one tap, already split into chapters.</p>
+              <p className="muted">Preparing for JEE or NEET, learning to code, or studying ECE? Add free full courses in one tap, already split into chapters.</p>
               <div className="row" style={{ marginBottom: '.7rem' }}>
                 {EXAMS.map((e) => <Link key={e.id} className="btn primary" href={`/start?exam=${e.id}`}>{e.cta}</Link>)}
               </div>

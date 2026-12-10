@@ -20,6 +20,7 @@ const FAQ: [string, string][] = [
   ['Is it really free?', 'Yes. No ads, no paid plan. The code is open source on GitHub (MIT).'],
   ['Does it work for JEE, NEET, boards or college?', 'Any course that lives on YouTube works: PW, Unacademy, Vedantu, NPTEL, Khan Academy or your teacher’s own playlist. You can add your own books and topic lists too.'],
   ['Can I learn programming on it?', 'Yes. Pick C, Python, C++, Java, HTML, CSS or JavaScript and a free full course from YouTube, in Hindi or English, is added in one tap, already split into chapters you can tick off.'],
+  ['I’m in ECE. Is there something for me?', 'Yes. Tap the subjects you’re studying, for your semester or for GATE: network theory, electronic devices, analog and digital electronics, signals and systems, control, communication, electromagnetics, microprocessors and DSP. The most-watched free courses on YouTube, in English, Hindi or Hinglish, are added in one tap.'],
   ['Does it work on my phone?', 'Yes, it is a website that works in your phone’s browser. Your progress is saved to your account and follows you to every device.'],
   ['What do you do with my data?', 'Your courses and progress are stored in your own account. Friends in your group see only your name, study time and streak.'],
 ];
