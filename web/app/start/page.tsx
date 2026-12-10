@@ -1,6 +1,6 @@
 'use client';
-// 🚀 The first day: what you study for (JEE, NEET, programming or something else), your subjects' lectures added with
-// one tap (popular free courses, already split into chapters), and then straight into Watch with the first chapter
+// 🚀 The first day: what you study for (JEE, NEET, programming, ECE or something else), your subjects' lectures added
+// with one tap (popular free courses, already split into chapters), and then straight into Watch with the first chapter
 // playing: nothing in between, as most people who left did so before they had watched a minute. Friends come later:
 // an invite link joins its group before this page (/join), and Home offers making a group and the daily reminder.
 // Every step can be skipped; once finished or skipped it's marked in your data (settings.start) and Home doesn't send
@@ -80,10 +80,10 @@ export default function Start() {
 
       {step === 'pick' && exam && (
         <>
-          {exam.pick === 'some' ? (
+          {exam.heading ? (
             <>
-              <h1>Learn to code</h1>
-              <p className="lead">Tap the languages you want to learn. Each has the most-watched free full courses on YouTube, in Hindi or English, already split into chapters. The first chapter starts right after you add them.</p>
+              <h1>{exam.heading}</h1>
+              <p className="lead">{exam.lead}</p>
             </>
           ) : (
             <>

@@ -6,14 +6,14 @@ import './globals.css';
 const SITE = 'https://chapterbox-v2.pages.dev';
 const TITLE = 'ChapterBox: YouTube lectures split into chapters, study timer and study groups';
 const DESCRIPTION =
-  'Free study site for JEE, NEET, programming and every student who learns from YouTube. Split long lectures and playlists into chapters you can tick off, track study time like YPT, plan your week, flashcards and live study groups. No ads, open source.';
+  'Free study site for JEE, NEET, programming, ECE and every student who learns from YouTube. Split long lectures and playlists into chapters you can tick off, track study time like YPT, plan your week, flashcards and live study groups. No ads, open source.';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
   title: { default: TITLE, template: '%s · ChapterBox' },
   description: DESCRIPTION,
   applicationName: 'ChapterBox',
-  keywords: ['YouTube lecture chapters', 'study planner', 'study timer', 'YPT alternative', 'JEE study planner', 'NEET study planner', 'learn programming free', 'study with friends', 'flashcards', 'focus timer', 'free study app'],
+  keywords: ['YouTube lecture chapters', 'study planner', 'study timer', 'YPT alternative', 'JEE study planner', 'NEET study planner', 'learn programming free', 'ECE lectures', 'GATE ECE preparation', 'study with friends', 'flashcards', 'focus timer', 'free study app'],
   alternates: { canonical: '/' },
   openGraph: {
     type: 'website',

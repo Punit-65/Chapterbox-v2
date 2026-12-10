@@ -6,6 +6,8 @@
 //     a 👋 nudge; "Show everything" opens the rest. Friends has the WhatsApp invite; Courses adds more starters.
 //  B. No invite: NEET, straight into Watch; Home then invites you to make a group, which gives a WhatsApp link.
 //  C. Programming: tap two languages, pick a course for each (one long video with chapters): C's first chapter plays.
+//  D. ECE: tap two subjects, pick GATE Wallah's Hinglish one-shots for one (2-hour lectures without chapters, cut into
+//     30-minute parts) and keep the suggested course for the other (two playlists): the first part plays, no 🧩 task.
 // Run like e2e/cloud.mjs (a build with the pretend project's settings, served on :3100), then: node e2e/dayone.mjs
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -40,6 +42,20 @@ for (const [lang, id] of Object.entries(CODE))
   db.starters.push({ id, data: { p: { id, t: `${lang} full course` }, at: '2026-12-08T16:00:00Z', v: [
     { y: id, t: `${lang} Tutorial for Beginners (full course)`, d: 36000, c: [[0, 'Introduction'], [900, 'Install and first program'], [4000, 'Variables'], [9000, 'Loops']] },
   ] } });
+// ECE courses are playlists: GATE Wallah's network theory one-shots (no chapters), Engineering Funda's communication (two)
+const ECE = { gwNetwork: 'PL3eEXnCBViH9LW7TOfUqrMn3BYT-muw_z', analogComm: 'PLgwJf8NK-2e7uyUYrpgUUQowmRuKxRdwp', digitalComm: 'PLgwJf8NK-2e5PngHbdEadEun5XPvnn00N' };
+db.starters.push(
+  { id: ECE.gwNetwork, data: { p: { id: ECE.gwNetwork, t: 'Network Theory | EE, ECE, IN | GATE & ESE Crash Course 2026' }, at: '2026-12-10T08:00:00Z', v: [
+    { y: 'gwNetwork01', t: 'Network Theory 01: Basis of Network Theory Part -01 | GATE & ESE Crash Course 2026', d: 5460 },
+    { y: 'gwNetwork02', t: 'Network Theory 02 : Basis of Network Theory Part 02 | GATE Crash Course 2026', d: 4620 },
+  ] } },
+  { id: ECE.analogComm, data: { p: { id: ECE.analogComm, t: 'Analog Communication' }, at: '2026-12-10T08:00:00Z', v: [
+    { y: 'analogCom01', t: 'Introduction to Communication Systems', d: 1500, c: [[0, 'What a communication system is'], [600, 'Why we modulate']] },
+  ] } },
+  { id: ECE.digitalComm, data: { p: { id: ECE.digitalComm, t: 'Digital Communication' }, at: '2026-12-10T08:00:00Z', v: [
+    { y: 'digitalCo01', t: 'Sampling Theorem', d: 1200, c: [[0, 'Sampling'], [700, 'Aliasing']] },
+  ] } },
+);
 
 // ---- Riya's group, and her friend Kabir who hasn't studied today ----
 const RIYA = ASHA, KABIR = '33333333-3333-4333-8333-333333333333';
@@ -146,6 +162,7 @@ ok(await page.evaluate(() => !localStorage.getItem('chapterbox:invite')), 'the i
 
 // ---- the first day: JEE, the suggested lectures, one tap ----
 ok((await page.locator('.exams').innerText()).includes('Learn to code: C, Python, C++, Java, HTML, CSS, JavaScript'), 'Programming is one of the choices');
+ok((await page.locator('.exams').innerText()).includes('B.Tech and GATE: Networks, Electronics, Signals, Control, Communication, EMFT, Microprocessors, DSP'), 'and ECE');
 await page.screenshot({ path: `${shots}/start-exam.png` });
 await page.getByRole('button', { name: /^JEE/ }).click();
 await page.getByRole('heading', { name: 'Your JEE lectures' }).waitFor();
@@ -220,7 +237,7 @@ ok(wa.includes(`${BASE}/join?code=RIYA2027&ref=wa-invite`) && wa.includes('Punit
 
 // ---- Courses: more starters, and a starter's link is read from its copy ----
 await page.goto(BASE + '/courses');
-await page.getByText('Popular free courses for JEE, NEET and programming').click();
+await page.getByText('Popular free courses for JEE, NEET, programming and ECE').click();
 ok(await page.locator('.starters button.sopt.on', { hasText: '✓ Added' }).count() === 3, 'Courses: the ones you have say ✓ Added');
 await page.locator('details .tabs').getByRole('button', { name: 'Programming', exact: true }).click();
 ok(await page.locator('.langs button').count() === 7 && await page.getByRole('button', { name: 'Pick a language' }).isDisabled(), 'Courses: Programming has its seven languages, none picked');
@@ -318,6 +335,49 @@ await page.locator('.cbl-item', { hasText: 'Variables' }).click();
 await page.waitForURL(/\/watch\?v=.*&p=2/);
 await page.locator('.cbl-item.cbl-cur', { hasText: 'Variables' }).waitFor();
 ok(true, 'and another chapter is one tap away in the list beside it');
+await context.close();
+
+// ================= D. ECE: two subjects, a course each, straight into the first part =================
+fresh();
+context = await newContext(true, { width: 390, height: 844 });
+await watchApi(context);
+page = await context.newPage();
+page.on('pageerror', (e) => errors.push(String(e)));
+await page.goto(BASE + '/');
+await page.getByRole('heading', { name: 'What do you want to study?' }).waitFor();
+await page.getByRole('button', { name: /^ECE/ }).click();
+await page.getByRole('heading', { name: 'Your ECE subjects' }).waitFor();
+ok(await page.locator('.langs button').count() === 10 && await page.locator('button.sopt').count() === 0
+  && await page.getByRole('button', { name: 'Pick a subject' }).isDisabled(), 'ECE: its ten subjects, nothing picked until you tap one');
+const subjects = page.locator('.langs');
+await subjects.getByRole('button', { name: 'Network Theory', exact: true }).click();
+ok(await page.locator('button.sopt.on').count() === 1 && (await page.locator('button.sopt.on').innerText()).includes('Neso Academy'),
+  'Network Theory: the most-watched course is picked (Neso Academy, in English)');
+await page.locator('button.sopt', { hasText: 'GATE Wallah' }).first().click(); // GATE Wallah's one-shots instead
+ok((await page.locator('button.sopt.on').innerText()).includes('Hinglish · 9 lectures · 12 h'), 'GATE Wallah’s one-shots, in Hinglish');
+await subjects.getByRole('button', { name: 'Communication', exact: true }).click();
+ok((await page.locator('.ssub .bh').allTextContents()).map((t) => t.trim()).join() === 'Network Theory,Communication', 'Communication too, in the subjects’ order');
+ok((await page.locator('button.sopt.on').nth(1).innerText()).includes('2 playlists'), 'its suggested course is two playlists (analog and digital)');
+ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the subject picker fits on a phone');
+await page.screenshot({ path: `${shots}/start-ece.png`, fullPage: true });
+await page.getByRole('button', { name: 'Add 2 subjects' }).click();
+await page.waitForURL(/\/watch\?v=/);
+await until(() => (db.stores[0]?.data.courses || []).length === 3, 'the three playlists are added and saved');
+const s4 = db.stores[0].data;
+ok(s4.courses.map((c) => c.title).join() === 'Network Theory · GATE Wallah,Analog Communication · Engineering Funda,Digital Communication · Engineering Funda',
+  'under their short names');
+ok(s4.courses.every((c) => c.starter === 'ece') && s4.settings.exam === 'ece', 'remembered as ECE');
+const oneShot = s4.videos.find((v) => v.ytId === 'gwNetwork01');
+ok(oneShot.chapters.map((c) => c.start).join() === '0,1800,3600,5400', 'a 1 h 31 min one-shot without chapters is cut into 30-minute parts');
+ok(s4.videos.find((v) => v.ytId === 'analogCom01').chapters.map((c) => c.title).join() === 'What a communication system is,Why we modulate',
+  'a lecture with chapters keeps them');
+await page.locator('.cbl-item.cbl-cur').waitFor();
+ok(new URL(page.url()).searchParams.get('v') === oneShot.id && (await page.locator('.wtop').innerText()).includes('Network Theory 01'),
+  'adding them opens the first lecture of the first subject, at its first part');
+ok(await page.locator('#practice').count() === 0, 'no 🧩 practice task: those are for programming');
+await page.screenshot({ path: `${shots}/start-ece-go.png`, fullPage: true });
+await until(() => db.stores[0].data.settings.start?.exam === 'ece', 'the first day is marked done');
+ok(!youtubeCalls.some((q) => !q.includes('status')), 'YouTube was never asked: every starter came from its kept copy');
 ok(!writes.some(([m, t]) => t === 'starters' && m !== 'GET'), 'nothing ever writes the starter copies');
 ok(!errors.length, 'no errors on the page' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close();

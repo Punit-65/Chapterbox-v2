@@ -1,8 +1,9 @@
-// 🚀 Starter courses: popular free YouTube courses for JEE, NEET and programming (C, Python, C++, Java, HTML, CSS and
-// JavaScript), so someone new can add their subjects with one tap and start studying right away, instead of looking at
-// an empty page. Each course's lectures and chapters were read from YouTube once and are kept in Supabase (table
-// `starters`, supabase/starters.sql): adding one is instant and doesn't depend on YouTube answering the site. Only when
-// that copy can't be read does it fall back to reading YouTube.
+// 🚀 Starter courses: popular free YouTube courses for JEE, NEET, programming (C, Python, C++, Java, HTML, CSS and
+// JavaScript) and ECE (electronics and communication engineering: B.Tech subjects and GATE), so someone new can add
+// their subjects with one tap and start studying right away, instead of looking at an empty page. Each course's
+// lectures and chapters were read from YouTube once and are kept in Supabase (table `starters`, supabase/starters.sql):
+// adding one is instant and doesn't depend on YouTube answering the site. Only when that copy can't be read does it
+// fall back to reading YouTube.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Store } from './model';
 import { importLectures, playlistId, ytId, type ImportResult, type Share } from './youtube';
@@ -14,10 +15,13 @@ export type StarterList = { id: string; name: string; lectures: number; hours: n
 export type StarterOption = { id: string; series: string; channel: string; lang: 'Hinglish' | 'Hindi' | 'English'; lists: StarterList[] };
 export type StarterSubject = { subject: string; options: StarterOption[] };
 /** What you study for. An exam needs every subject, so each starts with its suggested series picked (`pick: 'each'`);
- *  for programming you pick the languages you want (`pick: 'some'`). The id is kept in settings.exam and on the courses
- *  it adds (course.starter). `cta`: Home's button. */
+ *  for programming you pick the languages you want, and for ECE the subjects you're studying (`pick: 'some'`). The id
+ *  is kept in settings.exam and on the courses it adds (course.starter). `cta`: Home's button. `topics`: what its
+ *  button lists, when naming every subject would be too long. `heading` and `lead`: the first-day page's words above
+ *  the picker (an exam without them gets "Your JEE lectures"). */
 export type Exam = {
-  id: 'jee' | 'neet' | 'code'; name: string; about: string; cta: string; pick: 'each' | 'some'; unit: 'subject' | 'language';
+  id: 'jee' | 'neet' | 'code' | 'ece'; name: string; about: string; cta: string; pick: 'each' | 'some'; unit: 'subject' | 'language';
+  topics?: string; heading?: string; lead?: string;
   subjects: StarterSubject[];
 };
 
@@ -44,6 +48,12 @@ const code = (id: string, series: string, channel: string, lang: StarterOption['
   id, series, channel, lang, lists: [list],
 });
 const video = (id: string, name: string, hours: number, chapters: number): StarterList => ({ id, name, lectures: 1, hours, chapters });
+/** An ECE course: a playlist, or a few that go together (one channel's analog and digital communication). */
+const ece = (id: string, series: string, channel: string, lang: StarterOption['lang'], ...lists: StarterList[]): StarterOption => ({
+  id, series, channel, lang, lists,
+});
+const list = (id: string, name: string, lectures: number, hours: number): StarterList => ({ id, name, lectures, hours });
+const GW = 'GATE Wallah (Physics Wallah)';
 
 export const EXAMS: Exam[] = [
   {
@@ -121,6 +131,8 @@ export const EXAMS: Exam[] = [
     // The most-watched free full courses on YouTube for each language (December 2026), Hindi first, then English. A course
     // with chapters of its own goes before a more-watched one without (that one is cut into 30-minute parts).
     id: 'code', name: 'Programming', about: 'Learn to code', cta: 'Programming courses', pick: 'some', unit: 'language',
+    heading: 'Learn to code',
+    lead: 'Tap the languages you want to learn. Each has the most-watched free full courses on YouTube, in Hindi or English, already split into chapters. The first chapter starts right after you add them.',
     subjects: [
       {
         subject: 'C',
@@ -182,6 +194,103 @@ export const EXAMS: Exam[] = [
           code('harry-js', 'Complete JavaScript Tutorial', 'CodeWithHarry', 'Hindi', video('hKB-YGF14SY', 'JavaScript · CodeWithHarry', 3.7, 33)),
           code('fcc-js', 'Learn JavaScript, Full Course for Beginners', 'freeCodeCamp', 'English', video('PkZNo7MFNFg', 'JavaScript · freeCodeCamp', 3.4, 100)),
           code('ssd-js', 'JavaScript Full Course, Beginner to Pro', 'SuperSimpleDev', 'English', video('EerdGm-ehJQ', 'JavaScript · SuperSimpleDev', 22.3, 27)),
+        ],
+      },
+    ],
+  },
+  {
+    // ECE (electronics and communication engineering), for B.Tech semesters and GATE: the most-watched free full
+    // courses on YouTube for each core subject (December 2026), most-watched first, except that a finished course goes
+    // before an unfinished one (Neso Academy's control systems stops after chapter 6). Each subject has one in English;
+    // most also have a Hindi one and GATE Wallah's Hinglish one-shots (2-hour lectures without chapters, so they're cut
+    // into 30-minute parts). Left out of the kept copies: shorts, trailers, practice-sheet notices and course adverts.
+    id: 'ece', name: 'ECE', about: 'B.Tech and GATE', cta: 'ECE lectures', pick: 'some', unit: 'subject',
+    topics: 'Networks, Electronics, Signals, Control, Communication, EMFT, Microprocessors, DSP',
+    heading: 'Your ECE subjects',
+    lead: 'Tap the subjects you’re studying, this semester or for GATE. Each has the most-watched free courses on YouTube, in English, Hindi or Hinglish, already split into chapters. The first chapter starts right after you add them.',
+    subjects: [
+      {
+        subject: 'Network Theory',
+        options: [
+          ece('neso-network', 'Network Theory', 'Neso Academy', 'English', list('PLBlnK6fEyqRgLR-hMp7wem-bdVN1iEhsh', 'Network Theory · Neso Academy', 206, 28.7)),
+          ece('rk-network', 'Network Analysis and Synthesis', 'R K Classes', 'Hindi', list('PLc3zKsWdO93cbo2mzxYz7Vpj9HvEaYT0W', 'Network Theory · R K Classes', 126, 22.4)),
+          ece('funda-network', 'Network Theory', 'Engineering Funda', 'English', list('PLgwJf8NK-2e7AccPu8mUhhsJNol9uIKTJ', 'Network Theory · Engineering Funda', 277, 50.7)),
+          ece('gw-network', 'GATE Crash Course 2026, one-shots', GW, 'Hinglish', list('PL3eEXnCBViH9LW7TOfUqrMn3BYT-muw_z', 'Network Theory · GATE Wallah', 9, 12.4)),
+        ],
+      },
+      {
+        subject: 'Electronic Devices',
+        options: [
+          ece('lbw-devices', 'Basic Electronics, Raj Kumar Thenua', 'Learn By Watch', 'Hindi', list('PLL13-1PjGvanUxa4XI5qGaGdrHSORZ-n-', 'Electronic Devices · Learn By Watch', 86, 14.6)),
+          ece('funda-devices', 'Electronic Devices and Circuits (EDC)', 'Engineering Funda', 'English', list('PLgwJf8NK-2e5G05PTgyTTSVyzTOKRfmTn', 'Electronic Devices · Engineering Funda', 113, 24.7)),
+          ece('gw-devices', 'EDC, GATE Crash Course 2026', GW, 'Hinglish', list('PL3eEXnCBViH_5AwG4GdgvYkMTOIEyTGJ-', 'Electronic Devices · GATE Wallah', 12, 20.4)),
+        ],
+      },
+      {
+        subject: 'Analog Electronics',
+        options: [
+          ece('neso-analog', 'Analog Electronics: diodes, BJT and FET', 'Neso Academy', 'English', list('PLBlnK6fEyqRiw-GZRqfnlVIBz9dxrqHJS', 'Analog Electronics · Neso Academy', 158, 25)),
+          ece('aae-opamp', 'Op-Amps (operational amplifiers)', 'All About Electronics', 'English', list('PLwjK_iyK4LLDBB1E9MFbxGCEnmMMOAXOH', 'Op-Amps · All About Electronics', 34, 8.2)),
+          ece('gw-analog', 'GATE Crash Course 2025, one-shots', GW, 'Hinglish', list('PL3eEXnCBViH9mVaWBhA3HGXOE5j0khkAJ', 'Analog Electronics · GATE Wallah', 12, 21.3)),
+        ],
+      },
+      {
+        subject: 'Digital Electronics',
+        options: [
+          ece('neso-digital', 'Digital Electronics', 'Neso Academy', 'English', list('PLBlnK6fEyqRjMH3mWf6kwqiTbT798eAOm', 'Digital Electronics · Neso Academy', 202, 29.7)),
+          ece('gs-digital', 'Digital Logic, complete playlist', 'Gate Smashers', 'Hindi', list('PLxCzCOWd7aiGmXg4NoX6R31AsC5LeCPHe', 'Digital Electronics · Gate Smashers', 54, 6.7)),
+          ece('aae-digital', 'Digital Electronics', 'All About Electronics', 'English', list('PLwjK_iyK4LLBC_so3odA64E2MLgIRKafl', 'Digital Electronics · All About Electronics', 229, 43.4)),
+          ece('gw-digital', 'GATE 2025 Series, one-shots', GW, 'Hinglish', list('PL3eEXnCBViH_fJ9kJXiR4K1-9dQa67SfG', 'Digital Electronics · GATE Wallah', 14, 21.9)),
+        ],
+      },
+      {
+        subject: 'Signals and Systems',
+        options: [
+          ece('neso-signals', 'Signals and Systems', 'Neso Academy', 'English', list('PLBlnK6fEyqRhG6s3jYIU48CqsT5cyiDTO', 'Signals and Systems · Neso Academy', 313, 48.3)),
+          ece('funda-signals', 'Signals and Systems', 'Engineering Funda', 'English', list('PLgwJf8NK-2e7VdLw7PebRTcZXb_4nKeVh', 'Signals and Systems · Engineering Funda', 210, 28.8)),
+          ece('gw-signals', 'GATE Crash Course 2025, one-shots', GW, 'Hinglish', list('PL3eEXnCBViH8Mer8Pn-I53Ntlz1k-UEjE', 'Signals and Systems · GATE Wallah', 7, 9.9)),
+        ],
+      },
+      {
+        subject: 'Control Systems',
+        options: [
+          ece('funda-control', 'Control Engineering', 'Engineering Funda', 'English', list('PLgwJf8NK-2e43et6qbo4IqYSJCv-6kN90', 'Control Systems · Engineering Funda', 207, 36.4)),
+          ece('neso-control', 'Control Systems, chapters 1 to 6', 'Neso Academy', 'English', list('PLBlnK6fEyqRhqzJT87LsdQKYZBC93ezDo', 'Control Systems · Neso Academy', 87, 16.1)),
+          ece('douglas-control', 'Classical Control Theory', 'Brian Douglas', 'English', list('PLUMWjy5jgHK1NC52DXXrriwihVrYZKqjk', 'Control Systems · Brian Douglas', 46, 10)),
+          ece('gw-control', 'GATE Crash Course 2025, one-shots', GW, 'Hinglish', list('PL3eEXnCBViH9qIl0vB-8a5vodNlPlkxq5', 'Control Systems · GATE Wallah', 10, 20.6)),
+        ],
+      },
+      {
+        subject: 'Communication',
+        options: [
+          ece('funda-comm', 'Analog and Digital Communication', 'Engineering Funda', 'English',
+            list('PLgwJf8NK-2e7uyUYrpgUUQowmRuKxRdwp', 'Analog Communication · Engineering Funda', 97, 18.3),
+            list('PLgwJf8NK-2e5PngHbdEadEun5XPvnn00N', 'Digital Communication · Engineering Funda', 119, 26)),
+          ece('aae-comm', 'Analog and Digital Communication', 'All About Electronics', 'English', list('PLwjK_iyK4LLArUHRm3SvPLT0XWlVhpl4h', 'Communication · All About Electronics', 33, 5.4)),
+          ece('lbw-comm', 'Communication Systems, Raj Kumar Thenua', 'Learn By Watch', 'Hindi', list('PLL13-1PjGvalLfcWL7EBUPseLjivFcLWo', 'Communication · Learn By Watch', 80, 13.1)),
+          ece('gw-comm', 'GATE Crash Course 2025, one-shots', GW, 'Hinglish', list('PL3eEXnCBViH_JXlj-j6DLk0SrDj50OPyV', 'Communication · GATE Wallah', 6, 13.4)),
+        ],
+      },
+      {
+        subject: 'Electromagnetics',
+        options: [
+          ece('funda-emt', 'Electromagnetic Theory', 'Engineering Funda', 'English', list('PLgwJf8NK-2e4I_YltJja47CwZJkzNWK89', 'Electromagnetics · Engineering Funda', 129, 24.4)),
+          ece('gw-emft', 'EMFT, GATE Crash Course 2025', GW, 'Hinglish', list('PL3eEXnCBViH8w7NoAqJfgTaohDVz-sp6Q', 'Electromagnetics · GATE Wallah', 16, 36.5)),
+        ],
+      },
+      {
+        subject: 'Microprocessors',
+        options: [
+          ece('e4u-mpmc', 'Microprocessors and Microcontrollers, Bhanu Priya', 'Education 4u', 'English', list('PLrjkTql3jnm8HbdMwBYIMAd3UdstWChFH', 'Microprocessors · Education 4u', 63, 10.2)),
+          ece('funda-8085', '8085 Microprocessor and Interfacing', 'Engineering Funda', 'English', list('PLgwJf8NK-2e5vHwmowy_kGtjq9Ih0FzwN', '8085 Microprocessor · Engineering Funda', 97, 18.4)),
+          ece('vertex-8086', '8086 Microprocessor and Interfacing', 'The Vertex', 'Hindi', list('PLd7ZnpYrrolq6T74tVCuhxlqX_627_Rhy', '8086 Microprocessor · The Vertex', 71, 27.7)),
+        ],
+      },
+      {
+        subject: 'DSP',
+        options: [
+          ece('easy-dsp', 'Digital Signal Processing, complete course', 'Easy Electronics', 'English', list('PLOuGMjEXHeeDOx0VGAyqKLOmKAuuBxwRu', 'DSP · Easy Electronics', 50, 15.8)),
+          ece('funda-dsp', 'Digital Signal Processing', 'Engineering Funda', 'English', list('PLgwJf8NK-2e48gQ7yi8K7d4L0gvA4XYKp', 'DSP · Engineering Funda', 68, 17.1)),
         ],
       },
     ],

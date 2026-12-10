@@ -203,6 +203,7 @@ describe('which task a chapter gets', () => {
     expect(langOfCourse(optionById('harry-cpp')!.lists[0].id)).toBe('cpp');
     expect(langOfCourse(optionById('fcc-python')!.lists[0].id)).toBe('python');
     expect(langOfCourse('PLxyGaR3hEy3gYPGsrnKx-XAi3yV6rocEx')).toBeNull(); // JEE physics
+    for (const s of examOf('ece')!.subjects) for (const o of s.options) for (const l of o.lists) expect(langOfCourse(l.id), o.id).toBeNull(); // no 🧩 tasks
     expect(langOfCourse('dQw4w9WgXcQ')).toBeNull();
   });
   it('reads the topic from the title: the most advanced one it names', () => {

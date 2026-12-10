@@ -19,14 +19,44 @@ const share = (): Share => ({
 const C = optionById('apna-c')!.lists[0]; // a programming course that is one long video with chapters
 
 describe('the catalog', () => {
-  it('has JEE, NEET and programming, each subject with a suggested series first', () => {
-    expect(EXAMS.map((e) => e.id)).toEqual(['jee', 'neet', 'code']);
+  it('has JEE, NEET, programming and ECE, each subject with a suggested series first', () => {
+    expect(EXAMS.map((e) => e.id)).toEqual(['jee', 'neet', 'code', 'ece']);
     expect(examOf('jee')!.subjects.map((s) => s.subject)).toEqual(['Physics', 'Chemistry', 'Maths']);
     expect(examOf('neet')!.subjects.map((s) => s.subject)).toEqual(['Physics', 'Chemistry', 'Biology']);
     expect(examOf('code')!.subjects.map((s) => s.subject)).toEqual(['C', 'Python', 'C++', 'Java', 'HTML', 'CSS', 'JavaScript']);
-    expect(EXAMS.map((e) => [e.pick, e.unit])).toEqual([['each', 'subject'], ['each', 'subject'], ['some', 'language']]);
+    expect(examOf('ece')!.subjects.map((s) => s.subject)).toEqual([
+      'Network Theory', 'Electronic Devices', 'Analog Electronics', 'Digital Electronics', 'Signals and Systems', 'Control Systems',
+      'Communication', 'Electromagnetics', 'Microprocessors', 'DSP',
+    ]);
+    expect(EXAMS.map((e) => [e.pick, e.unit])).toEqual([['each', 'subject'], ['each', 'subject'], ['some', 'language'], ['some', 'subject']]);
     expect(examOf('other')).toBeNull();
     for (const e of EXAMS) for (const s of e.subjects) expect(s.options.length).toBeGreaterThan(0);
+  });
+  it('the first-day page has its own words for programming and ECE (JEE and NEET get "Your JEE lectures")', () => {
+    expect(EXAMS.map((e) => e.heading)).toEqual([undefined, undefined, 'Learn to code', 'Your ECE subjects']);
+    for (const e of EXAMS) expect(!!e.lead).toBe(!!e.heading);
+    expect(examOf('ece')!.lead).toMatch(/^Tap the subjects you’re studying/);
+    // ECE's button names its subjects in a few words; the others list every subject
+    expect(EXAMS.map((e) => !!e.topics)).toEqual([false, false, false, true]);
+    expect(examOf('ece')!.topics!.length).toBeLessThan(90);
+  });
+  it('ECE: every subject has whole courses, one in English at least, and most a Hindi or Hinglish one too', () => {
+    const ece = examOf('ece')!;
+    for (const s of ece.subjects) {
+      expect(s.options.length, s.subject).toBeGreaterThanOrEqual(2);
+      expect(s.options.length, s.subject).toBeLessThanOrEqual(4);
+      expect(s.options.some((o) => o.lang === 'English'), s.subject).toBe(true);
+      for (const o of s.options)
+        for (const l of o.lists) {
+          expect(oneVideo(l), o.id).toBe(false); // playlists, one lecture each
+          expect(l.lectures, o.id).toBeGreaterThan(5); // a course, not a video or two
+          expect(l.name.endsWith(` · ${o.channel.replace(/ \(.*\)$/, '')}`), l.name).toBe(true); // "… · GATE Wallah"
+        }
+    }
+    expect(ece.subjects.filter((s) => s.options.some((o) => o.lang !== 'English')).length).toBe(9); // all but DSP
+    expect(facts(optionById('funda-comm')!)).toBe('English · 216 lectures · 44 h · 2 playlists');
+    expect(facts(optionById('gw-network')!)).toBe('Hinglish · 9 lectures · 12 h');
+    expect(facts(optionById('neso-digital')!)).toBe('English · 202 lectures · 30 h');
   });
   it('every language has courses in Hindi and in English, Hindi first', () => {
     for (const s of examOf('code')!.subjects) {
@@ -53,8 +83,10 @@ describe('the catalog', () => {
               expect(l.id).toMatch(/^PL[\w-]{16,40}$/);
               expect(linkOf(l)).toBe(`https://www.youtube.com/playlist?list=${l.id}`);
             }
-            if (o.lists.length === 1) expect(l.name.startsWith(`${s.subject} · `)).toBe(true); // the Add button says "Add Python"
-            expect(l.name).toMatch(/^[A-Z][\w +#]* · \S/);
+            // its name in Courses: "Python · Apna College"; an ECE course says what part of the subject it teaches when
+            // that's narrower ("Op-Amps · All About Electronics" under Analog Electronics)
+            if (o.lists.length === 1 && e.id !== 'ece') expect(l.name.startsWith(`${s.subject} · `)).toBe(true);
+            expect(l.name).toMatch(/^[A-Z0-9][\w +#-]* · \S/);
             expect(l.lectures).toBeGreaterThan(0);
             expect(l.hours).toBeGreaterThan(0);
           }
